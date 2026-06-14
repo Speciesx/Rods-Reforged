@@ -1,4 +1,15 @@
 import * from "managed_mats.material"
+
+
+material tracks/bigsign/empty
+{
+	technique
+	{
+		pass
+		{
+			scene_blend alpha_blend
+			alpha_rejection greater 0
+			cull_hardware none
 			
 material dashboard
 {
@@ -16,16 +27,6 @@ material dashboard
 	}
 }
 
-material tracks/bigsign/empty
-{
-	technique
-	{
-		pass
-		{
-			scene_blend alpha_blend
-			alpha_rejection greater 0
-			cull_hardware none
-			
 
 			texture_unit
 			{
@@ -59,6 +60,9 @@ material chp: RoR/Managed_Mats/Base
 {
 	set_texture_alias diffuse_tex chp.dds
 }
+
+
+
 
 material mirror
 {
@@ -792,7 +796,7 @@ material renderdash
 		{
 			texture_unit
 			{
-				texture dashboard.dds
+				texture FilledAtSpawn
 			}
 		}
 	}
