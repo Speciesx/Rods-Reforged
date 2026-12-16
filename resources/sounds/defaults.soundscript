@@ -157,6 +157,7 @@ tracks/default_air
 tracks/default_shift
 {
 	trigger_source shift
+	interior
 	start_sound unpitched default_shift.wav
 }
 
