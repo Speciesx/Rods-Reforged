@@ -800,6 +800,7 @@ tracks/default_reverse_beep
 tracks/default_turn_signal
 {
 	trigger_source turn_signal
+	interior
 	sound unpitched default_turn_signal.wav
 }
 tracks/default_antilock
