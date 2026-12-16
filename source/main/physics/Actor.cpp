@@ -3601,11 +3601,21 @@ void Actor::updateSoundSources()
 #ifdef USE_OPENAL
     if (App::GetSoundScriptManager()->isDisabled())
         return;
+
+    // Interior sounds are heard clearly only inside the cabin - by the same rule as 'soundsources2'
+    // bound to a cinecam: this is the player's vehicle and a cinecam is active.
+    const bool is_listener_in_cabin = (App::GetGameContext()->GetPlayerActor().GetRef() == this)
+        && (ar_current_cinecam != CINECAMERAID_INVALID);
+
     for (int i = 0; i < ar_num_soundsources; i++)
     {
         // TODO: Investigate segfaults after terrain reloads ~ ulteq 11/2018
         ar_soundsources[i].ssi->setPosition(ar_nodes[ar_soundsources[i].nodenum].AbsPosition);
         ar_soundsources[i].ssi->setVelocity(ar_nodes[ar_soundsources[i].nodenum].Velocity);
+        if (ar_soundsources[i].ssi->getTemplate()->isInterior())
+        {
+            ar_soundsources[i].ssi->setMuffled(!is_listener_in_cabin);
+        }
     }
     //also this, so it is updated always, and for any vehicle
     SOUND_MODULATE(ar_instance_id, SS_MOD_AIRSPEED, ar_nodes[0].Velocity.length() * 1.9438);

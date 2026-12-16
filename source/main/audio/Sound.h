@@ -55,11 +55,13 @@ public:
     bool isRelative() const { return relative; }
     void setHoldSource(bool hold) { hold_source = hold; } //!< Keep the hardware source when a non-looping sound has finished, until `stop()`.
     void setEnabled(bool e);
+    void setMuffled(bool muffled); //!< Heard as if through a wall (see `SoundScriptTemplate::isInterior()`).
     void play();
     void stop();
 
     bool getEnabled();
     bool isPlaying();
+    bool isMuffled() { return is_muffled; }
     float getAudibility() { return audibility; }
     float getGain() { return gain; }
     float getPitch() { return pitch; }
@@ -78,7 +80,8 @@ public:
         REASON_LOOP,
         REASON_PTCH,
         REASON_POSN,
-        REASON_VLCT
+        REASON_VLCT,
+        REASON_MUFF
     };
 
 private:
@@ -92,6 +95,7 @@ private:
     bool should_play;
     bool relative = false;
     bool hold_source = false;
+    bool is_muffled = false;
 
     // this value is changed dynamically, depending on whether the input is played or not.
     int hardware_index;

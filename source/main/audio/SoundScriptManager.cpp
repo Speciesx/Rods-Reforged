@@ -590,6 +590,7 @@ SoundScriptTemplate::SoundScriptTemplate(String name, String groupname, String f
     , gain_square(0.0f)
     , has_start_sound(false)
     , has_stop_sound(false)
+    , is_interior(false)
     , name(name)
     , pitch_multiplier(1.0f)
     , pitch_offset(0.0f)
@@ -971,6 +972,12 @@ bool SoundScriptTemplate::setParameter(Ogre::StringVector vec)
         return true;
     }
 
+    if (vec[0] == String("interior"))
+    {
+        is_interior = true;
+        return true;
+    }
+
     if (vec[0] == String("gain_source"))
     {
         if (vec.size() < 2)
@@ -1305,6 +1312,27 @@ float SoundScriptInstance::pitchgain_cutoff(float sourcepitch, float targetpitch
 
     // linear fading
     return (targetpitch - sourcepitch / PITCHDOWN_CUTOFF_FACTOR) / (sourcepitch / PITCHDOWN_FADE_FACTOR - sourcepitch / PITCHDOWN_CUTOFF_FACTOR);
+}
+
+void SoundScriptInstance::setMuffled(bool muffled)
+{
+    if (start_sound.GetRef() != nullptr)
+    {
+        start_sound->setMuffled(muffled);
+    }
+
+    for (int i = 0; i < templ->free_sound; i++)
+    {
+        if (sounds[i].GetRef() != nullptr)
+        {
+            sounds[i]->setMuffled(muffled);
+        }
+    }
+
+    if (stop_sound.GetRef() != nullptr)
+    {
+        stop_sound->setMuffled(muffled);
+    }
 }
 
 void SoundScriptInstance::setGain(float value)

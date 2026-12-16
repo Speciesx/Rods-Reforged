@@ -990,7 +990,16 @@ void SoundManager::UpdateSourceFilters(const int hardware_index) const
 {
     bool source_is_obstructed = this->IsHardwareSourceObstructed(hardware_index);
 
-    this->UpdateObstructionFilter(hardware_index, source_is_obstructed);
+    if (this->IsHardwareSourceMuffled(hardware_index))
+    {
+        // An interior sound heard from outside the cabin - muffled as if through a wall, whether or not
+        // obstruction is enabled (see `SoundScriptTemplate::isInterior()`).
+        alSourcei(hardware_sources[hardware_index], AL_DIRECT_FILTER, m_efx_outdoor_obstruction_lowpass_filter_id);
+    }
+    else
+    {
+        this->UpdateObstructionFilter(hardware_index, source_is_obstructed);
+    }
 
     /*
      * If an obstruction was detected, also check for occlusions.
@@ -1007,6 +1016,14 @@ void SoundManager::UpdateSourceFilters(const int hardware_index) const
         // disable occlusion filter just in case it was previously active
         alSource3i(hardware_sources[hardware_index], AL_AUXILIARY_SEND_FILTER, m_listener_slot, m_efx_occlusion_wet_path_send_id, AL_FILTER_NULL);
     }
+}
+
+bool SoundManager::IsHardwareSourceMuffled(const int hardware_index) const
+{
+    return hardware_sources_map[hardware_index] != -1
+        && audio_sources[hardware_sources_map[hardware_index]]->isMuffled()
+        && App::audio_enable_efx->getBool()
+        && m_efx_outdoor_obstruction_lowpass_filter_id != AL_FILTER_NULL;
 }
 
 bool SoundManager::IsHardwareSourceObstructed(const int hardware_index) const
@@ -1367,6 +1384,8 @@ void SoundManager::recomputeSource(int source_index, int reason, float vfl, Vect
             case Sound::REASON_POSN: alSource3f(hw_source, AL_POSITION, vvec->x, vvec->y, vvec->z);
                 break;
             case Sound::REASON_VLCT: alSource3f(hw_source, AL_VELOCITY, vvec->x, vvec->y, vvec->z);
+                break;
+            case Sound::REASON_MUFF: this->UpdateSourceFilters(audio_sources[source_index]->hardware_index);
                 break;
             default: break;
             }

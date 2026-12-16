@@ -369,6 +369,12 @@ private:
     bool    IsHardwareSourceObstructed(const int hardware_index) const;
 
     /**
+     *   @param hardware_index The index of the hardware source.
+     *   @return True if the sound belonging to the hardware source is muffled (`Sound::setMuffled()`) and the EFX filter for it is available.
+     */
+    bool    IsHardwareSourceMuffled(const int hardware_index) const;
+
+    /**
      *   Applies an obstruction filter to the provided hardware source.
      *   @param hardware_index The index of the hardware source.
      *   @param enable_obstruction_filter Whether the obstruction filter should be enabled for the hardware source or not.

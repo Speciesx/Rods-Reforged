@@ -200,6 +200,7 @@ public:
     Ogre::String getFileName() { return file_name; }
     Ogre::String getGroupName() { return group_name; }
     bool isBaseTemplate() { return base_template; }
+    bool isInterior() const { return is_interior; } //!< Keyword 'interior': a cabin sound, heard muffled from outside the cabin.
     int getTriggerSource() const { return trigger_source; }
 
 private:
@@ -215,6 +216,7 @@ private:
     bool         has_start_sound;
     bool         has_stop_sound;
     bool         unpitchable;
+    bool         is_interior;
 
     float        gain_multiplier;
     float        gain_offset;
@@ -249,6 +251,7 @@ public:
     void runOnce();
     void restartOnce(); //!< Plays the sounds once from the beginning, even if they are still playing; keeps their hardware sources until `stop()`.
     void setEnabled(bool e);
+    void setMuffled(bool muffled); //!< See `SoundScriptTemplate::isInterior()`.
     void setGain(float value);
     void setPitch(float value);
     void setPosition(Ogre::Vector3 pos);

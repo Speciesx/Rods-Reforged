@@ -138,6 +138,17 @@ void Sound::setGain(float gain_)
     sound_manager->recomputeSource(source_index, REASON_GAIN, gain, NULL);
 }
 
+void Sound::setMuffled(bool muffled)
+{
+    if (muffled == is_muffled)
+    {
+        return;
+    }
+
+    is_muffled = muffled;
+    sound_manager->recomputeSource(source_index, REASON_MUFF, 0.f, nullptr);
+}
+
 void Sound::setLoop(bool loop_)
 {
     if (loop_ == this->loop)
