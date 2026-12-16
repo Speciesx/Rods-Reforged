@@ -1436,6 +1436,16 @@ float GameScript::getAvgFPS()
     return App::GetAppContext()->GetRenderWindow()->getStatistics().avgFPS;
 }
 
+int GameScript::getBatchCount()
+{
+    return static_cast<int>(App::GetAppContext()->GetRenderWindow()->getStatistics().batchCount);
+}
+
+int GameScript::getTriangleCount()
+{
+    return static_cast<int>(App::GetAppContext()->GetRenderWindow()->getStatistics().triangleCount);
+}
+
 bool GameScript::getMousePositionOnTerrain(Ogre::Vector3& out_pos)
 {
     if (!HaveSimTerrain(__FUNCTION__))

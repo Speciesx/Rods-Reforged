@@ -78,6 +78,16 @@ public:
 	void getAvgFPS();
 
 	/**
+	*  Gets the number of draw calls (batches) of the last rendered frame
+	*/
+	int getBatchCount();
+
+	/**
+	*  Gets the number of triangles of the last rendered frame
+	*/
+	int getTriangleCount();
+
+	/**
 	*  Back to menu
 	*/
 	void backToMenu();

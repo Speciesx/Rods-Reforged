@@ -62,6 +62,8 @@ public:
     void quitGame();
     float getFPS();
     float getAvgFPS();
+    int getBatchCount();
+    int getTriangleCount();
     float rangeRandom(float from, float to);
 
     int useOnlineAPI(const Ogre::String& apiquery, const AngelScript::CScriptDictionary& dict, Ogre::String& result);
