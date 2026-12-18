@@ -88,6 +88,24 @@ public:
 	int getTriangleCount();
 
 	/**
+	*  Starts or stops counting draw calls by kind of scene object (OGRE movable type, e.g. Entity,
+	*  StaticGeometry, OgreTerrainNodeMovable), separately for the main render and shadow texture renders.
+	*  Costs nothing while off.
+	*/
+	void setDrawCallBreakdownEnabled(bool enabled);
+
+	/**
+	*  Maps the current scene objects again (they come and go, e.g. paged vegetation) and zeroes the counts.
+	*/
+	void resetDrawCallBreakdown();
+
+	/**
+	*  @return Draw calls counted since the last reset, as "main:Entity=123;shadow:Entity=45;...".
+	*  Renderables not in the scene graph (overlays, GUI) count as "other".
+	*/
+	string getDrawCallBreakdown();
+
+	/**
 	*  Back to menu
 	*/
 	void backToMenu();

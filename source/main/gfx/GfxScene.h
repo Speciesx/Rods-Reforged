@@ -26,6 +26,7 @@
 #pragma once
 
 #include "CameraManager.h"
+#include "DrawCallBreakdown.h"
 #include "ForwardDeclarations.h"
 #include "EnvironmentMap.h" // RoR::GfxEnvmap
 #include "GfxData.h"
@@ -83,6 +84,7 @@ public:
     void           BufferSimulationData(); //!< Run this when simulation is halted
     GameContextSB&     GetSimDataBuffer() { return m_simbuf; }
     GfxEnvmap&     GetEnvMap() { return m_envmap; }
+    DrawCallBreakdown& GetDrawCallBreakdown() { return m_draw_call_breakdown; }
     RoR::SkidmarkConfig* GetSkidmarkConf () { return &m_skidmark_conf; }
     Ogre::SceneManager* GetSceneManager() { return m_scene_manager; }
     std::vector<GfxActor*>& GetGfxActors() { return m_all_gfx_actors; }
@@ -100,6 +102,7 @@ private:
     RoR::GfxEnvmap                    m_envmap;
     GameContextSB                     m_simbuf;
     SkidmarkConfig                    m_skidmark_conf;
+    DrawCallBreakdown                 m_draw_call_breakdown;
 
     // Heat haze (exhaust shimmer behind jet/turboprop engines):
     void                              UpdateHeatHaze();

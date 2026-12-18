@@ -1446,6 +1446,28 @@ int GameScript::getTriangleCount()
     return static_cast<int>(App::GetAppContext()->GetRenderWindow()->getStatistics().triangleCount);
 }
 
+void GameScript::setDrawCallBreakdownEnabled(bool enabled)
+{
+    if (enabled)
+    {
+        App::GetGfxScene()->GetDrawCallBreakdown().Enable(App::GetGfxScene()->GetSceneManager());
+    }
+    else
+    {
+        App::GetGfxScene()->GetDrawCallBreakdown().Disable();
+    }
+}
+
+void GameScript::resetDrawCallBreakdown()
+{
+    App::GetGfxScene()->GetDrawCallBreakdown().Reset();
+}
+
+std::string GameScript::getDrawCallBreakdown()
+{
+    return App::GetGfxScene()->GetDrawCallBreakdown().GetCounts();
+}
+
 bool GameScript::getMousePositionOnTerrain(Ogre::Vector3& out_pos)
 {
     if (!HaveSimTerrain(__FUNCTION__))

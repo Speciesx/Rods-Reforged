@@ -64,6 +64,13 @@ public:
     float getAvgFPS();
     int getBatchCount();
     int getTriangleCount();
+
+    /**
+    * Counts draw calls by kind of scene object; see RoR::DrawCallBreakdown. Off by default.
+    */
+    void setDrawCallBreakdownEnabled(bool enabled);
+    void resetDrawCallBreakdown(); //!< Maps the current scene objects again and zeroes the counts
+    std::string getDrawCallBreakdown(); //!< Counts since reset as "main:Entity=123;shadow:Entity=45;..."
     float rangeRandom(float from, float to);
 
     int useOnlineAPI(const Ogre::String& apiquery, const AngelScript::CScriptDictionary& dict, Ogre::String& result);

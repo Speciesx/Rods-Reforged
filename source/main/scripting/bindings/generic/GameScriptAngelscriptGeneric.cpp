@@ -63,6 +63,9 @@ void RoR::RegisterGameScriptGeneric(asIScriptEngine *engine)
     result = engine->RegisterObjectMethod("GameScriptClass", "float getAvgFPS()", WRAP_MFN(GameScript, getAvgFPS), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("GameScriptClass", "int getBatchCount()", WRAP_MFN(GameScript, getBatchCount), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("GameScriptClass", "int getTriangleCount()", WRAP_MFN(GameScript, getTriangleCount), asCALL_GENERIC); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("GameScriptClass", "void setDrawCallBreakdownEnabled(bool enabled)", WRAP_MFN(GameScript, setDrawCallBreakdownEnabled), asCALL_GENERIC); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("GameScriptClass", "void resetDrawCallBreakdown()", WRAP_MFN(GameScript, resetDrawCallBreakdown), asCALL_GENERIC); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("GameScriptClass", "string getDrawCallBreakdown()", WRAP_MFN(GameScript, getDrawCallBreakdown), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("GameScriptClass", "float rangeRandom(float, float)", WRAP_MFN(GameScript,rangeRandom), asCALL_GENERIC); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("GameScriptClass", "int useOnlineAPI(const string &in, const dictionary &in, string &out)", WRAP_MFN(GameScript, useOnlineAPI), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("GameScriptClass", "void openUrlInDefaultBrowser(const string &in)", WRAP_MFN(GameScript, openUrlInDefaultBrowser), asCALL_GENERIC); ROR_ASSERT(result >= 0);

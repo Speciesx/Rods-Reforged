@@ -31,6 +31,7 @@ set(SOURCE_FILES
         gfx/CaelumSkyXConverter.{h,cpp}
         gfx/D3D11ShaderFix.h
         gfx/FfpFragmentFix.h
+        gfx/DrawCallBreakdown.{h,cpp}
         gfx/DustPool.{h,cpp}
         gfx/EnvironmentMap.{h,cpp}
         gfx/GfxActor.{h,cpp}
