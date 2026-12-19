@@ -21,3 +21,13 @@ material 1-Default
 }
 
 
+
+// Referenced by character.mesh itself. RoR assigns the character material at spawn; this dummy only keeps
+// "Can't assign material character" out of RoR.log (ported from ohlidalp 4e864a5f).
+material character
+{
+    technique
+    {
+        pass {}
+    }
+}
