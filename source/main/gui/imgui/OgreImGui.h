@@ -56,6 +56,7 @@ class OgreImGui: public Ogre::RenderQueueListener
 public:
     void Init(float font_scale);
     void ReloadFonts(float font_scale); //!< Must not be called while an ImGui frame is in progress.
+    void SaveSettings(); //!< Writes window positions and sizes to 'imgui.ini' (config directory) when ImGui asks for it.
 
     // Input-injecting functions
     void InjectMouseMoved( const OIS::MouseEvent &arg );
@@ -70,6 +71,9 @@ public:
 
 private:
     void AddFonts(float font_scale);
+    void LoadSettings(); //!< Reads window positions and sizes from 'imgui.ini' (config directory).
+
+    static constexpr const char* IMGUI_SETTINGS_FILE = "imgui.ini";
 
     std::unique_ptr<Ogre::ImGuiOverlay> m_imgui_overlay;
 };

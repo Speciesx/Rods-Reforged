@@ -41,8 +41,10 @@ void OgreImGui::Init(float font_scale)
 
     ImGuiIO& io = ImGui::GetIO();
 
-    // Disable 'imgui.ini' - we don't need to persist window positions.
+    // Window positions and sizes are kept in 'imgui.ini' in the config directory. ImGui would read and write the file
+    // itself, relative to the working directory - we go through OGRE's resource system instead (see `SaveSettings()`).
     io.IniFilename = nullptr;
+    this->LoadSettings();
 
     // Keyboard mapping. ImGui will use those indices to peek into the io.KeyDown[] array that we will update during the application lifetime.
     io.KeyMap[ImGuiKey_Tab] = OIS::KC_TAB;
@@ -83,6 +85,48 @@ void OgreImGui::Init(float font_scale)
     m_imgui_overlay->setZOrder(300);
     m_imgui_overlay->initialise(); // Build font texture
     m_imgui_overlay->show();
+}
+
+void OgreImGui::LoadSettings()
+{
+    try
+    {
+        if (Ogre::ResourceGroupManager::getSingleton().resourceExists(RGN_CONFIG, IMGUI_SETTINGS_FILE))
+        {
+            Ogre::DataStreamPtr stream = Ogre::ResourceGroupManager::getSingleton().openResource(IMGUI_SETTINGS_FILE, RGN_CONFIG);
+            const std::string data = stream->getAsString();
+            ImGui::LoadIniSettingsFromMemory(data.c_str(), data.size());
+        }
+    }
+    catch (std::exception& e)
+    {
+        RoR::LogFormat("[RoR|GUI] Error reading file '%s' (resource group '%s'), message: '%s'",
+            IMGUI_SETTINGS_FILE, RGN_CONFIG, e.what());
+    }
+}
+
+void OgreImGui::SaveSettings()
+{
+    ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantSaveIniSettings)
+    {
+        return;
+    }
+    io.WantSaveIniSettings = false;
+
+    try
+    {
+        size_t size = 0;
+        const char* data = ImGui::SaveIniSettingsToMemory(&size);
+        Ogre::DataStreamPtr stream = Ogre::ResourceGroupManager::getSingleton().createResource(
+            IMGUI_SETTINGS_FILE, RGN_CONFIG, /*overwrite=*/true);
+        stream->write(data, size);
+    }
+    catch (std::exception& e)
+    {
+        RoR::LogFormat("[RoR|GUI] Error writing file '%s' (resource group '%s'), message: '%s'",
+            IMGUI_SETTINGS_FILE, RGN_CONFIG, e.what());
+    }
 }
 
 void OgreImGui::ReloadFonts(float font_scale)
