@@ -58,6 +58,7 @@
 #include <OgreLodStrategy.h>
 #include <RTShaderSystem/OgreRTShaderSystem.h>
 #include <Overlay/OgreFontManager.h>
+#include <unordered_set>
 
 #ifdef USE_ANGELSCRIPT
 #    include "ExtinguishableFireAffector.h"
@@ -1225,25 +1226,78 @@ void TerrainObjectManager::ProcessODefCollisionBoxes(TerrainEditorObjectPtr obj,
 // are merged into OGRE StaticGeometry regions - one draw call per region and material instead of one per object.
 // Objects stay in the editor list with their (hidden) entity; moving or destroying one takes it out of its batch.
 
+// StaticGeometry region size: each region draws its objects with one call per material
+static const Ogre::Vector3 STATIC_GEOMETRY_REGION_SIZE(200.f, 1000.f, 200.f);
+
+// StaticGeometry addresses regions -512..511 per axis around its origin (REGION_MIN_INDEX/REGION_MAX_INDEX in
+// OgreStaticGeometry.cpp); an object reaching further makes the whole StaticGeometry fail to build
+static bool IsInStaticGeometryRange(const Ogre::AxisAlignedBox& bounds, const Ogre::Vector3& region_size)
+{
+    if (!bounds.isFinite())
+    {
+        return false;
+    }
+    const Ogre::Vector3 lowest = region_size * -512.f;
+    const Ogre::Vector3 beyond = region_size * 512.f;
+    const Ogre::Vector3& min = bounds.getMinimum();
+    const Ogre::Vector3& max = bounds.getMaximum();
+    return min.x >= lowest.x && min.y >= lowest.y && min.z >= lowest.z
+        && max.x < beyond.x && max.y < beyond.y && max.z < beyond.z;
+}
+
 void TerrainObjectManager::BakeStaticObjects()
 {
     if (!App::gfx_static_objects->getBool())
+    {
         return;
+    }
 
     Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
     const float lod_range = Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f);
-    int num_baked = 0;
+    const Ogre::Vector3 region_size = STATIC_GEOMETRY_REGION_SIZE;
+    int num_incompatible = 0;
+    std::map<std::string, std::string> incompatibility_by_mesh; // mesh name -> reason, empty = can be batched
 
     for (TerrainEditorObjectPtr& obj : m_editor_objects)
     {
-        if (!obj->static_geometry_candidate || obj->static_geometry_baked || !obj->static_object_node)
+        if (!obj->static_geometry_candidate || obj->static_geometry_baked || obj->static_object_node == nullptr)
+        {
             continue;
+        }
 
         for (Ogre::MovableObject* mova : obj->static_object_node->getAttachedObjects())
         {
-            Ogre::Entity* ent = dynamic_cast<Ogre::Entity*>(mova);
-            if (!ent || !ent->getVisible()) // not isVisible(): that also checks the viewport mask (none while loading)
+            if (mova->getMovableType() != Ogre::MOT_ENTITY)
+            {
                 continue;
+            }
+            Ogre::Entity* ent = static_cast<Ogre::Entity*>(mova);
+            if (!ent->getVisible()) // not isVisible(): that also checks the viewport mask (none while loading)
+            {
+                continue;
+            }
+            auto found = incompatibility_by_mesh.find(ent->getMesh()->getName());
+            if (found == incompatibility_by_mesh.end())
+            {
+                const std::string reason = GetStaticGeometryIncompatibility(ent->getMesh());
+                if (!reason.empty())
+                {
+                    LOG(fmt::format("[RoR|Terrain] Static terrain objects: '{}' stays an entity ({})", ent->getMesh()->getName(), reason));
+                }
+                found = incompatibility_by_mesh.emplace(ent->getMesh()->getName(), reason).first;
+            }
+            if (!found->second.empty())
+            {
+                num_incompatible++;
+                continue;
+            }
+            if (!IsInStaticGeometryRange(ent->getWorldBoundingBox(true), region_size))
+            {
+                LOG(fmt::format("[RoR|Terrain] Static terrain objects: '{}' ({}) stays an entity (outside the StaticGeometry range)",
+                    ent->getName(), ent->getMesh()->getName()));
+                num_incompatible++;
+                continue;
+            }
 
             // One batch per rendering distance (StaticGeometry has a single one), shadow casting
             // and mesh LOD strategy (a StaticGeometry region refuses to mix strategies)
@@ -1253,26 +1307,83 @@ void TerrainObjectManager::BakeStaticObjects()
             const std::string lod_name = lod_strategy ? lod_strategy->getName() : "none";
             const auto key = std::make_tuple(dist, shadows, lod_name);
             StaticBatch& batch = m_static_batches[key];
-            if (!batch.geom)
+            if (batch.geom == nullptr)
             {
                 batch.geom = sm->createStaticGeometry(fmt::format("TerrainObjects/{}/{}/{}/{}", (void*)this, dist, shadows ? "s" : "ns", lod_name));
-                batch.geom->setRegionDimensions(Ogre::Vector3(200.f, 1000.f, 200.f));
+                batch.geom->setRegionDimensions(region_size);
                 batch.geom->setRenderingDistance((float)dist); // already scaled by gfx_lod_range
                 batch.geom->setCastShadows(shadows);
             }
             batch.members.push_back(std::make_pair(obj.GetRef(), ent));
             ent->setVisible(false);
             obj->static_geometry_baked = true;
-            num_baked++;
         }
     }
 
+    // Count after building: a group OGRE refused has fallen back to regular entities
+    size_t num_baked = 0;
+    size_t num_groups = 0;
     for (auto& entry : m_static_batches)
     {
         this->RebuildStaticBatch(entry.second);
+        if (!entry.second.members.empty())
+        {
+            num_baked += entry.second.members.size();
+            num_groups++;
+        }
     }
-    LOG(fmt::format("[RoR|Terrain] Static terrain objects: {} meshes in {} batches (LOD range {:.1f})",
-        num_baked, m_static_batches.size(), lod_range));
+    LOG(fmt::format("[RoR|Terrain] Static terrain objects: {} meshes batched in {} StaticGeometry groups, {} meshes kept as entities (LOD range {:.1f})",
+        num_baked, num_groups, num_incompatible, lod_range));
+}
+
+// Number of distinct vertices an index range uses - StaticGeometry copies a LOD level with just these
+static size_t CountUsedVertices(const Ogre::IndexData* index_data)
+{
+    if (index_data == nullptr || index_data->indexBuffer == nullptr || index_data->indexCount == 0)
+    {
+        return 0;
+    }
+    const size_t index_size = index_data->indexBuffer->getIndexSize();
+    Ogre::HardwareBufferLockGuard lock(index_data->indexBuffer, index_data->indexStart * index_size,
+        index_data->indexCount * index_size, Ogre::HardwareBuffer::HBL_READ_ONLY);
+    std::unordered_set<uint32_t> used;
+    for (size_t i = 0; i < index_data->indexCount; i++)
+    {
+        if (index_data->indexBuffer->getType() == Ogre::HardwareIndexBuffer::IT_32BIT)
+        {
+            used.insert(static_cast<const uint32_t*>(lock.pData)[i]);
+        }
+        else
+        {
+            used.insert(static_cast<const uint16_t*>(lock.pData)[i]);
+        }
+    }
+    return used.size();
+}
+
+std::string TerrainObjectManager::GetStaticGeometryIncompatibility(const Ogre::MeshPtr& mesh)
+{
+    // StaticGeometry keeps only the full detail mesh of manual LOD levels (separate .mesh files)
+    if (mesh->hasManualLodLevel())
+    {
+        return "manual LOD levels";
+    }
+
+    // StaticGeometry fails to build a batch ("couldn't fit the requested geometry even in a brand new
+    // GeometryBucket") when a submesh has fewer than 2 vertices at some LOD level. The LOD generator leaves a
+    // degenerate dummy triangle (one vertex) where it reduced a small submesh away.
+    for (const Ogre::SubMesh* submesh : mesh->getSubMeshes())
+    {
+        for (size_t lod = 0; lod < mesh->getNumLodLevels() && lod <= submesh->mLodFaceList.size(); lod++)
+        {
+            const Ogre::IndexData* index_data = (lod == 0) ? submesh->indexData : submesh->mLodFaceList[lod - 1];
+            if (CountUsedVertices(index_data) < 2)
+            {
+                return fmt::format("submesh without geometry at LOD level {}", lod);
+            }
+        }
+    }
+    return "";
 }
 
 void TerrainObjectManager::RebuildStaticBatch(StaticBatch& batch)

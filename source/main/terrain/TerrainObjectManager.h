@@ -157,6 +157,7 @@ protected:
         std::vector<std::pair<TerrainEditorObject*, Ogre::Entity*>> members;
     };
     void           RebuildStaticBatch(StaticBatch& batch);
+    static std::string GetStaticGeometryIncompatibility(const Ogre::MeshPtr& mesh); //!< Why StaticGeometry can't render it unchanged; empty if it can
     std::map<std::tuple<int, bool, std::string>, StaticBatch> m_static_batches;
 
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
