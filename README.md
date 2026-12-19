@@ -16,6 +16,54 @@ It is **fully compatible with Rigs of Rods content**: vehicles, terrains and mod
 
 To create and edit vehicles, see the new vehicle editor **[NodeBeamEditor](https://github.com/Speciesx/NodeBeamEditor)**.
 
+### What's different from Rigs of Rods
+
+**Engine and renderers**
+* OGRE 14.6 instead of OGRE 1.11
+* Direct3D 9, Direct3D 11, OpenGL, OpenGL 3+ and Vulkan
+* Cg shaders without the Cg plugin: compiled as HLSL on Direct3D, translated to GLSL on OpenGL and Vulkan, so old content keeps working
+
+**Sky and weather (SkyX)**
+* SkyX replaces Caelum; maps with Caelum settings are shown with SkyX
+* New "Sky settings" window: time of day, clouds, fog, precipitation, night brightness
+* 3D rain with splashes, occlusion and wind
+* Weather sounds for rain, wind and thunder; lightning strikes reach the ground
+* Under water, the background and the fog take on the water colour
+
+**Water (Hydrax)**
+* New "Water settings" window with presets
+* Waves get flatter at the shore
+* Boats make bow and stern waves
+* The water gets darker at night
+* Water physics and particles follow the visible waves (single player only)
+* Wave heights computed on multiple cores, with SSE2
+* Several crashes and memory leaks fixed
+
+**Graphics**
+* Reworked shadows: stable cascades, quality presets, alpha-tested tree shadows
+* Heat haze behind jet and turboprop engines is back
+* Survey map without streaks, showing the Hydrax water
+* Level-of-detail range adjustable in the menu
+
+**Performance**
+* Soft-body beams batched into one draw call per material
+* Optional batching of static terrain objects
+* One particle system per effect pool instead of one per slot
+* Mirrors and video cameras render without shadows, with less detail and on alternating frames
+* SkyX updates only once per frame
+
+**Dashboards and controls**
+* New ImGui dashboards for cars/trucks, airplanes, boats and trains, with settings per vehicle
+* Odometer and trip meter; each vehicle keeps its mileage across sessions
+* New "Trains" spawn category
+* Script API: individual wheels and differentials, odometer, render statistics
+
+**Fixes**
+* No freeze when a vehicle is reset while it is dragged with the mouse; exploding vehicles are stopped
+* Turn signal sound in step with the blinker lights and only in the player's vehicle
+* Engines torn off an aircraft fail; engines drown in water
+* Vehicles restored from a savegame are displayed correctly again
+
 The rest of this file is the original Rigs of Rods README.
 
 ## Rigs of Rods - open-source, soft-body physics sandbox
