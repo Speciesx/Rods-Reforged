@@ -1471,7 +1471,7 @@ void Collisions::addCollisionMesh(Ogre::String const& srcname, Ogre::String cons
     static Ogre::DefaultHardwareBufferManagerBase cpu_buffers;
     const Ogre::String group = Ogre::ResourceGroupManager::getSingleton().findGroupContainingResource(meshname);
     Ogre::MeshPtr& mesh = m_mesh_copies[group + "/" + meshname];
-    if (!mesh)
+    if (mesh == nullptr)
     {
         MeshFileLoader loader;
         loader.filename = meshname;
