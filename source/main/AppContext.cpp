@@ -559,13 +559,7 @@ void AppContext::PrepareProfiler()
 {
 #if OGRE_PROFILING == 1 // Singleton is null otherwise
 
-    // WORKAROUND for OGRE v14.5.2 bug - repeated `setEnabled()` true causes shutdown-reinit cycle.
-    // See https://github.com/OGRECave/ogre/commit/05dd52dc7c9abfc3a15734dab59deede7288404a
-    if (App::diag_profiler_enabled->getBool() != m_profiler_enabled)
-    {
-        m_profiler_enabled = App::diag_profiler_enabled->getBool();
-        Ogre::Profiler::getSingleton().setEnabled(m_profiler_enabled);
-    }
+    Ogre::Profiler::getSingleton().setEnabled(App::diag_profiler_enabled->getBool());
 
     if (App::diag_profiler_rate->getInt() < 1) // Check valid uint & Avoid division by zero in OGRE
     {
