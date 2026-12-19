@@ -58,7 +58,7 @@ void GameSettings::Draw()
         ImGui::SetNextWindowSize(m_window_size + ImVec2(0, m_bump_height));
         m_bump_height = 0.f;
     }
-    ImGui::SetNextWindowPosCenter(ImGuiCond_Appearing);
+    ImGui::SetNextWindowPosCenter(ImGuiCond_FirstUseEver); // then where the player left it (imgui.ini)
     bool keep_open = true;
     ImGui::Begin(_LC("GameSettings", "Game settings"), &keep_open, flags);
 
