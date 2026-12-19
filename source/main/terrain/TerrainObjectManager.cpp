@@ -58,7 +58,6 @@
 #include <OgreLodStrategy.h>
 #include <RTShaderSystem/OgreRTShaderSystem.h>
 #include <Overlay/OgreFontManager.h>
-#include <unordered_set>
 
 #ifdef USE_ANGELSCRIPT
 #    include "ExtinguishableFireAffector.h"
@@ -1328,31 +1327,6 @@ void TerrainObjectManager::BakeStaticObjects()
         num_baked, num_groups, num_incompatible, lod_range));
 }
 
-// Number of distinct vertices an index range uses - StaticGeometry copies a LOD level with just these
-static size_t CountUsedVertices(const Ogre::IndexData* index_data)
-{
-    if (index_data == nullptr || index_data->indexBuffer == nullptr || index_data->indexCount == 0)
-    {
-        return 0;
-    }
-    const size_t index_size = index_data->indexBuffer->getIndexSize();
-    Ogre::HardwareBufferLockGuard lock(index_data->indexBuffer, index_data->indexStart * index_size,
-        index_data->indexCount * index_size, Ogre::HardwareBuffer::HBL_READ_ONLY);
-    std::unordered_set<uint32_t> used;
-    for (size_t i = 0; i < index_data->indexCount; i++)
-    {
-        if (index_data->indexBuffer->getType() == Ogre::HardwareIndexBuffer::IT_32BIT)
-        {
-            used.insert(static_cast<const uint32_t*>(lock.pData)[i]);
-        }
-        else
-        {
-            used.insert(static_cast<const uint16_t*>(lock.pData)[i]);
-        }
-    }
-    return used.size();
-}
-
 std::string TerrainObjectManager::GetStaticGeometryIncompatibility(const Ogre::MeshPtr& mesh)
 {
     // StaticGeometry keeps only the full detail mesh of manual LOD levels (separate .mesh files)
@@ -1361,20 +1335,6 @@ std::string TerrainObjectManager::GetStaticGeometryIncompatibility(const Ogre::M
         return "manual LOD levels";
     }
 
-    // StaticGeometry fails to build a batch ("couldn't fit the requested geometry even in a brand new
-    // GeometryBucket") when a submesh has fewer than 2 vertices at some LOD level. The LOD generator leaves a
-    // degenerate dummy triangle (one vertex) where it reduced a small submesh away.
-    for (const Ogre::SubMesh* submesh : mesh->getSubMeshes())
-    {
-        for (size_t lod = 0; lod < mesh->getNumLodLevels() && lod <= submesh->mLodFaceList.size(); lod++)
-        {
-            const Ogre::IndexData* index_data = (lod == 0) ? submesh->indexData : submesh->mLodFaceList[lod - 1];
-            if (CountUsedVertices(index_data) < 2)
-            {
-                return fmt::format("submesh without geometry at LOD level {}", lod);
-            }
-        }
-    }
     return "";
 }
 
