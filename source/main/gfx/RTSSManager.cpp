@@ -222,6 +222,13 @@ void RTSSManager::SetupRTSS()
         auto* shaderGen = Ogre::RTShader::ShaderGenerator::getSingletonPtr();
         auto* renderState = shaderGen->getRenderState(Ogre::MSN_SHADERGEN);
         renderState->addTemplateSubRenderState(shaderGen->createSubRenderState(RTShader::SRS_PER_PIXEL_LIGHTING));
+
+        // RTSS sizes its light arrays from the number of lights in the frustum, which has no upper bound: the flares of
+        // one vehicle alone push it past 70. OGRE never binds more than OGRE_MAX_SIMULTANEOUS_LIGHTS to a pass, so the
+        // rest is dead weight - on D3D9 the oversized arrays overrun the ps_3_0 constant registers and the shader fails
+        // to assemble, elsewhere every change of the visible light count rebuilds the shaders.
+        renderState->setLightCountAutoUpdate(false);
+        renderState->setLightCount(OGRE_MAX_SIMULTANEOUS_LIGHTS);
     }
 
     // RTSS PSSM3
