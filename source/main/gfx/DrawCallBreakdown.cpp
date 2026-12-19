@@ -106,7 +106,7 @@ void DrawCallBreakdown::MapSceneNode(SceneNode* node)
 void DrawCallBreakdown::MapMovable(MovableObject* movable)
 {
     std::string name = movable->getMovableType();
-    if (name == EntityFactory::FACTORY_TYPE_NAME)
+    if (name == MOT_ENTITY)
     {
         Entity* entity = static_cast<Entity*>(movable);
         if (entity->getMesh()->hasManualLodLevel())
