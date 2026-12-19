@@ -8,6 +8,16 @@
 
 ![Rigs of Rods](doc/images/RoR_Banner.png)
 
+## Rods Reforged
+
+**Rods Reforged** is an independent fork of [Rigs of Rods](https://github.com/RigsOfRods/rigs-of-rods). It is not an official Rigs of Rods release.
+
+It is **fully compatible with Rigs of Rods content**: vehicles, terrains and mods from the [Rigs of Rods repository](https://forum.rigsofrods.org/resources/) work as they are.
+
+To create and edit vehicles, see the new vehicle editor **[NodeBeamEditor](https://github.com/Speciesx/NodeBeamEditor)**.
+
+The rest of this file is the original Rigs of Rods README.
+
 ## Rigs of Rods - open-source, soft-body physics sandbox
 
 **Rigs of Rods (also known as RoR)** is an open-source physics sandbox simulation game that can simulate the motion and deformation of vehicles in real time. Originally started in 2005, it has grown into a flexible and powerful simulation sandbox that supports a wide range of vehicles, physical objects, and environments.
