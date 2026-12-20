@@ -55,6 +55,10 @@ public:
 	bool InitLight();
 
 	bool UpdateSkyLight();
+	/// Sun direction and colours and the scene's ambient light, after Caelum's lighting model
+	void UpdateSceneLight();
+	static float GetNightWeight(float point); //!< 0 by day, 1 at night; point = (sun height + 1) / 2
+	float GetNightScale(float point) const;   //!< Night brightness slider, applied at night only
 
 	SkyX::SkyX* GetSkyX() { return mSkyX; }
 	SkyX::BasicController* GetBasicController() { return mBasicController; }

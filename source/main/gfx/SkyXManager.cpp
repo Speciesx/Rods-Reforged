@@ -100,6 +100,9 @@ SkyXManager::SkyXManager(Ogre::String configFile)
 	mWeatherAudio.reset(new SkyXWeatherAudio(mSkyX));
 	mRainParticles.reset(new SkyXRainParticles(mSkyX, App::GetGfxScene()->GetSceneManager()));
 
+	// The terrain loads before the first update(): its survey map texture and light map need the sky's light already
+	this->UpdateSceneLight();
+
 	this->SaveMapDefaults();
 }
 
@@ -291,7 +294,7 @@ bool SkyXManager::UpdateSkyLight()
     }
 		
 
-	mLight1->getParentSceneNode()->setDirection(lightDir);
+	this->UpdateSceneLight();
     if (App::GetGameContext()->GetTerrain()->getWater())
     {
         App::GetGameContext()->GetTerrain()->getGfxWater()->WaterSetSunPosition(sunPos*0.1);
@@ -305,10 +308,8 @@ bool SkyXManager::UpdateSkyLight()
 
 	Ogre::Vector3 hazeCol = mHazeGradient.getColor(point);
 
-	// Night brightness slider: only the night part of the day is affected (point 0.5 = horizon, below = night)
-	float nightWeight = 1.f - std::min(std::max((point - 0.42f) / 0.08f, 0.f), 1.f);
-	nightWeight = nightWeight * nightWeight * (3.f - 2.f * nightWeight); // smoothstep
-	const float nightScale = std::max(0.f, 1.f + (mNightBrightness - 1.f) * nightWeight);
+	const float nightWeight = GetNightWeight(point);
+	const float nightScale = GetNightScale(point);
 
 	// Water surface (reflection/refraction/sun glint are not lit by the scene): dim it at night
 	if (App::GetGameContext()->GetTerrain()->getHydraxManager())
@@ -317,19 +318,7 @@ bool SkyXManager::UpdateSkyLight()
 		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setBrightness(1.f + (waterNight - 1.f) * nightWeight);
 	}
 	hazeCol *= nightScale;
-
-	// Lighting model of Caelum: one light value from the sky's brightness at the sun's elevation drives
-	// the sun (diffuse, specular) and the ambient light, so lit and unlit sides keep Caelum's balance
-	const Ogre::Real skyLight = GetCaelumSkyLight(1.f - point) * nightScale;
-	mLight1->setDiffuseColour(Ogre::ColourValue(skyLight * 3.f, skyLight * 3.f, skyLight * 2.7f));
-	mLight1->setSpecularColour(Ogre::ColourValue(skyLight * 5.f, skyLight * 5.f, skyLight * 5.f));
-	const Ogre::ColourValue minAmbient = Ogre::ColourValue(0.1f, 0.1f, 0.3f) * nightScale;
-	Ogre::ColourValue ambient(
-		std::max(skyLight * 0.5f, minAmbient.r),
-		std::max(skyLight * 0.5f, minAmbient.g),
-		std::max(skyLight * 0.5f, minAmbient.b));
 	Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
-	sm->setAmbientLight(ambient);
 
 	// Fog of a converted Caelum map: colour follows the sky (underwater view manages the fog by itself)
 	if (mFogFollowsSky && !mUwActive)
@@ -349,6 +338,38 @@ bool SkyXManager::UpdateSkyLight()
     }
 
 	return true;
+}
+
+float SkyXManager::GetNightWeight(float point)
+{
+	// Only the night part of the day (point 0.5 = horizon, below = night)
+	const float nightWeight = 1.f - std::min(std::max((point - 0.42f) / 0.08f, 0.f), 1.f);
+	return nightWeight * nightWeight * (3.f - 2.f * nightWeight); // smoothstep
+}
+
+float SkyXManager::GetNightScale(float point) const
+{
+	// Night brightness slider
+	return std::max(0.f, 1.f + (mNightBrightness - 1.f) * GetNightWeight(point));
+}
+
+void SkyXManager::UpdateSceneLight()
+{
+	const Ogre::Vector3 lightDir = -getMainLightDirection();
+	const float point = (-lightDir.y + 1.0f) / 2.0f;
+	mLight1->getParentSceneNode()->setDirection(lightDir);
+
+	// Lighting model of Caelum: one light value from the sky's brightness at the sun's elevation drives
+	// the sun (diffuse, specular) and the ambient light, so lit and unlit sides keep Caelum's balance
+	const Ogre::Real skyLight = GetCaelumSkyLight(1.f - point) * GetNightScale(point);
+	mLight1->setDiffuseColour(Ogre::ColourValue(skyLight * 3.f, skyLight * 3.f, skyLight * 2.7f));
+	mLight1->setSpecularColour(Ogre::ColourValue(skyLight * 5.f, skyLight * 5.f, skyLight * 5.f));
+	const Ogre::ColourValue minAmbient = Ogre::ColourValue(0.1f, 0.1f, 0.3f) * GetNightScale(point);
+	const Ogre::ColourValue ambient(
+		std::max(skyLight * 0.5f, minAmbient.r),
+		std::max(skyLight * 0.5f, minAmbient.g),
+		std::max(skyLight * 0.5f, minAmbient.b));
+	App::GetGfxScene()->GetSceneManager()->setAmbientLight(ambient);
 }
 
 bool SkyXManager::InitLight()
