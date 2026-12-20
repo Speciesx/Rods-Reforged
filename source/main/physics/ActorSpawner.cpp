@@ -7091,6 +7091,12 @@ void ActorSpawner::FinalizeGfxSetup()
                 m_actor->m_gfx_actor->m_help_tex =
                     Ogre::TextureManager::getSingleton().getByName(
                         mat->getTechnique(0)->getPass(0)->getTextureUnitState(0)->getFrameTextureName(0), m_custom_resource_group);
+                // The material only declares the texture (no geometry uses it), so nothing loads it: drawn unloaded,
+                // the GUI showed whatever texture was bound before (garbled help image on D3D11)
+                if (m_actor->m_gfx_actor->m_help_tex)
+                {
+                    m_actor->m_gfx_actor->m_help_tex->load();
+                }
             }
         }
         catch (Ogre::Exception& e)
