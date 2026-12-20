@@ -148,6 +148,34 @@ static void ReadMapPixels(const TexturePtr& map, const HardwarePixelBufferShared
 	buff->blitToMemory(dst);
 }
 
+/// Texel pair and weights for a bilinear lookup with clamp-to-edge: the last row and column are
+/// interpolated with themselves instead of reading past the map
+struct BilinearTexels
+{
+	uint32 x0, x1, z0, z1;
+	Ogre::Real xRatio, zRatio;
+};
+
+static BilinearTexels GetBilinearTexels(Ogre::Real x, Ogre::Real z, const TRect<Ogre::Real> &mapBounds, uint32 mapWidth, uint32 mapHeight)
+{
+	const Ogre::Real xf = Math::Clamp<Ogre::Real>(mapWidth * (x - mapBounds.left) / mapBounds.width() - 0.5f, 0.f, Ogre::Real(mapWidth - 1));
+	const Ogre::Real zf = Math::Clamp<Ogre::Real>(mapHeight * (z - mapBounds.top) / mapBounds.height() - 0.5f, 0.f, Ogre::Real(mapHeight - 1));
+	BilinearTexels t;
+	t.x0 = uint32(xf);
+	t.z0 = uint32(zf);
+	t.x1 = std::min(t.x0 + 1, mapWidth - 1);
+	t.z1 = std::min(t.z0 + 1, mapHeight - 1);
+	t.xRatio = xf - t.x0;
+	t.zRatio = zf - t.z0;
+	return t;
+}
+
+/// Texel for a nearest lookup; float rounding can put x == right on index == width
+static uint32 GetNearestTexel(Ogre::Real pos, Ogre::Real start, Ogre::Real size, uint32 count)
+{
+	return std::min(uint32(count * (pos - start) / size), count - 1);
+}
+
 std::map<String, DensityMap*> DensityMap::selfList;
 
 DensityMap *DensityMap::load(const String &fileName, MapChannel channel)
@@ -265,8 +293,8 @@ Ogre::Real DensityMap::_getDensityAt_Unfiltered(Ogre::Real x, Ogre::Real z, cons
 #endif //OGRE_PLATFORM_APPLE
 */
 
-	size_t xindex = size_t(mapWidth * (x - mapBounds.left) / mapBounds.width());
-	size_t zindex = size_t(mapHeight * (z - mapBounds.top) / mapBounds.height());
+	size_t xindex = GetNearestTexel(x, mapBounds.left, mapBounds.width(), uint32(mapWidth));
+	size_t zindex = GetNearestTexel(z, mapBounds.top, mapBounds.height(), uint32(mapHeight));
 
 	uint8 *data = reinterpret_cast<uint8*>(pixels->data);
 	return data[mapWidth * zindex + xindex] * 0.00392157f; // 1/255.0f;
@@ -293,25 +321,18 @@ Ogre::Real DensityMap::_getDensityAt_Bilinear(Ogre::Real x, Ogre::Real z, const 
 #endif //OGRE_PLATFORM_APPLE
 */
 
-	Ogre::Real xIndexFloat = (mapWidth * (x - mapBounds.left) / mapBounds.width()) - 0.5f;
-	Ogre::Real zIndexFloat = (mapHeight * (z - mapBounds.top) / mapBounds.height()) - 0.5f;
-
-	uint32 xIndex = (uint32)xIndexFloat;
-	uint32 zIndex = (uint32)zIndexFloat;
-	if (xIndex < 0 || zIndex < 0 || xIndex >= mapWidth-1 || zIndex >= mapHeight-1)
-		return 0.0f;
-
-	Ogre::Real xRatio = xIndexFloat - xIndex;
+	const BilinearTexels t = GetBilinearTexels(x, z, mapBounds, mapWidth, mapHeight);
+	Ogre::Real xRatio = t.xRatio;
 	Ogre::Real xRatioInv = 1.f - xRatio;
-	Ogre::Real zRatio = zIndexFloat - zIndex;
+	Ogre::Real zRatio = t.zRatio;
 	Ogre::Real zRatioInv = 1.f - zRatio;
 
 	uint8 *data = (uint8*)pixels->data;
 
-	Ogre::Real val11 = data[mapWidth * zIndex + xIndex]      * 0.0039215686274509803921568627451f;
-	Ogre::Real val21 = data[mapWidth * zIndex + xIndex + 1]  * 0.0039215686274509803921568627451f;
-	Ogre::Real val12 = data[mapWidth * ++zIndex + xIndex]    * 0.0039215686274509803921568627451f;
-	Ogre::Real val22 = data[mapWidth * zIndex + xIndex + 1]  * 0.0039215686274509803921568627451f;
+	Ogre::Real val11 = data[mapWidth * t.z0 + t.x0] * 0.0039215686274509803921568627451f;
+	Ogre::Real val21 = data[mapWidth * t.z0 + t.x1] * 0.0039215686274509803921568627451f;
+	Ogre::Real val12 = data[mapWidth * t.z1 + t.x0] * 0.0039215686274509803921568627451f;
+	Ogre::Real val22 = data[mapWidth * t.z1 + t.x1] * 0.0039215686274509803921568627451f;
 
 	Ogre::Real val1 = xRatioInv * val11 + xRatio * val21;
 	Ogre::Real val2 = xRatioInv * val12 + xRatio * val22;
@@ -460,8 +481,8 @@ uint32 ColorMap::_getColorAt(Ogre::Real x, Ogre::Real z, const TRect<Real> &mapB
 	uint32 mapWidth = (uint32)pixels->getWidth();
 	uint32 mapHeight = (uint32)pixels->getHeight();
 
-	uint32 xindex = uint32(mapWidth * (x - mapBounds.left) / mapBounds.width());
-	uint32 zindex = uint32(mapHeight * (z - mapBounds.top) / mapBounds.height());
+	uint32 xindex = GetNearestTexel(x, mapBounds.left, mapBounds.width(), mapWidth);
+	uint32 zindex = GetNearestTexel(z, mapBounds.top, mapBounds.height(), mapHeight);
 
 	uint32 *data = (uint32*)pixels->data;
 	return data[mapWidth * zindex + xindex];
@@ -499,25 +520,18 @@ uint32 ColorMap::_getColorAt_Bilinear(Ogre::Real x, Ogre::Real z, const TRect<Re
 
 	uint32 mapWidth = (uint32)pixels->getWidth();
 	uint32 mapHeight = (uint32)pixels->getHeight();
-	Ogre::Real xIndexFloat = (mapWidth * (x - mapBounds.left) / mapBounds.width()) - 0.5f;
-	Ogre::Real zIndexFloat = (mapHeight * (z - mapBounds.top) / mapBounds.height()) - 0.5f;
-
-	uint32 xIndex = (uint32)xIndexFloat;
-	uint32 zIndex = (uint32)zIndexFloat;
-	if (xIndex < 0 || zIndex < 0 || xIndex > mapWidth-1 || zIndex > mapHeight-1)
-		return 0xFFFFFFFF;
-
-	Ogre::Real xRatio = xIndexFloat - xIndex;
+	const BilinearTexels t = GetBilinearTexels(x, z, mapBounds, mapWidth, mapHeight);
+	Ogre::Real xRatio = t.xRatio;
 	Ogre::Real xRatioInv = 1.f - xRatio;
-	Ogre::Real zRatio = zIndexFloat - zIndex;
+	Ogre::Real zRatio = t.zRatio;
 	Ogre::Real zRatioInv = 1.f - zRatio;
 
 	uint32 *data = (uint32*)pixels->data;
 
-	uint32 val11 = data[mapWidth * zIndex + xIndex];
-	uint32 val21 = data[mapWidth * zIndex + xIndex + 1];
-	uint32 val12 = data[mapWidth * ++zIndex + xIndex];
-	uint32 val22 = data[mapWidth * zIndex + xIndex + 1];
+	uint32 val11 = data[mapWidth * t.z0 + t.x0];
+	uint32 val21 = data[mapWidth * t.z0 + t.x1];
+	uint32 val12 = data[mapWidth * t.z1 + t.x0];
+	uint32 val22 = data[mapWidth * t.z1 + t.x1];
 
 	uint32 val1 = _interpolateColor(val11, val21, xRatio, xRatioInv);
 	uint32 val2 = _interpolateColor(val12, val22, xRatio, xRatioInv);
