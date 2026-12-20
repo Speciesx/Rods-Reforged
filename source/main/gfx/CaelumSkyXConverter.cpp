@@ -287,6 +287,33 @@ void ApplyPrecipitation(ScriptNode const& precipitation, CaelumSkyDef& def)
     }
 }
 
+Ogre::ColourValue ParseColour(std::vector<std::string> const& h, Ogre::ColourValue fallback)
+{
+    if (h.size() < 4)
+        return fallback;
+    return Ogre::ColourValue(static_cast<float>(ParseDouble(h[1], fallback.r)), static_cast<float>(ParseDouble(h[2], fallback.g)),
+        static_cast<float>(ParseDouble(h[3], fallback.b)));
+}
+
+void ApplySun(ScriptNode const& sun, CaelumSkyDef& def)
+{
+    for (ScriptNode const& prop: sun.children)
+    {
+        const auto& h = prop.header;
+        if (h.empty())
+            continue;
+        if (h[0] == "ambient_multiplier")
+            def.sun_ambient_multiplier = ParseColour(h, def.sun_ambient_multiplier);
+        else if (h[0] == "diffuse_multiplier")
+            def.sun_diffuse_multiplier = ParseColour(h, def.sun_diffuse_multiplier);
+        else if (h[0] == "specular_multiplier")
+            def.sun_specular_multiplier = ParseColour(h, def.sun_specular_multiplier);
+        else
+            continue;
+        def.has_sun_light = true;
+    }
+}
+
 void ApplySkySystem(SkySystemEntry const& entry, std::map<std::string, SkySystemEntry> const& all, CaelumSkyDef& def, int depth)
 {
     if (depth > 16) // Guard against inheritance loops
@@ -313,7 +340,9 @@ void ApplySkySystem(SkySystemEntry const& entry, std::map<std::string, SkySystem
                 ApplyCloudSystem(child, def);
             else if (key == "precipitation")
                 ApplyPrecipitation(child, def);
-            // Other components (sun, moon, sky_dome, starfield, depth_composer...) are handled by SkyX itself.
+            else if (key == "sun")
+                ApplySun(child, def);
+            // Other components (moon, sky_dome, starfield, depth_composer...) are handled by SkyX itself.
             continue;
         }
 
@@ -344,6 +373,16 @@ void ApplySkySystem(SkySystemEntry const& entry, std::map<std::string, SkySystem
         else if (key == "scene_fog_density_multiplier" && child.header.size() >= 2)
         {
             def.scene_fog_density_multiplier = static_cast<float>(ParseDouble(child.header[1]));
+        }
+        else if (key == "manage_ambient_light" && child.header.size() >= 2)
+        {
+            def.manage_ambient_light = ParseBool(child.header[1]);
+            def.has_sun_light = true;
+        }
+        else if (key == "minimum_ambient_light")
+        {
+            def.minimum_ambient_light = ParseColour(child.header, def.minimum_ambient_light);
+            def.has_sun_light = true;
         }
     }
 }
@@ -471,6 +510,18 @@ void RoR::ApplyCaelumSkyDefToSkyX(CaelumSkyDef const& def, SkyXManager* skyx_mgr
         Ogre::Vector3 t = controller->getTime();
         t.x = hour;
         controller->setTime(t);
+    }
+
+    // --- Lighting: the map's multipliers for Caelum's lighting model (Auriga: specular 1 instead of Caelum's default 5) ---
+    if (def.has_sun_light)
+    {
+        SkyXManager::SunLightModel model;
+        model.ambient_multiplier = def.sun_ambient_multiplier;
+        model.diffuse_multiplier = def.sun_diffuse_multiplier;
+        model.specular_multiplier = def.sun_specular_multiplier;
+        model.minimum_ambient_light = def.minimum_ambient_light;
+        model.manage_ambient_light = def.manage_ambient_light;
+        skyx_mgr->SetSunLightModel(model);
     }
 
     // --- Speed of time: Caelum = sim seconds per real second, SkyX = sim hours per real second ---

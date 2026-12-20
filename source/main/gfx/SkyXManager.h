@@ -57,6 +57,19 @@ public:
 	bool UpdateSkyLight();
 	/// Sun direction and colours and the scene's ambient light, after Caelum's lighting model
 	void UpdateSceneLight();
+
+	/// Caelum's lighting model: the sky's light at the sun's elevation times these multipliers gives the sun's
+	/// colours and the ambient light. Defaults are Caelum's own; a converted Caelum map brings its values
+	/// (`sun { ambient_multiplier, diffuse_multiplier, specular_multiplier }`, `minimum_ambient_light`, `manage_ambient_light`).
+	struct SunLightModel
+	{
+		Ogre::ColourValue ambient_multiplier = Ogre::ColourValue(0.5f, 0.5f, 0.5f);
+		Ogre::ColourValue diffuse_multiplier = Ogre::ColourValue(3.f, 3.f, 2.7f);
+		Ogre::ColourValue specular_multiplier = Ogre::ColourValue(5.f, 5.f, 5.f);
+		Ogre::ColourValue minimum_ambient_light = Ogre::ColourValue(0.1f, 0.1f, 0.3f);
+		bool manage_ambient_light = true; //!< false: the scene's ambient light is left as the terrain set it
+	};
+	void SetSunLightModel(const SunLightModel& model) { mSunLightModel = model; this->UpdateSceneLight(); }
 	static float GetNightWeight(float point); //!< 0 by day, 1 at night; point = (sun height + 1) / 2
 	float GetNightScale(float point) const;   //!< Night brightness slider, applied at night only
 
@@ -95,6 +108,7 @@ public:
 protected:
 	Ogre::Light *mLight1 = nullptr;
 	Ogre::ColourValue mSkyLightColour = Ogre::ColourValue::Black; //!< Light of the sky at the sun's elevation (tints rain), also when the sun is below the horizon
+	SunLightModel mSunLightModel;
 	
 	SkyX::SkyX* mSkyX = nullptr;
 	SkyX::BasicController* mBasicController = nullptr;

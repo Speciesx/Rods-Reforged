@@ -69,6 +69,14 @@ struct CaelumSkyDef
 
     bool  manage_scene_fog = false;
     float scene_fog_density_multiplier = 0.f;
+
+    // Sun lighting (Caelum defaults, see SkyXManager::SunLightModel)
+    bool              has_sun_light = false;     //!< Script sets one of the values below
+    Ogre::ColourValue sun_ambient_multiplier = Ogre::ColourValue(0.5f, 0.5f, 0.5f);
+    Ogre::ColourValue sun_diffuse_multiplier = Ogre::ColourValue(3.f, 3.f, 2.7f);
+    Ogre::ColourValue sun_specular_multiplier = Ogre::ColourValue(5.f, 5.f, 5.f);
+    Ogre::ColourValue minimum_ambient_light = Ogre::ColourValue(0.1f, 0.1f, 0.3f);
+    bool              manage_ambient_light = true;
 };
 
 /// Reads a Caelum sky script.

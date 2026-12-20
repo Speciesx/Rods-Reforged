@@ -365,7 +365,8 @@ void SkyXManager::UpdateSceneLight()
 	// Lighting model of Caelum: one light value from the sky's brightness at the sun's elevation drives
 	// the sun (diffuse, specular) and the ambient light, so lit and unlit sides keep Caelum's balance
 	const Ogre::Real skyLight = GetCaelumSkyLight(1.f - point) * GetNightScale(point);
-	mSkyLightColour = Ogre::ColourValue(skyLight * 3.f, skyLight * 3.f, skyLight * 2.7f);
+	const SunLightModel& m = mSunLightModel;
+	mSkyLightColour = m.diffuse_multiplier * skyLight;
 
 	// Below the horizon the sun lights nothing, only the sky (ambient) remains - otherwise everything facing down
 	// (two-sided foliage, overhangs) was lit from under the ground at night. Faded over a narrow band around the
@@ -374,13 +375,16 @@ void SkyXManager::UpdateSceneLight()
 	const float aboveHorizon = Ogre::Math::Clamp((sunHeight + 0.02f) / 0.05f, 0.f, 1.f);
 	const float sunFactor = aboveHorizon * aboveHorizon * (3.f - 2.f * aboveHorizon);
 	mLight1->setDiffuseColour(mSkyLightColour * sunFactor);
-	mLight1->setSpecularColour(Ogre::ColourValue(skyLight * 5.f, skyLight * 5.f, skyLight * 5.f) * sunFactor);
-	const Ogre::ColourValue minAmbient = Ogre::ColourValue(0.1f, 0.1f, 0.3f) * GetNightScale(point);
-	const Ogre::ColourValue ambient(
-		std::max(skyLight * 0.5f, minAmbient.r),
-		std::max(skyLight * 0.5f, minAmbient.g),
-		std::max(skyLight * 0.5f, minAmbient.b));
-	App::GetGfxScene()->GetSceneManager()->setAmbientLight(ambient);
+	mLight1->setSpecularColour(m.specular_multiplier * (skyLight * sunFactor));
+	if (m.manage_ambient_light)
+	{
+		const Ogre::ColourValue minAmbient = m.minimum_ambient_light * GetNightScale(point);
+		const Ogre::ColourValue ambient(
+			std::max(skyLight * m.ambient_multiplier.r, minAmbient.r),
+			std::max(skyLight * m.ambient_multiplier.g, minAmbient.g),
+			std::max(skyLight * m.ambient_multiplier.b, minAmbient.b));
+		App::GetGfxScene()->GetSceneManager()->setAmbientLight(ambient);
+	}
 }
 
 bool SkyXManager::InitLight()
