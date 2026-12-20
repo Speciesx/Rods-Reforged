@@ -17,7 +17,7 @@ set(PROJECT_NAME_SHORT "RoR")
 set(PROJECT_NAME_UNDERSCORE "Rigs_of_Rods")
 set(PROJECT_NAME_LONG "Rigs of Rods")
 
-set(REQUIRED_DEPS_VERSION 32)
+set(REQUIRED_DEPS_VERSION 31)
 
 # The version is used by installer
 project(${PROJECT_NAME_UNDERSCORE} VERSION 2026.01)
