@@ -28,6 +28,7 @@
 #include "GUIUtils.h"
 #include "HydraxWater.h"
 #include "Language.h"
+#include "PlatformUtils.h"
 #include "SkyXManager.h"
 #include "Terrain.h"
 
@@ -61,6 +62,147 @@ void EndGreyed(bool greyed)
 }
 
 } // anonymous namespace
+
+void WaterControlsPanel::DrawPresets(HydraxWater* hx_water)
+{
+    if (!ImGui::CollapsingHeader(_LC("WaterSettings", "Presets"), ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        return;
+    }
+
+    if (!m_are_presets_valid)
+    {
+        HydraxWater::ListPresets(m_presets);
+        m_are_presets_valid = true;
+        if (!m_preset_select_after_refresh.empty())
+        {
+            for (size_t i = 0; i < m_presets.size(); i++)
+            {
+                if (!m_presets[i].is_builtin && m_presets[i].file == m_preset_select_after_refresh)
+                {
+                    m_preset_index = static_cast<int>(i);
+                }
+            }
+            m_preset_select_after_refresh.clear();
+        }
+        if (m_preset_index < 0 || m_preset_index >= static_cast<int>(m_presets.size()))
+        {
+            m_preset_index = 0;
+        }
+    }
+
+    const HydraxPreset* sel = (m_preset_index < static_cast<int>(m_presets.size())) ? &m_presets[m_preset_index] : nullptr;
+    const float swatch = ImGui::GetTextLineHeight();
+
+    // List: color swatch, name, file
+    const std::string preview = (sel != nullptr) ? (sel->name + "  (" + sel->file + ")") : std::string();
+    if (ImGui::BeginCombo(_LC("WaterSettings", "Preset"), preview.c_str()))
+    {
+        ImGui::TextDisabled("%s", _LC("WaterSettings", "Built-in"));
+        bool is_own_header_drawn = false;
+        for (size_t i = 0; i < m_presets.size(); i++)
+        {
+            const HydraxPreset& preset = m_presets[i];
+            if (!preset.is_builtin && !is_own_header_drawn)
+            {
+                ImGui::Separator();
+                ImGui::TextDisabled("%s", _LC("WaterSettings", "Own presets"));
+                is_own_header_drawn = true;
+            }
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::ColorButton("##swatch", ImVec4(preset.water_color.x, preset.water_color.y, preset.water_color.z, 1.f), ImGuiColorEditFlags_NoTooltip, ImVec2(swatch, swatch));
+            ImGui::SameLine();
+            std::string label = preset.name + "  (" + preset.file + ")";
+            if (preset.is_builtin && preset.file == "HydraxDefault.hdx")
+            {
+                label += _LC("WaterSettings", " - standard");
+            }
+            if (ImGui::Selectable(label.c_str(), static_cast<int>(i) == m_preset_index))
+            {
+                m_preset_index = static_cast<int>(i);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+
+    // Buttons
+    if (ImGui::Button(_LC("WaterSettings", "Apply")) && sel != nullptr)
+    {
+        std::string error;
+        m_is_preset_status_error = !hx_water->ApplyPreset(*sel, error);
+        m_preset_status = m_is_preset_status_error ? error : (std::string(_LC("WaterSettings", "Applied: ")) + sel->file);
+        // The other sections show the new values (components, grid complexity)
+        m_components_valid = false;
+        m_grid_complexity_valid = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(_LC("WaterSettings", "Save as...")))
+    {
+        m_is_save_overwrite_allowed = false;
+        ImGui::OpenPopup(_LC("WaterSettings", "Save Hydrax preset"));
+    }
+    ImGui::SameLine();
+    const bool can_delete = (sel != nullptr) && !sel->is_builtin;
+    BeginGreyed(!can_delete);
+    if (ImGui::Button(_LC("WaterSettings", "Delete")) && can_delete)
+    {
+        std::string error;
+        m_is_preset_status_error = !HydraxWater::DeletePreset(*sel, error);
+        m_preset_status = m_is_preset_status_error ? error : (std::string(_LC("WaterSettings", "Deleted: ")) + sel->file);
+        m_are_presets_valid = false;
+        m_preset_index = 0;
+    }
+    EndGreyed(!can_delete);
+
+    if (!m_preset_status.empty())
+    {
+        ImGui::TextColored(m_is_preset_status_error ? ImVec4(1.f, 0.55f, 0.4f, 1.f) : ImVec4(0.6f, 0.85f, 0.55f, 1.f), "%s", m_preset_status.c_str());
+    }
+    ImGui::TextDisabled("%s", _LC("WaterSettings", "Map start: the map's own .hdx, else HydraxDefault.hdx"));
+    ImGui::TextDisabled("%s %s", _LC("WaterSettings", "Own presets:"), HydraxWater::GetPresetDir().c_str());
+
+    // Save dialog
+    if (ImGui::BeginPopupModal(_LC("WaterSettings", "Save Hydrax preset"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::InputText(_LC("WaterSettings", "Name"), m_save_name, sizeof(m_save_name));
+        const std::string name = m_save_name;
+        const std::string file = name + ".hdx";
+        ImGui::TextDisabled("%s %s", _LC("WaterSettings", "Saved as:"), PathCombine(HydraxWater::GetPresetDir(), file).c_str());
+        ImGui::TextDisabled("%s", _LC("WaterSettings", "All values of this window, except the water level (it belongs to the map)."));
+        ImGui::Checkbox(_LC("WaterSettings", "Overwrite if it exists"), &m_is_save_overwrite_allowed);
+        const bool does_exist = !name.empty() && FileExists(PathCombine(HydraxWater::GetPresetDir(), file));
+        if (does_exist)
+        {
+            ImGui::TextColored(ImVec4(0.88f, 0.7f, 0.42f, 1.f), _LC("WaterSettings", "A preset named '%s' already exists."), name.c_str());
+        }
+        const bool can_save = !name.empty() && (!does_exist || m_is_save_overwrite_allowed);
+        BeginGreyed(!can_save);
+        if (ImGui::Button(_LC("WaterSettings", "Save")) && can_save)
+        {
+            std::string error;
+            m_is_preset_status_error = !hx_water->SavePreset(name, error);
+            m_preset_status = m_is_preset_status_error ? error : (std::string(_LC("WaterSettings", "Saved: ")) + file);
+            if (!m_is_preset_status_error)
+            {
+                m_are_presets_valid = false;
+                m_preset_select_after_refresh = file;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        EndGreyed(!can_save);
+        ImGui::SameLine();
+        if (ImGui::Button(_LC("WaterSettings", "Cancel")))
+        {
+            ImGui::CloseCurrentPopup();
+        }
+        if (m_is_preset_status_error && !m_preset_status.empty())
+        {
+            ImGui::TextColored(ImVec4(1.f, 0.55f, 0.4f, 1.f), "%s", m_preset_status.c_str());
+        }
+        ImGui::EndPopup();
+    }
+}
 
 void WaterControlsPanel::Draw()
 {
@@ -126,6 +268,11 @@ void WaterControlsPanel::Draw()
         }
     }
     ImGui::Separator();
+
+    if (hydrax_active)
+    {
+        this->DrawPresets(hx_water);
+    }
 
     HX::Module::ProjectedGrid* grid = hydrax_active ? dynamic_cast<HX::Module::ProjectedGrid*>(hx->getModule()) : nullptr;
     HX::Noise::Perlin* perlin = (grid != nullptr) ? dynamic_cast<HX::Noise::Perlin*>(grid->getNoise()) : nullptr;

@@ -27,9 +27,12 @@
 #include "GameContext.h"
 #include "GfxActor.h"
 #include "GfxScene.h"
+#include "PlatformUtils.h"
 #include "SkyXManager.h"
 #include "Terrain.h"
 #include "ThreadPool.h"
+
+#include "CfgFileManager.h"
 
 #include "Perlin.h"
 
@@ -40,6 +43,9 @@
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#include <fstream>
+
+#include <OgreFileSystem.h>
 
 using namespace Ogre;
 using namespace RoR;
@@ -136,12 +142,12 @@ void HydraxWater::InitHydrax()
     mHydrax->create();
     mHydrax->setPosition(Ogre::Vector3(0, waterHeight, 0));
 
-    this->SaveMapDefaults();
+    this->CaptureSettings(mMapDefaults);
 }
 
-void HydraxWater::SaveMapDefaults()
+void HydraxWater::CaptureSettings(WaterSettings& out_settings)
 {
-    MapDefaults& d = mMapDefaults;
+    WaterSettings& d = out_settings;
     d.waterLevel = waterHeight;
     d.components = mHydrax->getComponents();
     d.depthMask = mHydrax->getDepthVisibilityMask();
@@ -196,9 +202,10 @@ void HydraxWater::ApplyComponents(Hydrax::HydraxComponent components)
 
 void HydraxWater::ResetToMapDefaults()
 {
-    const MapDefaults& d = mMapDefaults;
-    if (!d.valid || mHydrax == nullptr || !mHydrax->isCreated())
+    if (!mMapDefaults.valid || mHydrax == nullptr || !mHydrax->isCreated())
+    {
         return;
+    }
 
     // The sky overrides the water color every frame while the 'Water color' picker is in use
     SkyXManager* skyx = (App::GetGameContext()->GetTerrain()) ? App::GetGameContext()->GetTerrain()->getSkyXManager() : nullptr;
@@ -207,8 +214,19 @@ void HydraxWater::ResetToMapDefaults()
         skyx->ClearWaterColorOverride();
     }
 
+    this->ApplySettings(mMapDefaults, /*is_water_level_applied:*/true);
+}
+
+void HydraxWater::ApplySettings(const WaterSettings& settings, bool is_water_level_applied)
+{
+    if (mHydrax == nullptr || !mHydrax->isCreated())
+    {
+        return;
+    }
+    const WaterSettings& d = settings;
+
     // Water level (FrameStepWater() moves the Hydrax plane when the level changes)
-    if (App::GetGameContext()->GetTerrain() && App::GetGameContext()->GetTerrain()->getWater())
+    if (is_water_level_applied && App::GetGameContext()->GetTerrain() && App::GetGameContext()->GetTerrain()->getWater())
     {
         App::GetGameContext()->GetTerrain()->getWater()->SetStaticWaterHeight(d.waterLevel);
     }
@@ -266,6 +284,301 @@ void HydraxWater::ResetToMapDefaults()
     {
         waternoise->setOptions(d.noise);
     }
+}
+
+// --- Presets ('Water settings' window) ---
+
+namespace {
+
+struct BuiltinPreset { const char* name; const char* file; };
+const BuiltinPreset BUILTIN_PRESETS[] = {
+    { "Default",   "HydraxDefault.hdx" }, // also the water of maps without their own Hydrax config
+    { "Atlantic",  "atlantic.hdx" },
+    { "Pacific",   "pacific.hdx" },
+    { "Caribbean", "caribbean.hdx" },
+};
+
+bool OpenPresetCfg(const HydraxPreset& preset, Ogre::ConfigFile& cfg)
+{
+    try
+    {
+        Ogre::DataStreamPtr stream;
+        if (preset.is_builtin)
+        {
+            stream = Ogre::ResourceGroupManager::getSingleton().openResource(preset.file, Ogre::RGN_AUTODETECT);
+        }
+        else
+        {
+            std::ifstream* file = new std::ifstream(PathCombine(HydraxWater::GetPresetDir(), preset.file).c_str(), std::ios::in | std::ios::binary);
+            if (!file->is_open())
+            {
+                delete file;
+                return false;
+            }
+            stream = Ogre::DataStreamPtr(OGRE_NEW Ogre::FileStreamDataStream(preset.file, file, /*freeOnClose:*/true));
+        }
+        cfg.load(stream);
+        return true;
+    }
+    catch (Ogre::Exception&)
+    {
+        return false;
+    }
+}
+
+bool HasCfgKey(Ogre::ConfigFile& cfg, const char* type, const char* name)
+{
+    return !cfg.getSetting(std::string("<") + type + ">" + name).empty();
+}
+
+/// Same names as Hydrax::CfgFileManager::_loadComponentsSettings()
+Hydrax::HydraxComponent ParseComponents(const Ogre::String& str)
+{
+    const Ogre::StringVector list = Ogre::StringUtil::split(str, "|");
+    auto is_listed = [&list](const char* name) { return std::find(list.begin(), list.end(), Ogre::String(name)) != list.end(); };
+    const std::pair<const char*, int> NAMES[] = {
+        { "Sun",                   Hydrax::HYDRAX_COMPONENT_SUN },
+        { "Foam",                  Hydrax::HYDRAX_COMPONENT_FOAM },
+        { "Depth",                 Hydrax::HYDRAX_COMPONENT_DEPTH },
+        { "Smooth",                Hydrax::HYDRAX_COMPONENT_SMOOTH },
+        { "Caustics",              Hydrax::HYDRAX_COMPONENT_CAUSTICS },
+        { "Underwater",            Hydrax::HYDRAX_COMPONENT_UNDERWATER },
+        { "UnderwaterReflections", Hydrax::HYDRAX_COMPONENT_UNDERWATER_REFLECTIONS },
+        { "UnderwaterGodRays",     Hydrax::HYDRAX_COMPONENT_UNDERWATER_GODRAYS },
+    };
+    int components = 0;
+    for (const auto& entry : NAMES)
+    {
+        if (is_listed(entry.first))
+        {
+            components |= entry.second;
+        }
+    }
+    return static_cast<Hydrax::HydraxComponent>(components);
+}
+
+bool IsValidPresetName(const std::string& name)
+{
+    if (name.empty() || name.size() > 64)
+    {
+        return false;
+    }
+    for (char ch : name)
+    {
+        const bool is_allowed = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        if (!is_allowed)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ReadFloat(Ogre::ConfigFile& cfg, const char* name, float& value)
+{
+    if (HasCfgKey(cfg, "float", name))
+    {
+        value = Hydrax::CfgFileManager::_getFloatValue(cfg, name);
+    }
+}
+
+void ReadInt(Ogre::ConfigFile& cfg, const char* name, int& value)
+{
+    if (HasCfgKey(cfg, "int", name))
+    {
+        value = Hydrax::CfgFileManager::_getIntValue(cfg, name);
+    }
+}
+
+void ReadBool(Ogre::ConfigFile& cfg, const char* name, bool& value)
+{
+    if (HasCfgKey(cfg, "bool", name))
+    {
+        value = Hydrax::CfgFileManager::_getBoolValue(cfg, name);
+    }
+}
+
+void ReadVector3(Ogre::ConfigFile& cfg, const char* name, Ogre::Vector3& value)
+{
+    if (HasCfgKey(cfg, "vector3", name))
+    {
+        value = Hydrax::CfgFileManager::_getVector3Value(cfg, name);
+    }
+}
+
+} // anonymous namespace
+
+std::string HydraxWater::GetPresetDir()
+{
+    return PathCombine(App::sys_config_dir->getStr(), "hydrax");
+}
+
+void HydraxWater::ListPresets(std::vector<HydraxPreset>& out)
+{
+    out.clear();
+
+    for (const BuiltinPreset& builtin : BUILTIN_PRESETS)
+    {
+        HydraxPreset preset;
+        preset.name = builtin.name;
+        preset.file = builtin.file;
+        preset.is_builtin = true;
+        Ogre::ConfigFile cfg;
+        if (!OpenPresetCfg(preset, cfg))
+        {
+            continue; // not installed
+        }
+        ReadVector3(cfg, "WaterColor", preset.water_color);
+        out.push_back(preset);
+    }
+
+    const std::string dir = GetPresetDir();
+    if (!FolderExists(dir))
+    {
+        return;
+    }
+    Ogre::FileSystemArchiveFactory factory;
+    Ogre::Archive* archive = factory.createInstance(dir, /*readOnly:*/true);
+    archive->load();
+    Ogre::StringVectorPtr files = archive->find("*.hdx", /*recursive:*/false);
+    std::sort(files->begin(), files->end());
+    for (const Ogre::String& file : *files)
+    {
+        HydraxPreset preset;
+        preset.file = file;
+        preset.name = file.substr(0, file.size() - 4); // without '.hdx'
+        preset.is_builtin = false;
+        Ogre::ConfigFile cfg;
+        if (OpenPresetCfg(preset, cfg))
+        {
+            ReadVector3(cfg, "WaterColor", preset.water_color);
+        }
+        out.push_back(preset);
+    }
+    archive->unload();
+    factory.destroyInstance(archive);
+}
+
+bool HydraxWater::ApplyPreset(const HydraxPreset& preset, std::string& out_error)
+{
+    if (mHydrax == nullptr || !mHydrax->isCreated())
+    {
+        out_error = "Hydrax is not active";
+        return false;
+    }
+    Ogre::ConfigFile cfg;
+    if (!OpenPresetCfg(preset, cfg))
+    {
+        out_error = "Cannot read " + preset.file;
+        return false;
+    }
+
+    // Start from the current values: whatever the file doesn't set stays as it is.
+    // Not taken from the file: the water level (belongs to the map), the position and the shader mode (chosen by the renderer).
+    WaterSettings d;
+    this->CaptureSettings(d);
+    if (!cfg.getSetting("Components").empty())
+    {
+        d.components = ParseComponents(cfg.getSetting("Components"));
+    }
+    ReadFloat(cfg, "PlanesError", d.planesError);
+    ReadFloat(cfg, "GlobalTransparency", d.globalTransparency);
+    ReadFloat(cfg, "NormalDistortion", d.normalDistortion);
+    ReadVector3(cfg, "WaterColor", d.waterColor);
+    ReadFloat(cfg, "FoamMaxDistance", d.foamMaxDistance);
+    ReadFloat(cfg, "FoamScale", d.foamScale);
+    ReadFloat(cfg, "FoamStart", d.foamStart);
+    ReadFloat(cfg, "FoamTransparency", d.foamTransparency);
+    ReadFloat(cfg, "DepthLimit", d.depthLimit);
+    ReadFloat(cfg, "DistLimit", d.distLimit);
+    ReadFloat(cfg, "SmoothPower", d.smoothPower);
+    ReadFloat(cfg, "CausticsScale", d.causticsScale);
+    ReadFloat(cfg, "CausticsPower", d.causticsPower);
+    ReadFloat(cfg, "CausticsEnd", d.causticsEnd);
+    ReadFloat(cfg, "SunStrength", d.sunStrength);
+    ReadFloat(cfg, "SunArea", d.sunArea);
+    ReadVector3(cfg, "SunColor", d.sunColor);
+    ReadVector3(cfg, "GodRaysExposure", d.godRaysExposure);
+    ReadFloat(cfg, "GodRaysIntensity", d.godRaysIntensity);
+    if (d.has_grid)
+    {
+        ReadInt(cfg, "PG_Complexity", d.grid.Complexity);
+        ReadFloat(cfg, "PG_Strength", d.grid.Strength);
+        ReadFloat(cfg, "PG_Elevation", d.grid.Elevation);
+        ReadBool(cfg, "PG_Smooth", d.grid.Smooth);
+        ReadBool(cfg, "PG_ChoppyWaves", d.grid.ChoppyWaves);
+        ReadFloat(cfg, "PG_ChoopyStrength", d.grid.ChoppyStrength);
+    }
+    if (d.has_noise)
+    {
+        ReadInt(cfg, "Perlin_Octaves", d.noise.Octaves);
+        ReadFloat(cfg, "Perlin_Scale", d.noise.Scale);
+        ReadFloat(cfg, "Perlin_Falloff", d.noise.Falloff);
+        ReadFloat(cfg, "Perlin_Animspeed", d.noise.Animspeed);
+        ReadFloat(cfg, "Perlin_Timemulti", d.noise.Timemulti);
+        ReadFloat(cfg, "Perlin_GPU_Strength", d.noise.GPU_Strength);
+        ReadVector3(cfg, "Perlin_GPU_LODParameters", d.noise.GPU_LODParameters);
+    }
+
+    this->ApplySettings(d, /*is_water_level_applied:*/false);
+
+    // Like the 'Water color' picker: keep the preset's color, SkyX would otherwise recolor the water every frame
+    SkyXManager* skyx = (App::GetGameContext()->GetTerrain()) ? App::GetGameContext()->GetTerrain()->getSkyXManager() : nullptr;
+    if (skyx != nullptr)
+    {
+        skyx->SetWaterColorOverride(d.waterColor);
+    }
+
+    Ogre::LogManager::getSingleton().logMessage("[RoR|Hydrax] Preset applied: " + preset.file);
+    return true;
+}
+
+bool HydraxWater::SavePreset(const std::string& name, std::string& out_error)
+{
+    if (mHydrax == nullptr || !mHydrax->isCreated())
+    {
+        out_error = "Hydrax is not active";
+        return false;
+    }
+    if (!IsValidPresetName(name))
+    {
+        out_error = "Use only letters, digits, '_' and '-'";
+        return false;
+    }
+    for (const BuiltinPreset& builtin : BUILTIN_PRESETS)
+    {
+        if (Ogre::StringUtil::match(name + ".hdx", builtin.file, /*caseSensitive:*/false))
+        {
+            out_error = "Built-in presets can't be overwritten";
+            return false;
+        }
+    }
+    const std::string dir = GetPresetDir();
+    if (!FolderExists(dir))
+    {
+        CreateFolder(dir);
+    }
+    if (!mHydrax->saveCfg(name + ".hdx", dir))
+    {
+        out_error = "Cannot write " + PathCombine(dir, name + ".hdx");
+        return false;
+    }
+    return true;
+}
+
+bool HydraxWater::DeletePreset(const HydraxPreset& preset, std::string& out_error)
+{
+    if (preset.is_builtin)
+    {
+        out_error = "Built-in presets can't be deleted";
+        return false;
+    }
+    if (std::remove(PathCombine(GetPresetDir(), preset.file).c_str()) != 0)
+    {
+        out_error = "Cannot delete " + preset.file;
+        return false;
+    }
+    return true;
 }
 
 void HydraxWater::UpdateWater()

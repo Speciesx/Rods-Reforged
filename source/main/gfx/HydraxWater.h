@@ -21,6 +21,7 @@
 #pragma once
 
 #include "Hydrax.h"
+#include "HydraxPreset.h"
 #include "HydraxWake.h"
 #include "IGfxWater.h"
 #include "Perlin.h"
@@ -30,6 +31,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -60,6 +62,13 @@ public:
     /// Changes the Hydrax components. Rebuilds the whole water (the live switch of Hydrax::setComponents() crashes).
     void ApplyComponents(Hydrax::HydraxComponent components);
 
+    // Presets ('Water settings' window)
+    static std::string GetPresetDir();                                              //!< Own presets: <config dir>/hydrax
+    static void ListPresets(std::vector<HydraxPreset>& out);                        //!< Built-in presets first, then the own ones
+    bool ApplyPreset(const HydraxPreset& preset, std::string& out_error);           //!< All values of the .hdx except the water level
+    bool SavePreset(const std::string& name, std::string& out_error);               //!< Current values as <name>.hdx in GetPresetDir()
+    static bool DeletePreset(const HydraxPreset& preset, std::string& out_error);   //!< Own presets only
+
 protected:
 
     void InitHydrax();
@@ -76,7 +85,6 @@ protected:
     std::unique_ptr<std::atomic<uint64_t>[]> mCellMaxCache;
     size_t mCellMaxCacheSize = 0;
     float mDeepMargin = 6.f; //!< Terrain this far below the water does not influence the waves (the fade distance of the wave height)
-    void SaveMapDefaults();
 
     /// Bow and stern waves of everything that moves through the water (visual only)
     void UpdateWakes(float dt);
@@ -87,8 +95,8 @@ protected:
     int mWakeMaxNodes = 0;
     float mWakeLogTimer = 0.f;
 
-    /// Water state right after the map was loaded
-    struct MapDefaults
+    /// All values the 'Water settings' window can change
+    struct WaterSettings
     {
         bool valid = false;
         float waterLevel = 0.f;
@@ -109,7 +117,11 @@ protected:
         Hydrax::Noise::Perlin::Options noise;
         bool has_grid = false;
         bool has_noise = false;
-    } mMapDefaults;
+    };
+    WaterSettings mMapDefaults; //!< Water state right after the map was loaded
+
+    void CaptureSettings(WaterSettings& out_settings);
+    void ApplySettings(const WaterSettings& settings, bool is_water_level_applied);
     Hydrax::Hydrax* mHydrax;
     float waveHeight;
     float waterHeight;

@@ -25,10 +25,17 @@
 #pragma once
 
 #include "Application.h"
+#include "HydraxPreset.h"
 
 #include <OgreVector2.h>
 
+#include <string>
+#include <vector>
+
 namespace RoR {
+
+class HydraxWater;
+
 namespace GUI {
 
 /// Controls that exist for several backends share one widget, controls that the active backend lacks are not shown.
@@ -43,6 +50,7 @@ public:
             // Re-read the edit fields of the 'Apply' buttons from the live objects
             m_grid_complexity_valid = false;
             m_components_valid = false;
+            m_are_presets_valid = false;
         }
     }
     bool IsVisible() const { return m_is_visible; }
@@ -62,6 +70,17 @@ private:
 
     Ogre::Vector2 m_hydrax_size = Ogre::Vector2::ZERO;               //!< window size while Hydrax is active (player can resize)
     bool m_was_fitted = false;                                    //!< last frame the window fitted its content (no Hydrax)
+
+    std::vector<HydraxPreset> m_presets;                          //!< Hydrax presets (.hdx): built-in and own
+    bool m_are_presets_valid = false;
+    int m_preset_index = 0;
+    std::string m_preset_select_after_refresh;                    //!< select this preset (file name) when the list is read again
+    char m_save_name[65] = {};
+    bool m_is_save_overwrite_allowed = false;
+    std::string m_preset_status;
+    bool m_is_preset_status_error = false;
+
+    void DrawPresets(HydraxWater* hx_water);
 };
 
 } // namespace GUI
