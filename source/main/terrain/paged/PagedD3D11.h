@@ -130,7 +130,7 @@ inline Ogre::String BuildFragmentSource(const Ogre::String& vsSrc)
         return Ogre::String();
 
     const Ogre::String list = vsSrc.substr(open + 1, close - open - 1);
-    Ogre::String params, colorName, uvName;
+    Ogre::String params, colorName, uvName, fogName;
     size_t pos = 0;
     while (pos <= list.size())
     {
@@ -149,24 +149,46 @@ inline Ogre::String BuildFragmentSource(const Ogre::String& vsSrc)
         const Ogre::String name = Trim(decl.substr(decl.find_last_of(" \t") + 1));
         if (sem == "COLOR" || sem == "COLOR0") colorName = name;
         if (sem == "TEXCOORD0") uvName = name;
+        if (sem == "FOG") fogName = name;
         params += (params.empty() ? "" : ",\n") + Ogre::String("\tin ") + decl + " : " + sem;
     }
     if (uvName.empty())
         return Ogre::String();
 
+    // The scene fog, as Default_fp.glsl applies it (FOG_EXP = 1, FOG_EXP2 = 2, FOG_LINEAR = 3, FOG_NONE = 0)
+    Ogre::String fogUniforms, fogCode;
+    if (!fogName.empty())
+    {
+        fogUniforms =
+            "float4 fogColour; \n"
+            "float4 fogParams; // density, start, end, 1 / (end - start) \n"
+            "float fogMode;    // shared parameter 'PagedFog' \n";
+        fogCode =
+            "\tfloat dist = abs(" + fogName + "); \n"
+            "\tfloat fogf = 1.0; \n"
+            "\tif (fogMode == 1.0) fogf = exp(-fogParams.x * dist); \n"
+            "\telse if (fogMode == 2.0) { float e = fogParams.x * dist; fogf = exp(-e * e); } \n"
+            "\telse if (fogMode == 3.0) fogf = (fogParams.z - dist) * fogParams.w; \n"
+            "\tc.rgb = lerp(fogColour.rgb, c.rgb, saturate(fogf)); \n";
+    }
+
     return
         "Texture2D diffuseMap : register(t0); \n"
         "SamplerState diffuseSampler : register(s0); \n"
         "float alphaRef; \n"
+        + fogUniforms +
         "float4 main(\n" + params + ") : SV_Target \n"
         "{ \n"
         "\tfloat4 c = diffuseMap.Sample(diffuseSampler, " + uvName + ".xy)" + (colorName.empty() ? Ogre::String() : " * " + colorName) + "; \n"
         "\tclip(c.a - alphaRef); \n"
+        + fogCode +
         "\treturn c; \n"
         "}";
 }
 
-/// Sets a pixel shader on the pass (texture unit 0 * vertex colour, alpha test from the pass),
+inline Ogre::GpuSharedParametersPtr GetFogSharedParameters();
+
+/// Sets a pixel shader on the pass (texture unit 0 * vertex colour, alpha test from the pass, scene fog),
 /// generated from the pass's vertex program so the VS/PS signatures match.
 inline void ApplyFragmentProgram(Ogre::Pass* pass)
 {
@@ -188,7 +210,14 @@ inline void ApplyFragmentProgram(Ogre::Pass* pass)
     }
     pass->setFragmentProgram(psName);
     const float alphaRef = (pass->getAlphaRejectFunction() == CMPF_ALWAYS_PASS) ? 0.f : pass->getAlphaRejectValue() / 255.f;
-    pass->getFragmentProgramParameters()->setNamedConstant("alphaRef", alphaRef);
+    GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
+    params->setNamedConstant("alphaRef", alphaRef);
+    if (psSource.find("fogMode") != String::npos)
+    {
+        params->setNamedAutoConstant("fogColour", GpuProgramParameters::ACT_FOG_COLOUR);
+        params->setNamedAutoConstant("fogParams", GpuProgramParameters::ACT_FOG_PARAMS);
+        params->addSharedParameters(GetFogSharedParameters());
+    }
 }
 
 /// D3D11: the default shadow caster has no alpha test, so alpha-tested foliage casts solid quads.

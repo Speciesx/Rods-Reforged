@@ -1229,6 +1229,7 @@ void GrassLayer::_updateShaders()
 							vertexProgSource +=
 								"\tout float4 oPosition : SV_Position, \n"
 								"\tout float4 oColor : COLOR, \n"
+								"\tout float oFog : FOG, \n"
 								"\tout float2 oUV : TEXCOORD0 ) \n"
 								"{\t\n";
 						}
@@ -1243,6 +1244,7 @@ void GrassLayer::_updateShaders()
 								"	float2 iUV       : TEXCOORD0,	\n"
 								"	out float4 oPosition : POSITION, \n"
 								"	out float4 oColor : COLOR, \n"
+								"	out float oFog : FOG, \n"
 								"	out float2 oUV       : TEXCOORD0,	\n";
 
 							if (animate) vertexProgSource +=
@@ -1316,7 +1318,8 @@ void GrassLayer::_updateShaders()
 							"	position.y -= grassHeight * clamp(offset, 0, 1); ";
 
 						vertexProgSource +=
-							"	oPosition = mul(worldViewProj, position);  \n";
+							"	oPosition = mul(worldViewProj, position);  \n"
+							"	oFog = oPosition.z; \n";
 
 						vertexProgSource +=
 							"	oUV = iUV;\n"
@@ -1500,29 +1503,9 @@ void GrassLayer::_updateShaders()
 
 				if (d3d11)
 				{
-					// D3D11 has no fixed function pipeline: the pixel stage (texture * colour + alpha test) needs a shader, too.
-					const String psName = "GrassPS_d3d11";
-					if (!HighLevelGpuProgramManager::getSingleton().getByName(psName))
-					{
-						HighLevelGpuProgramPtr fragmentShader = HighLevelGpuProgramManager::getSingleton().createProgram(
-							psName, ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME, "hlsl", GPT_FRAGMENT_PROGRAM);
-						fragmentShader->setSource(
-							"Texture2D diffuseMap : register(t0); \n"
-							"SamplerState diffuseSampler : register(s0); \n"
-							"float alphaRef; \n"
-							"float4 main(float4 pos : SV_Position, float4 color : COLOR, float2 uv : TEXCOORD0) : SV_Target \n"
-							"{ \n"
-							"\tfloat4 c = diffuseMap.Sample(diffuseSampler, uv) * color; \n"
-							"\tclip(c.a - alphaRef); \n"
-							"\treturn c; \n"
-							"}");
-						fragmentShader->setParameter("target", "ps_4_0");
-						fragmentShader->setParameter("entry_point", "main");
-						fragmentShader->load();
-					}
-					pass->setFragmentProgram(psName);
-					const float alphaRef = (pass->getAlphaRejectFunction() == CMPF_ALWAYS_PASS) ? 0.f : pass->getAlphaRejectValue() / 255.f;
-					pass->getFragmentProgramParameters()->setNamedConstant("alphaRef", alphaRef);
+					// D3D11 has no fixed function pipeline: the same pixel shader as the trees (texture * colour,
+					// alpha test, scene fog), built to match this vertex shader's outputs
+					PagedD3D11::ApplyFragmentProgram(pass);
 				}
 
 				GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();
