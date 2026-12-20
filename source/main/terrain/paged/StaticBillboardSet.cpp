@@ -48,6 +48,9 @@ using namespace Forests;
 // Static data initialization
 StaticBillboardSet::FadedMaterialMap StaticBillboardSet::s_mapFadedMaterial;
 bool StaticBillboardSet::s_isGLSL                  = false;
+bool StaticBillboardSet::s_isUnifiedShader         = false;
+Ogre::String StaticBillboardSet::s_spriteVp        = "Sprite_vp";
+Ogre::String StaticBillboardSet::s_spriteFadeVp    = "SpriteFade_vp";
 unsigned int StaticBillboardSet::s_nSelfInstances  = 0;
 unsigned long StaticBillboardSet::GUID             = 0;
 
@@ -74,6 +77,24 @@ mFadeInvisibleDist      (0.f)
       //Load vertex shader to align billboards to face the camera (if not loaded already)
       if (s_nSelfInstances == 0)
       {
+         // OpenGL 3+ / Vulkan: the unified shader (resources/paged/Sprite_vp.glsl), as BatchPage and GrassLoader
+         // use - the generated legacy GLSL below (gl_Vertex, gl_FrontColor...) only compiles on the old GL renderer
+         s_isUnifiedShader = !PagedD3D11::UnifiedShaderLanguage().empty();
+         if (s_isUnifiedShader)
+         {
+            s_spriteVp = "Paged_Unified_Sprite_vp";
+            s_spriteFadeVp = "Paged_Unified_SpriteFade_vp";
+            if (!PagedD3D11::GetUnifiedProgram(s_spriteVp, "Sprite_vp.glsl", "", GPT_VERTEX_PROGRAM) ||
+                !PagedD3D11::GetUnifiedProgram(s_spriteFadeVp, "Sprite_vp.glsl", "FADE", GPT_VERTEX_PROGRAM))
+            {
+               OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Sprite_vp.glsl does not compile, see the log",
+                  "StaticBillboardSet::StaticBillboardSet()");
+            }
+         }
+         else
+         {
+         s_spriteVp = "Sprite_vp";
+         s_spriteFadeVp = "SpriteFade_vp";
          HighLevelGpuProgramManager& mgr = HighLevelGpuProgramManager::getSingleton();
          s_isGLSL = mgr.isLanguageSupported("glsl");
          Ogre::String shaderLanguage = s_isGLSL ? "glsl" : mgr.isLanguageSupported("hlsl") ? "hlsl" : "cg";
@@ -283,6 +304,7 @@ mFadeInvisibleDist      (0.f)
          }
          // compile it
          vertexShader2->load();
+         } // legacy shaders
       }
 
 
@@ -307,8 +329,11 @@ StaticBillboardSet::~StaticBillboardSet()
       if (--s_nSelfInstances == 0)
       {
          s_mapFadedMaterial.clear();  //Delete fade materials
-         HighLevelGpuProgramManager::getSingleton().remove("Sprite_vp");
-         HighLevelGpuProgramManager::getSingleton().remove("SpriteFade_vp");
+         if (!s_isUnifiedShader) // the unified programs are shared with the next terrain
+         {
+            HighLevelGpuProgramManager::getSingleton().remove(s_spriteVp);
+            HighLevelGpuProgramManager::getSingleton().remove(s_spriteFadeVp);
+         }
       }
 
 
@@ -678,9 +703,8 @@ MaterialPtr StaticBillboardSet::getFadeMaterial(const Ogre::MaterialPtr &protoMa
             Pass *pass = tech->getPass(p);
 
             //Setup vertex program
-            pass->setVertexProgram("SpriteFade_vp");
-            if (PagedD3D11::IsActive())
-               PagedD3D11::ApplyFragmentProgram(pass);
+            pass->setVertexProgram(s_spriteFadeVp);
+            applyFragmentProgram(pass);
             GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();
 
             params->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
@@ -717,6 +741,27 @@ MaterialPtr StaticBillboardSet::getFadeMaterial(const Ogre::MaterialPtr &protoMa
       s_mapFadedMaterial.insert(std::pair<String, MaterialPtr>(materialSignature.str(), fadeMaterial));
 
       return fadeMaterial;
+   }
+}
+
+
+//-----------------------------------------------------------------------------
+/// D3D11 and OpenGL 3+ / Vulkan have no fixed function pixel stage: the pass needs a fragment program
+void StaticBillboardSet::applyFragmentProgram(Pass* pass)
+{
+   if (PagedD3D11::IsActive())
+   {
+      PagedD3D11::ApplyFragmentProgram(pass);
+   }
+   else if (s_isUnifiedShader)
+   {
+      // alpha test only for alpha rejecting materials; the distance fading blends
+      const bool isAlphaTested = pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
+      if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, nullptr, isAlphaTested ? "ALPHA_TEST," : ""))
+      {
+         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log",
+            "StaticBillboardSet::applyFragmentProgram()");
+      }
    }
 }
 
@@ -784,10 +829,8 @@ void StaticBillboardSet::updateAll(const Vector3 &cameraDirection)
       Pass *p = mat->getTechnique(0)->getPass(0);
       if (!p->hasVertexProgram())
       {
-         static const Ogre::String Sprite_vp = "Sprite_vp";
-         p->setVertexProgram(Sprite_vp);
-         if (PagedD3D11::IsActive())
-            PagedD3D11::ApplyFragmentProgram(p);
+         p->setVertexProgram(s_spriteVp);
+         applyFragmentProgram(p);
 
          p->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
 

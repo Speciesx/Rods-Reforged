@@ -195,6 +195,9 @@ namespace Forests
       static void updateAll(const Ogre::Vector3 &cameraDirection);
 
    private:
+      /// D3D11, OpenGL 3+ / Vulkan: pixel shader for a billboard pass
+      static void applyFragmentProgram(Ogre::Pass* pass);
+
       ///
       Ogre::MaterialPtr getFadeMaterial(const Ogre::MaterialPtr &protoMaterial, Ogre::Real visibleDist, Ogre::Real invisibleDist);
 
@@ -226,6 +229,9 @@ namespace Forests
       typedef std::map<Ogre::String, Ogre::MaterialPtr> FadedMaterialMap;
 
       static bool             s_isGLSL;                  ///< OpenGL
+      static bool             s_isUnifiedShader;         ///< OpenGL 3+ / Vulkan: unified shaders of resources/paged
+      static Ogre::String     s_spriteVp;                ///< Vertex program: camera alignment
+      static Ogre::String     s_spriteFadeVp;            ///< Vertex program: camera alignment and distance fading
       //static bool             s_shadersGenerated;        ///< First instance generate shaders for billboard rendering
       static unsigned int     s_nSelfInstances;          ///< Instances counter
       static FadedMaterialMap s_mapFadedMaterial;        ///< 
