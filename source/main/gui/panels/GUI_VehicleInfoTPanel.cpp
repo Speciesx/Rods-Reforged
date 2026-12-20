@@ -32,6 +32,7 @@
 #include "Utils.h"
 #include "GUIUtils.h"
 
+#include <cmath>
 #include <set>
 
 using namespace RoR;
@@ -259,9 +260,13 @@ void VehicleInfoTPanel::BeginTabContents()
     const float max_height = std::max(ImGui::GetFrameHeight(),
         ImGui::GetIO().DisplaySize.y
         - (ImGui::GetCursorScreenPos().y + ImGui::GetStyle().WindowPadding.y + theme.screen_edge_padding.y));
-    const float height = (m_tab_contents_height > 0.f) ? std::min(m_tab_contents_height, max_height) : max_height;
+    // The scrollbar only belongs to contents cut off by the screen edge: ImGui floors the child's size, so contents
+    // that fit (fractional line heights with a scaled font) would otherwise always come out a fraction too tall.
+    const bool isScrolling = (m_tab_contents_height <= 0.f) || (m_tab_contents_height > max_height);
+    const float height = isScrolling ? max_height : std::ceil(m_tab_contents_height);
+    const ImGuiWindowFlags flags = isScrolling ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoScrollbar;
 
-    ImGui::BeginChild("TabContents", ImVec2(0.f, height), /*border:*/false);
+    ImGui::BeginChild("TabContents", ImVec2(0.f, height), /*border:*/false, flags);
 }
 
 void VehicleInfoTPanel::EndTabContents()
