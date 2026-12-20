@@ -94,6 +94,7 @@ public:
 
 protected:
 	Ogre::Light *mLight1 = nullptr;
+	Ogre::ColourValue mSkyLightColour = Ogre::ColourValue::Black; //!< Light of the sky at the sun's elevation (tints rain), also when the sun is below the horizon
 	
 	SkyX::SkyX* mSkyX = nullptr;
 	SkyX::BasicController* mBasicController = nullptr;

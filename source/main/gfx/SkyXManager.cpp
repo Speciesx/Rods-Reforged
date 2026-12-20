@@ -152,7 +152,7 @@ bool SkyXManager::update(float dt, float audio_dt)
 
 	// Precipitation (ported from Caelum): drops are tinted by the current ambient light
 	this->DetectPlayerMovement(dt);
-	mSkyX->getPrecipitationController()->update(dt, mLight1->getDiffuseColour());
+	mSkyX->getPrecipitationController()->update(dt, mSkyLightColour);
 
 	mWeatherAudio->Update(audio_dt < 0.f ? dt : audio_dt);
 
@@ -160,7 +160,7 @@ bool SkyXManager::update(float dt, float audio_dt)
 	const Ogre::Vector3 camPos = App::GetCameraManager()->GetCameraNode()->_getDerivedPosition();
 	const auto water = App::GetGameContext()->GetTerrain()->getWater();
 	const bool camUnderwater = (water != nullptr) && water->IsUnderWater(camPos);
-	mRainParticles->Update(audio_dt < 0.f ? dt : audio_dt, camPos, mLight1->getDiffuseColour(), camUnderwater);
+	mRainParticles->Update(audio_dt < 0.f ? dt : audio_dt, camPos, mSkyLightColour, camUnderwater);
 	this->UpdateUnderwaterView(camUnderwater);
 	if (!mUwActive)
 		this->UpdateAltitudeFog(camPos);
@@ -362,8 +362,16 @@ void SkyXManager::UpdateSceneLight()
 	// Lighting model of Caelum: one light value from the sky's brightness at the sun's elevation drives
 	// the sun (diffuse, specular) and the ambient light, so lit and unlit sides keep Caelum's balance
 	const Ogre::Real skyLight = GetCaelumSkyLight(1.f - point) * GetNightScale(point);
-	mLight1->setDiffuseColour(Ogre::ColourValue(skyLight * 3.f, skyLight * 3.f, skyLight * 2.7f));
-	mLight1->setSpecularColour(Ogre::ColourValue(skyLight * 5.f, skyLight * 5.f, skyLight * 5.f));
+	mSkyLightColour = Ogre::ColourValue(skyLight * 3.f, skyLight * 3.f, skyLight * 2.7f);
+
+	// Below the horizon the sun lights nothing, only the sky (ambient) remains - otherwise everything facing down
+	// (two-sided foliage, overhangs) was lit from under the ground at night. Faded over a narrow band around the
+	// horizon, so dusk has no jump.
+	const float sunHeight = -lightDir.y;
+	const float aboveHorizon = Ogre::Math::Clamp((sunHeight + 0.02f) / 0.05f, 0.f, 1.f);
+	const float sunFactor = aboveHorizon * aboveHorizon * (3.f - 2.f * aboveHorizon);
+	mLight1->setDiffuseColour(mSkyLightColour * sunFactor);
+	mLight1->setSpecularColour(Ogre::ColourValue(skyLight * 5.f, skyLight * 5.f, skyLight * 5.f) * sunFactor);
 	const Ogre::ColourValue minAmbient = Ogre::ColourValue(0.1f, 0.1f, 0.3f) * GetNightScale(point);
 	const Ogre::ColourValue ambient(
 		std::max(skyLight * 0.5f, minAmbient.r),
