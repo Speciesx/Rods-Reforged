@@ -508,6 +508,7 @@ void SkyXManager::CommitFogDefaults()
 	f.start = sm->getFogStart();
 	f.end = sm->getFogEnd();
 	f.colour_multiplier = mSunLightModel.fog_colour_multiplier;
+	f.follows_sky = mFogFollowsSky;
 	f.valid = true;
 }
 
@@ -517,6 +518,7 @@ void SkyXManager::ResetToMapDefaults()
 	{
 		const FogDefaults& f = mFogDefaults;
 		mSunLightModel.fog_colour_multiplier = f.colour_multiplier;
+		mFogFollowsSky = f.follows_sky;
 		App::GetGfxScene()->GetSceneManager()->setFog(f.mode, f.colour, f.density, f.start, f.end);
 	}
 

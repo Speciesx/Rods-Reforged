@@ -69,7 +69,7 @@ void SkyControlsPanel::Draw()
     ImGui::SetNextWindowPosCenter(ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 34.f, ImGui::GetFontSize() * 30.f), ImGuiCond_FirstUseEver);
     bool keep_open = true;
-    ImGui::Begin(_LC("SkySettings", "Sky settings"), &keep_open, ImGuiWindowFlags_NoCollapse);
+    ImGui::Begin(_LC("SkySettings", "Weather settings"), &keep_open, ImGuiWindowFlags_NoCollapse);
     ImGui::PushItemWidth(ImGui::GetFontSize() * 12.5f);
 
     // --- Which sky is active? ---
@@ -85,7 +85,7 @@ void SkyControlsPanel::Draw()
     }
     else if (skyx_active)
     {
-        active_name = "SkyX";
+        active_name = _LC("SkySettings", "Weather");
     }
     ImGui::Text("%s", _LC("SkySettings", "Active sky:"));
     ImGui::SameLine();
@@ -93,7 +93,7 @@ void SkyControlsPanel::Draw()
     if (skyx_active)
     {
         ImGui::SameLine();
-        if (ImGui::Button(_LC("SkySettings", "Reset SkyX to map values")))
+        if (ImGui::Button(_LC("SkySettings", "Reset to map values")))
         {
             skyx_mgr->ResetToMapDefaults();
             m_cloud_height_valid = false;
@@ -138,7 +138,7 @@ void SkyControlsPanel::Draw()
     {
         if (!skyx_active)
         {
-            ImGui::TextDisabled("%s", _LC("SkySettings", "(SkyX only)"));
+            ImGui::TextDisabled("%s", _LC("SkySettings", "(weather only)"));
         }
         // Night brightness: 100 % = default, 0 % = pitch black night, more = moonlit night
         BeginGreyed(skyx_mgr == nullptr);
@@ -211,7 +211,7 @@ void SkyControlsPanel::Draw()
     {
         if (!skyx_active)
         {
-            ImGui::TextDisabled("%s", _LC("SkySettings", "(SkyX only)"));
+            ImGui::TextDisabled("%s", _LC("SkySettings", "(weather only)"));
         }
         BeginGreyed(!skyx_active);
         {
@@ -251,19 +251,51 @@ void SkyControlsPanel::Draw()
         EndGreyed(!skyx_active);
     }
 
-    // --- Fog: the scene fog the map set up (mode from the map: changing it would make RTSS rebuild every shader) ---
+    // --- Fog: the map's fog, or one switched on here for maps without ---
     if (ImGui::CollapsingHeader(_LC("SkySettings", "Fog")))
     {
         Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
-        const Ogre::FogMode mode = (terrain) ? sm->getFogMode() : Ogre::FOG_NONE;
-        const char* mode_name = _LC("SkySettings", "off");
-        if (mode == Ogre::FOG_LINEAR)
-            mode_name = _LC("SkySettings", "linear");
-        else if (mode == Ogre::FOG_EXP)
-            mode_name = _LC("SkySettings", "exponential");
-        else if (mode == Ogre::FOG_EXP2)
-            mode_name = _LC("SkySettings", "exponential squared");
-        ImGui::Text("%s %s", _LC("SkySettings", "Fog (set by the map):"), mode_name);
+        Ogre::FogMode mode = (terrain) ? sm->getFogMode() : Ogre::FOG_NONE;
+
+        // The mode is a switch in every shader: changing it rebuilds the shaders once (a short stutter)
+        BeginGreyed(!terrain);
+        {
+            const char* modes[] = { _LC("SkySettings", "Off"), _LC("SkySettings", "Linear"),
+                _LC("SkySettings", "Exponential"), _LC("SkySettings", "Exponential squared") };
+            int mode_index = static_cast<int>(mode); // FOG_NONE, FOG_EXP, FOG_EXP2, FOG_LINEAR
+            const int order[] = { Ogre::FOG_NONE, Ogre::FOG_LINEAR, Ogre::FOG_EXP, Ogre::FOG_EXP2 };
+            int shown = 0;
+            for (int i = 0; i < 4; ++i)
+            {
+                if (order[i] == mode_index)
+                    shown = i;
+            }
+            if (ImGui::Combo(_LC("SkySettings", "Fog mode:"), &shown, modes, 4) && terrain)
+            {
+                const Ogre::FogMode new_mode = static_cast<Ogre::FogMode>(order[shown]);
+                // A map without fog has no range yet: start from the sight range, like the maps' default fog
+                const float range = static_cast<float>(terrain->getFarClip());
+                float start = sm->getFogStart();
+                float end = sm->getFogEnd();
+                if (end <= start)
+                {
+                    start = range * 0.65f;
+                    end = range * 0.9f;
+                }
+                float density = sm->getFogDensity();
+                if (density <= 0.f)
+                {
+                    density = 0.0005f;
+                }
+                sm->setFog(new_mode, sm->getFogColour(), density, start, end);
+                if (skyx_active)
+                {
+                    skyx_mgr->SetFogFollowsSky(new_mode != Ogre::FOG_NONE);
+                }
+                mode = new_mode;
+            }
+        }
+        EndGreyed(!terrain);
 
         Ogre::ColourValue colour = sm->getFogColour();
         float density = sm->getFogDensity();
@@ -321,7 +353,7 @@ void SkyControlsPanel::Draw()
         BeginGreyed(vcm == nullptr);
         {
             bool vol_enabled = (vc != nullptr);
-            if (ImGui::Checkbox(_LC("SkySettings", "SkyX volumetric clouds enabled"), &vol_enabled) && vcm != nullptr)
+            if (ImGui::Checkbox(_LC("SkySettings", "Volumetric clouds enabled"), &vol_enabled) && vcm != nullptr)
             {
                 if (vol_enabled)
                 {
@@ -405,7 +437,7 @@ void SkyControlsPanel::Draw()
         EndGreyed(!can_clouds);
 
         // SkyX volumetric clouds only
-        ImGui::TextDisabled("%s", _LC("SkySettings", "SkyX volumetric clouds"));
+        ImGui::TextDisabled("%s", _LC("SkySettings", "Volumetric clouds"));
         BeginGreyed(vc == nullptr);
         {
             float cloud_size = (vc != nullptr) ? vc->getWheater().y : 0.6f;
@@ -484,11 +516,11 @@ void SkyControlsPanel::Draw()
 
         if (!skyx_active)
         {
-            ImGui::TextDisabled("%s", _LC("SkySettings", "(SkyX only)"));
+            ImGui::TextDisabled("%s", _LC("SkySettings", "(weather only)"));
         }
         else if (wvc == nullptr)
         {
-            ImGui::TextDisabled("%s", _LC("SkySettings", "(enable the SkyX volumetric clouds first)"));
+            ImGui::TextDisabled("%s", _LC("SkySettings", "(enable the volumetric clouds first)"));
         }
 
         // One-click weather presets: dark dense clouds + rain + lightning, or clear sky
@@ -566,7 +598,7 @@ void SkyControlsPanel::Draw()
     }
 
     // --- SkyX layered clouds ---
-    if (ImGui::CollapsingHeader(_LC("SkySettings", "SkyX layered clouds")))
+    if (ImGui::CollapsingHeader(_LC("SkySettings", "Layered clouds")))
     {
         SX::CloudsManager* clouds_mgr = skyx_active ? skyx->getCloudsManager() : nullptr;
 
@@ -597,7 +629,7 @@ void SkyControlsPanel::Draw()
 
         if (layer == nullptr)
         {
-            ImGui::TextDisabled("%s", skyx_active ? _LC("SkySettings", "(switched off)") : _LC("SkySettings", "(SkyX only)"));
+            ImGui::TextDisabled("%s", skyx_active ? _LC("SkySettings", "(switched off)") : _LC("SkySettings", "(weather only)"));
         }
         BeginGreyed(layer == nullptr);
         {
@@ -630,7 +662,7 @@ void SkyControlsPanel::Draw()
         SX::PrecipitationController* prec = skyx_active ? skyx->getPrecipitationController() : nullptr;
         if (prec == nullptr)
         {
-            ImGui::TextDisabled("%s", _LC("SkySettings", "(SkyX only)"));
+            ImGui::TextDisabled("%s", _LC("SkySettings", "(weather only)"));
         }
 
         BeginGreyed(prec == nullptr);

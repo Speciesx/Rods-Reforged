@@ -707,7 +707,7 @@ void TopMenubar::Draw(float dt)
                 m_open_menu = TopMenu::TOPMENU_NONE;
             }
 
-            if (ImGui::Button(_LC("TopMenubar", "Sky settings")))
+            if (ImGui::Button(_LC("TopMenubar", "Weather settings")))
             {
                 App::GetGuiManager()->SkyControls.SetVisible(true);
                 m_open_menu = TopMenu::TOPMENU_NONE;

@@ -130,6 +130,7 @@ protected:
 		Ogre::ColourValue colour;
 		Ogre::Real density = 0.f, start = 0.f, end = 0.f;
 		Ogre::ColourValue colour_multiplier = Ogre::ColourValue::White;
+		bool follows_sky = false;
 	};
 	FogDefaults mFogDefaults;
 	
