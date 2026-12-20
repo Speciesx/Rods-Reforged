@@ -59,6 +59,7 @@ void ImGuiOverlay::ImGUIRenderable::createMaterial()
     mMaterial = MaterialManager::getSingleton().create("ImGui/material", RGN_INTERNAL);
     Pass* mPass = mMaterial->getTechnique(0)->getPass(0);
     mPass->setCullingMode(CULL_NONE);
+    mPass->setFog(true, FOG_NONE); // the GUI is not part of the scene (OGRE's ImGuiOverlay does the same)
     mPass->setVertexColourTracking(TVC_DIFFUSE);
     mPass->setSceneBlending(SBT_TRANSPARENT_ALPHA);
     mPass->setSeparateSceneBlendingOperation(SBO_ADD, SBO_ADD);

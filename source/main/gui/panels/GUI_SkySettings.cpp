@@ -275,11 +275,12 @@ void SkyControlsPanel::Draw()
             if (ImGui::Combo(_LC("SkySettings", "Fog mode:"), &shown, modes, 4) && terrain)
             {
                 const Ogre::FogMode new_mode = static_cast<Ogre::FogMode>(order[shown]);
-                // A map without fog has no range yet: start from the sight range, like the maps' default fog
+                // Switching to linear: a range from a fog that wasn't linear means nothing (OGRE keeps 0..1 for
+                // other modes) - start from the sight range, like the maps' default fog
                 const float range = static_cast<float>(terrain->getFarClip());
                 float start = sm->getFogStart();
                 float end = sm->getFogEnd();
-                if (end <= start)
+                if (mode != Ogre::FOG_LINEAR)
                 {
                     start = range * 0.65f;
                     end = range * 0.9f;
