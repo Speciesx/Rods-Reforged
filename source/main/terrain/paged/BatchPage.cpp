@@ -539,11 +539,11 @@ void BatchPage::_updateShaders()
 								pass->setSceneBlending(SBT_TRANSPARENT_ALPHA);
 						}
 					}
-					catch (...)
+					catch (Ogre::Exception& e)
                {
 						OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR,
                      "Error configuring batched geometry transitions. If you're using materials with custom vertex shaders, \
-                     they will need to implement fade transitions to be compatible with BatchPage.", "BatchPage::_updateShaders()");
+                     they will need to implement fade transitions to be compatible with BatchPage. Material '" + ptrMat->getName() + "', program '" + pass->getVertexProgramName() + "': " + e.getDescription(), "BatchPage::_updateShaders()");
 					}
 				}
 
