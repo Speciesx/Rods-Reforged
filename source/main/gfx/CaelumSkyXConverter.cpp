@@ -297,10 +297,17 @@ Ogre::ColourValue ParseColour(std::vector<std::string> const& h, Ogre::ColourVal
 
 void ApplySun(ScriptNode const& sun, CaelumSkyDef& def)
 {
+    // A `sun` block creates a new sun with BaseSkyLight's defaults
+    def.has_sun = true;
+    def.sun_ambient_multiplier = Ogre::ColourValue(0.2f, 0.2f, 0.2f);
+    def.sun_diffuse_multiplier = Ogre::ColourValue(1.f, 1.f, 0.9f);
+    def.sun_specular_multiplier = Ogre::ColourValue(1.f, 1.f, 1.f);
+    def.sun_auto_disable = false;
+    def.sun_auto_disable_threshold = 0.1f;
     for (ScriptNode const& prop: sun.children)
     {
         const auto& h = prop.header;
-        if (h.empty())
+        if (h.size() < 2)
             continue;
         if (h[0] == "ambient_multiplier")
             def.sun_ambient_multiplier = ParseColour(h, def.sun_ambient_multiplier);
@@ -308,9 +315,23 @@ void ApplySun(ScriptNode const& sun, CaelumSkyDef& def)
             def.sun_diffuse_multiplier = ParseColour(h, def.sun_diffuse_multiplier);
         else if (h[0] == "specular_multiplier")
             def.sun_specular_multiplier = ParseColour(h, def.sun_specular_multiplier);
-        else
-            continue;
-        def.has_sun_light = true;
+        else if (h[0] == "auto_disable")
+            def.sun_auto_disable = ParseBool(h[1]);
+        else if (h[0] == "auto_disable_threshold")
+            def.sun_auto_disable_threshold = static_cast<float>(ParseDouble(h[1], def.sun_auto_disable_threshold));
+    }
+}
+
+void ApplyMoon(ScriptNode const& moon, CaelumSkyDef& def)
+{
+    // RoR always forced Caelum's moon light off; the moon only adds to the ambient light
+    def.has_moon = true;
+    def.moon_ambient_multiplier = Ogre::ColourValue(0.2f, 0.2f, 0.2f);
+    for (ScriptNode const& prop: moon.children)
+    {
+        const auto& h = prop.header;
+        if (!h.empty() && h[0] == "ambient_multiplier")
+            def.moon_ambient_multiplier = ParseColour(h, def.moon_ambient_multiplier);
     }
 }
 
@@ -342,7 +363,9 @@ void ApplySkySystem(SkySystemEntry const& entry, std::map<std::string, SkySystem
                 ApplyPrecipitation(child, def);
             else if (key == "sun")
                 ApplySun(child, def);
-            // Other components (moon, sky_dome, starfield, depth_composer...) are handled by SkyX itself.
+            else if (key == "moon")
+                ApplyMoon(child, def);
+            // Other components (sky_dome, starfield, depth_composer...) are handled by SkyX itself.
             continue;
         }
 
@@ -366,23 +389,23 @@ void ApplySkySystem(SkySystemEntry const& entry, std::map<std::string, SkySystem
             def.longitude_deg = ParseDegMinSec(child.header);
             def.has_longitude = true;
         }
-        else if (key == "manage_scene_fog" && child.header.size() >= 2)
+        // Scene fog mode and density are not taken over: RoR always replaced Caelum's fog with a linear fog
+        // (terrn2 CaelumFogStart/End or the sight range), only the colour came from Caelum.
+        else if (key == "scene_fog_colour_multiplier")
         {
-            def.manage_scene_fog = ParseBool(child.header[1]);
+            def.scene_fog_colour_multiplier = ParseColour(child.header, def.scene_fog_colour_multiplier);
         }
-        else if (key == "scene_fog_density_multiplier" && child.header.size() >= 2)
+        else if (key == "global_fog_colour_multiplier")
         {
-            def.scene_fog_density_multiplier = static_cast<float>(ParseDouble(child.header[1]));
+            def.global_fog_colour_multiplier = ParseColour(child.header, def.global_fog_colour_multiplier);
         }
         else if (key == "manage_ambient_light" && child.header.size() >= 2)
         {
             def.manage_ambient_light = ParseBool(child.header[1]);
-            def.has_sun_light = true;
         }
         else if (key == "minimum_ambient_light")
         {
             def.minimum_ambient_light = ParseColour(child.header, def.minimum_ambient_light);
-            def.has_sun_light = true;
         }
     }
 }
@@ -512,15 +535,20 @@ void RoR::ApplyCaelumSkyDefToSkyX(CaelumSkyDef const& def, SkyXManager* skyx_mgr
         controller->setTime(t);
     }
 
-    // --- Lighting: the map's multipliers for Caelum's lighting model (Auriga: specular 1 instead of Caelum's default 5) ---
-    if (def.has_sun_light)
+    // --- Lighting and fog colour after the script (Auriga: sun specular 1 instead of the default sky's 5) ---
     {
         SkyXManager::SunLightModel model;
+        model.sun_present = def.has_sun;
         model.ambient_multiplier = def.sun_ambient_multiplier;
         model.diffuse_multiplier = def.sun_diffuse_multiplier;
         model.specular_multiplier = def.sun_specular_multiplier;
+        model.sun_auto_disable = def.sun_auto_disable;
+        model.sun_auto_disable_threshold = def.sun_auto_disable_threshold;
+        model.moon_present = def.has_moon;
+        model.moon_ambient_multiplier = def.moon_ambient_multiplier;
         model.minimum_ambient_light = def.minimum_ambient_light;
         model.manage_ambient_light = def.manage_ambient_light;
+        model.fog_colour_multiplier = def.scene_fog_colour_multiplier * def.global_fog_colour_multiplier;
         skyx_mgr->SetSunLightModel(model);
     }
 

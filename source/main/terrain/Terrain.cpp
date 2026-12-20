@@ -255,7 +255,6 @@ void RoR::Terrain::initSkySubSystem()
     // SkyX skies
     if (App::gfx_sky_mode->getEnum<GfxSkyMode>() == GfxSkyMode::SKYX)
     {
-        m_caelum_fog_density = 0.f;
         if (!m_def->skyx_config.empty() && ResourceGroupManager::getSingleton().resourceExistsInAnyGroup(m_def->skyx_config))
         {
             // SkyX config provided by the terrain, use it.
@@ -270,10 +269,6 @@ void RoR::Terrain::initSkySubSystem()
             if (!m_def->caelum_config.empty() && ParseCaelumSkyScript(m_def->caelum_config, caelum_def))
             {
                 ApplyCaelumSkyDefToSkyX(caelum_def, SkyX_manager);
-                if (caelum_def.manage_scene_fog)
-                {
-                    m_caelum_fog_density = caelum_def.scene_fog_density_multiplier;
-                }
             }
         }
     }
@@ -326,13 +321,12 @@ void RoR::Terrain::initFog()
     Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
     if (std::getenv("ROR_NO_FOG")) { sm->setFog(FOG_NONE); }
     const Ogre::ColourValue fc = sm->getFogColour();
-    LOG(fmt::format("[RoR|Fog] mode={} colour=({:.2f},{:.2f},{:.2f}) density={} start={} end={} caelum_file='{}' sight_range={} caelum_start={} caelum_end={} caelum_density={}",
-        (int)sm->getFogMode(), fc.r, fc.g, fc.b, sm->getFogDensity(), sm->getFogStart(), sm->getFogEnd(), m_def->caelum_config, m_sight_range, m_def->caelum_fog_start, m_def->caelum_fog_end, m_caelum_fog_density));
+    LOG(fmt::format("[RoR|Fog] mode={} colour=({:.2f},{:.2f},{:.2f}) density={} start={} end={} caelum_file='{}' sight_range={} caelum_start={} caelum_end={}",
+        (int)sm->getFogMode(), fc.r, fc.g, fc.b, sm->getFogDensity(), sm->getFogStart(), sm->getFogEnd(), m_def->caelum_config, m_sight_range, m_def->caelum_fog_start, m_def->caelum_fog_end));
 }
 
 void RoR::Terrain::initFogImpl()
 {
-    const float MAX_PLAUSIBLE_FOG_DENSITY = 0.05f; // EXP2 at 0.05 already limits the view to ~40 m
     // Fog defined for a (formerly) Caelum terrain - rendered with SkyX, colour follows the sky.
     if (App::gfx_sky_mode->getEnum<GfxSkyMode>() == GfxSkyMode::SKYX && SkyX_manager)
     {
@@ -344,17 +338,7 @@ void RoR::Terrain::initFogImpl()
             SkyX_manager->SetFogFollowsSky(true);
             return;
         }
-        else if (m_caelum_fog_density > MAX_PLAUSIBLE_FOG_DENSITY)
-        {
-            LOG(fmt::format("[RoR|Fog] WARNING: Caelum scene_fog_density_multiplier={} (file '{}') is implausible, using sight range fog instead", m_caelum_fog_density, m_def->caelum_config));
-        }
-        else if (m_caelum_fog_density > 0.f)
-        {
-            // Caelum managed the scene fog as FOG_EXP2 by default
-            App::GetGfxScene()->GetSceneManager()->setFog(FOG_EXP2, m_def->ambient_color, m_caelum_fog_density);
-            SkyX_manager->SetFogFollowsSky(true);
-            return;
-        }
+        // Otherwise the sight range fog below - with Caelum, RoR never used Caelum's own fog mode and density either
     }
 
     if (m_sight_range >= UNLIMITED_SIGHTRANGE)

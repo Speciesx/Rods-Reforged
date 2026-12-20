@@ -139,7 +139,6 @@ private:
     TerrainEditor           m_terrain_editor;
     Collisions*             m_collisions = nullptr;
     RTSSManager*            m_rtss_manager = nullptr;
-    float                   m_caelum_fog_density = 0.f; //!< From a converted Caelum sky script (SkyX mode)
     SkyXManager*            SkyX_manager = nullptr;
     HydraxWater*            m_hydrax_water = nullptr;
 

@@ -67,16 +67,21 @@ struct CaelumSkyDef
     bool              has_precipitation_auto_disable = false;
     float             precipitation_auto_disable = 0.f; //!< Caelum `auto_disable_threshold`/`auto_disable_intensity`
 
-    bool  manage_scene_fog = false;
-    float scene_fog_density_multiplier = 0.f;
-
-    // Sun lighting (Caelum defaults, see SkyXManager::SunLightModel)
-    bool              has_sun_light = false;     //!< Script sets one of the values below
-    Ogre::ColourValue sun_ambient_multiplier = Ogre::ColourValue(0.5f, 0.5f, 0.5f);
-    Ogre::ColourValue sun_diffuse_multiplier = Ogre::ColourValue(3.f, 3.f, 2.7f);
-    Ogre::ColourValue sun_specular_multiplier = Ogre::ColourValue(5.f, 5.f, 5.f);
+    // Lighting (see SkyXManager::SunLightModel). Loading a script resets Caelum (CaelumSystem::clear()): only the
+    // components the script declares exist, and what it doesn't set has the defaults of Caelum's classes
+    // (BaseSkyLight, CaelumSystem::clear()) - not those of Caelum's programmatic default sky.
+    bool              has_sun = false;
+    Ogre::ColourValue sun_ambient_multiplier = Ogre::ColourValue(0.2f, 0.2f, 0.2f);
+    Ogre::ColourValue sun_diffuse_multiplier = Ogre::ColourValue(1.f, 1.f, 0.9f);
+    Ogre::ColourValue sun_specular_multiplier = Ogre::ColourValue(1.f, 1.f, 1.f);
+    bool              sun_auto_disable = false;
+    float             sun_auto_disable_threshold = 0.1f;
+    bool              has_moon = false;
+    Ogre::ColourValue moon_ambient_multiplier = Ogre::ColourValue(0.2f, 0.2f, 0.2f);
     Ogre::ColourValue minimum_ambient_light = Ogre::ColourValue(0.1f, 0.1f, 0.3f);
     bool              manage_ambient_light = true;
+    Ogre::ColourValue scene_fog_colour_multiplier = Ogre::ColourValue(0.7f, 0.7f, 0.7f);
+    Ogre::ColourValue global_fog_colour_multiplier = Ogre::ColourValue(1.f, 1.f, 1.f);
 };
 
 /// Reads a Caelum sky script.

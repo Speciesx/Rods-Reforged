@@ -58,16 +58,22 @@ public:
 	/// Sun direction and colours and the scene's ambient light, after Caelum's lighting model
 	void UpdateSceneLight();
 
-	/// Caelum's lighting model: the sky's light at the sun's elevation times these multipliers gives the sun's
-	/// colours and the ambient light. Defaults are Caelum's own; a converted Caelum map brings its values
-	/// (`sun { ambient_multiplier, diffuse_multiplier, specular_multiplier }`, `minimum_ambient_light`, `manage_ambient_light`).
+	/// Caelum's lighting model: the sky's light at the sun's (moon's) elevation times these multipliers gives the
+	/// sun's colours, the ambient light and the fog colour. Defaults are those of Caelum's own default sky
+	/// (CaelumSystem::autoConfigure()); a converted Caelum map brings the values of its script.
 	struct SunLightModel
 	{
+		bool sun_present = true;
 		Ogre::ColourValue ambient_multiplier = Ogre::ColourValue(0.5f, 0.5f, 0.5f);
 		Ogre::ColourValue diffuse_multiplier = Ogre::ColourValue(3.f, 3.f, 2.7f);
 		Ogre::ColourValue specular_multiplier = Ogre::ColourValue(5.f, 5.f, 5.f);
+		bool sun_auto_disable = true;
+		float sun_auto_disable_threshold = 0.05f;
+		bool moon_present = true; //!< The moon only adds ambient light (RoR always kept Caelum's moon light off)
+		Ogre::ColourValue moon_ambient_multiplier = Ogre::ColourValue(0.2f, 0.2f, 0.2f);
 		Ogre::ColourValue minimum_ambient_light = Ogre::ColourValue(0.1f, 0.1f, 0.3f);
 		bool manage_ambient_light = true; //!< false: the scene's ambient light is left as the terrain set it
+		Ogre::ColourValue fog_colour_multiplier = Ogre::ColourValue(1.f, 1.f, 1.f); //!< times the sky's horizon colour
 	};
 	void SetSunLightModel(const SunLightModel& model) { mSunLightModel = model; this->UpdateSceneLight(); }
 	static float GetNightWeight(float point); //!< 0 by day, 1 at night; point = (sun height + 1) / 2
@@ -113,8 +119,7 @@ protected:
 	SkyX::SkyX* mSkyX = nullptr;
 	SkyX::BasicController* mBasicController = nullptr;
 
-	SkyX::ColorGradient mWaterGradient,
-	                    mHazeGradient;
+	SkyX::ColorGradient mWaterGradient;
 
 	SkyX::CfgFileManager* mCfgFileManager = nullptr;
 

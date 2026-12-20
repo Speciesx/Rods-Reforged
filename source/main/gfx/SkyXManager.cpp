@@ -61,6 +61,37 @@ float GetCaelumSkyLight(float elevation)
     return CAELUM_SKY_LIGHT[i] + (CAELUM_SKY_LIGHT[i + 1] - CAELUM_SKY_LIGHT[i]) * (x - i);
 }
 
+/// Caelum's fog colour: the bottom row of EarthClearSky2.png (the horizon) over the same elevation as above
+const float CAELUM_FOG_COLOUR[][3] = {
+    {0.698f, 0.769f, 0.831f}, {0.698f, 0.769f, 0.831f}, {0.698f, 0.769f, 0.831f}, {0.698f, 0.773f, 0.835f},
+    {0.698f, 0.769f, 0.835f}, {0.702f, 0.769f, 0.835f}, {0.698f, 0.769f, 0.831f}, {0.698f, 0.773f, 0.831f},
+    {0.698f, 0.773f, 0.831f}, {0.702f, 0.773f, 0.831f}, {0.706f, 0.769f, 0.831f}, {0.710f, 0.769f, 0.827f},
+    {0.706f, 0.769f, 0.831f}, {0.706f, 0.769f, 0.831f}, {0.710f, 0.773f, 0.831f}, {0.710f, 0.773f, 0.831f},
+    {0.710f, 0.773f, 0.831f}, {0.710f, 0.773f, 0.831f}, {0.714f, 0.773f, 0.831f}, {0.714f, 0.773f, 0.831f},
+    {0.714f, 0.773f, 0.831f}, {0.714f, 0.776f, 0.831f}, {0.714f, 0.776f, 0.831f}, {0.714f, 0.773f, 0.831f},
+    {0.714f, 0.769f, 0.827f}, {0.710f, 0.757f, 0.812f}, {0.702f, 0.733f, 0.784f}, {0.694f, 0.698f, 0.737f},
+    {0.686f, 0.651f, 0.671f}, {0.675f, 0.592f, 0.588f}, {0.663f, 0.533f, 0.510f}, {0.659f, 0.490f, 0.447f},
+    {0.655f, 0.459f, 0.400f}, {0.651f, 0.427f, 0.357f}, {0.580f, 0.396f, 0.357f}, {0.424f, 0.329f, 0.369f},
+    {0.294f, 0.278f, 0.369f}, {0.247f, 0.255f, 0.353f}, {0.220f, 0.231f, 0.333f}, {0.188f, 0.208f, 0.310f},
+    {0.106f, 0.137f, 0.267f}, {0.024f, 0.063f, 0.220f}, {0.020f, 0.043f, 0.129f}, {0.016f, 0.024f, 0.039f},
+    {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f},
+    {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f},
+    {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f},
+    {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f},
+    {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}, {0.016f, 0.024f, 0.039f}
+};
+
+Ogre::ColourValue GetCaelumFogColour(float elevation)
+{
+    const int last = static_cast<int>(sizeof(CAELUM_FOG_COLOUR) / sizeof(CAELUM_FOG_COLOUR[0])) - 1;
+    const float x = std::min(std::max(elevation, 0.f), 1.f) * last;
+    const int i = std::min(static_cast<int>(x), last - 1);
+    const float f = x - i;
+    const float* a = CAELUM_FOG_COLOUR[i];
+    const float* b = CAELUM_FOG_COLOUR[i + 1];
+    return Ogre::ColourValue(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f);
+}
+
 } // namespace
 
 SkyXManager::SkyXManager(Ogre::String configFile)
@@ -309,8 +340,6 @@ bool SkyXManager::UpdateSkyLight()
 		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setWaterColor(mWaterColorOverride);
 	}
 
-	Ogre::Vector3 hazeCol = mHazeGradient.getColor(point);
-
 	const float nightWeight = GetNightWeight(point);
 	const float nightScale = GetNightScale(point);
 
@@ -320,14 +349,14 @@ bool SkyXManager::UpdateSkyLight()
 		const float waterNight = std::min(1.f, std::max(0.06f, 0.15f * mNightBrightness));
 		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setBrightness(1.f + (waterNight - 1.f) * nightWeight);
 	}
-	hazeCol *= nightScale;
 	Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
 
 	// Fog of a converted Caelum map: colour follows the sky (underwater view manages the fog by itself)
 	if (mFogFollowsSky && !mUwActive)
 	{
-		// Haze tint: slightly blueish, darkens with the ambient light during dusk/night.
-		Ogre::ColourValue fog_col(hazeCol.x * 0.75f, hazeCol.y * 0.8f, hazeCol.z * 0.9f);
+		// Caelum's fog colour: the sky's horizon colour at the sun's elevation
+		Ogre::ColourValue fog_col = GetCaelumFogColour(1.f - point) * mSunLightModel.fog_colour_multiplier * nightScale;
+		fog_col.a = 1.f;
 		sm->setFog(sm->getFogMode(), fog_col, sm->getFogDensity(), sm->getFogStart(), sm->getFogEnd());
 	}
 
@@ -368,21 +397,37 @@ void SkyXManager::UpdateSceneLight()
 	const SunLightModel& m = mSunLightModel;
 	mSkyLightColour = m.diffuse_multiplier * skyLight;
 
+	// Caelum switches its sun off while the light is weaker than the threshold (sum of the light's r, g, b)
+	const bool sunOn = m.sun_present && !(m.sun_auto_disable && 3.f * skyLight < m.sun_auto_disable_threshold);
+
 	// Below the horizon the sun lights nothing, only the sky (ambient) remains - otherwise everything facing down
 	// (two-sided foliage, overhangs) was lit from under the ground at night. Faded over a narrow band around the
 	// horizon, so dusk has no jump.
 	const float sunHeight = -lightDir.y;
 	const float aboveHorizon = Ogre::Math::Clamp((sunHeight + 0.02f) / 0.05f, 0.f, 1.f);
 	const float sunFactor = aboveHorizon * aboveHorizon * (3.f - 2.f * aboveHorizon);
-	mLight1->setDiffuseColour(mSkyLightColour * sunFactor);
-	mLight1->setSpecularColour(m.specular_multiplier * (skyLight * sunFactor));
+	const float sunLight = sunOn ? sunFactor : 0.f;
+	mLight1->setDiffuseColour(mSkyLightColour * sunLight);
+	mLight1->setSpecularColour(m.specular_multiplier * (skyLight * sunLight));
 	if (m.manage_ambient_light)
 	{
+		// Caelum: the sun's and the moon's light times their ambient multipliers (also while their lights are off),
+		// at least the minimum ambient light. The moon's light is the sky's at the moon's elevation, divided by 2.5.
+		Ogre::ColourValue sum = Ogre::ColourValue::Black;
+		if (m.sun_present)
+		{
+			sum += m.ambient_multiplier * skyLight;
+		}
+		if (m.moon_present)
+		{
+			const float moonElevation = 0.5f - 0.5f * mBasicController->getMoonDirection().y;
+			sum += m.moon_ambient_multiplier * (GetCaelumSkyLight(moonElevation) / 2.5f * GetNightScale(point));
+		}
 		const Ogre::ColourValue minAmbient = m.minimum_ambient_light * GetNightScale(point);
 		const Ogre::ColourValue ambient(
-			std::max(skyLight * m.ambient_multiplier.r, minAmbient.r),
-			std::max(skyLight * m.ambient_multiplier.g, minAmbient.g),
-			std::max(skyLight * m.ambient_multiplier.b, minAmbient.b));
+			std::max(sum.r, minAmbient.r),
+			std::max(sum.g, minAmbient.g),
+			std::max(sum.b, minAmbient.b));
 		App::GetGfxScene()->GetSceneManager()->setAmbientLight(ambient);
 	}
 }
@@ -397,14 +442,6 @@ bool SkyXManager::InitLight()
 	mWaterGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.058209,0.535822,0.679105)*0.2, 0.5));
 	mWaterGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.058209,0.535822,0.679105)*0.1, 0.45));
 	mWaterGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.058209,0.535822,0.679105)*0.025, 0));
-	// Haze (fog colour of converted Caelum maps)
-	mHazeGradient = SkyX::ColorGradient();
-	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*1, 1.0f));
-	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*1, 0.6f));
-	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.6, 0.5f));
-	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.3, 0.45f));
-	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.1, 0.35f));
-	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.05, 0.0f));
 
 	// Light (sun): colours and the scene's ambient light are set every frame by UpdateSkyLight()
 	mLight1 = App::GetGfxScene()->GetSceneManager()->createLight("Light1");
