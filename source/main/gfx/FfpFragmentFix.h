@@ -192,6 +192,8 @@ inline std::string MakeFragmentSource(const std::vector<Varying>& vs_out, const 
     {
         if (unit >= 8)
             break;
+        if (tus->isBlank())
+            break; // fixed function disables a unit without texture, which ends the stage cascade
         unsigned set = tus->getTextureCoordSet();
         if (set >= 8 || uv_var[set].empty())
             set = 0;
