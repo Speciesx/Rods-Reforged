@@ -41,6 +41,8 @@ protected:
     void preRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void postRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void createHydraxStandIn();
+    void applyMapLighting();
+    void restoreSceneLighting();
 
     Ogre::Real mTerrainHeight;
     Ogre::String mTextureName;
@@ -53,6 +55,15 @@ protected:
     Ogre::ManualObject* mWaterPlane = nullptr;
     Ogre::MaterialPtr mWaterPlaneMat;
     bool mHydraxWasVisible = false;
+
+    // The map is lit the same at every time of day (see applyMapLighting()): the scene's lights, ambient light
+    // and fog are swapped for a neutral daylight while the map renders.
+    Ogre::Light* mMapLight = nullptr;
+    std::vector<std::pair<Ogre::Light*, bool>> mSceneLights; //!< scene lights and their visibility during the map render
+    Ogre::ColourValue mSavedAmbient;
+    Ogre::FogMode mSavedFogMode = Ogre::FOG_NONE;
+    Ogre::ColourValue mSavedFogColour;
+    Ogre::Real mSavedFogDensity = 0.f, mSavedFogStart = 0.f, mSavedFogEnd = 0.f;
 };
 
 } // namespace RoR

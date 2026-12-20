@@ -58,6 +58,13 @@ SurveyMapTextureCreator::~SurveyMapTextureCreator()
     }
     if (mWaterPlaneMat)
         Ogre::MaterialManager::getSingleton().remove(mWaterPlaneMat);
+    if (mMapLight)
+    {
+        Ogre::SceneNode* node = mMapLight->getParentSceneNode();
+        App::GetGfxScene()->GetSceneManager()->destroyLight(mMapLight);
+        if (node)
+            App::GetGfxScene()->GetSceneManager()->destroySceneNode(node);
+    }
     if (mTexture)
         Ogre::TextureManager::getSingleton().remove(mTexture);
 }
@@ -107,7 +114,64 @@ bool SurveyMapTextureCreator::init(int res, int fsaa)
 
     this->createHydraxStandIn();
 
+    // Neutral daylight for the map, from above and slightly from the side so the relief shows
+    mMapLight = App::GetGfxScene()->GetSceneManager()->createLight("MapRttLight-" + TOSTRING(counter));
+    mMapLight->setType(Ogre::Light::LT_DIRECTIONAL);
+    mMapLight->setDiffuseColour(Ogre::ColourValue(1.0f, 1.0f, 0.95f));
+    mMapLight->setSpecularColour(Ogre::ColourValue::Black);
+    mMapLight->setCastShadows(false);
+    mMapLight->setVisible(false); // only while the map is rendered
+    Ogre::SceneNode* light_snode = App::GetGfxScene()->GetSceneManager()->getRootSceneNode()->createChildSceneNode();
+    light_snode->attachObject(mMapLight);
+    light_snode->setDirection(Ogre::Vector3(0.3f, -1.0f, 0.2f).normalisedCopy());
+
     return true;
+}
+
+/// The survey map is a map, not a picture of the current moment: without this it came out as dark as the scene at
+/// the time it was rendered (night, dusk, a low sun) and kept that look for the rest of the session.
+void SurveyMapTextureCreator::applyMapLighting()
+{
+    Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
+
+    mSceneLights.clear();
+    for (const auto& entry : sm->getMovableObjects(Ogre::MOT_LIGHT))
+    {
+        Ogre::Light* light = static_cast<Ogre::Light*>(entry.second);
+        if (light == mMapLight)
+            continue;
+        mSceneLights.emplace_back(light, light->getVisible());
+        light->setVisible(false);
+    }
+    if (mMapLight)
+        mMapLight->setVisible(true);
+
+    mSavedAmbient = sm->getAmbientLight();
+    sm->setAmbientLight(Ogre::ColourValue(0.4f, 0.4f, 0.4f));
+
+    // No fog seen from high above. Same fog mode: RTSS bakes the mode into its shaders (changing it regenerates them),
+    // a fog that starts beyond the far plane (linear) or has no density (exponential) leaves the colours untouched.
+    mSavedFogMode = sm->getFogMode();
+    mSavedFogColour = sm->getFogColour();
+    mSavedFogDensity = sm->getFogDensity();
+    mSavedFogStart = sm->getFogStart();
+    mSavedFogEnd = sm->getFogEnd();
+    sm->setFog(mSavedFogMode, mSavedFogColour, 0.f, 1.0e7f, 1.0e7f + 1.f);
+}
+
+void SurveyMapTextureCreator::restoreSceneLighting()
+{
+    Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
+    for (const auto& light : mSceneLights)
+    {
+        light.first->setVisible(light.second);
+    }
+    mSceneLights.clear();
+    if (mMapLight)
+        mMapLight->setVisible(false);
+
+    sm->setAmbientLight(mSavedAmbient);
+    sm->setFog(mSavedFogMode, mSavedFogColour, mSavedFogDensity, mSavedFogStart, mSavedFogEnd);
 }
 
 void SurveyMapTextureCreator::createHydraxStandIn()
@@ -159,6 +223,8 @@ void SurveyMapTextureCreator::update(Vector2 center, Vector2 size)
 
 void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt)
 {
+    this->applyMapLighting();
+
     // Trees/grass (PagedGeometry) face the camera - seen from straight above they are stretched into long streaks
     if (App::GetGameContext()->GetTerrain()->getObjectManager())
         App::GetGameContext()->GetTerrain()->getObjectManager()->SetPagedGeometryAttached(false);
@@ -190,6 +256,8 @@ void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt
 
 void SurveyMapTextureCreator::postRenderTargetUpdate(const RenderTargetEvent &evt)
 {
+    this->restoreSceneLighting();
+
     if (App::GetGameContext()->GetTerrain()->getObjectManager())
         App::GetGameContext()->GetTerrain()->getObjectManager()->SetPagedGeometryAttached(true);
 
