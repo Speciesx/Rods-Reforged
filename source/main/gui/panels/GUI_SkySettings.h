@@ -26,7 +26,7 @@
 
 #include "Application.h"
 
-#include <OgreVector2.h>
+#include <OgreVector.h>
 
 namespace RoR {
 namespace GUI {

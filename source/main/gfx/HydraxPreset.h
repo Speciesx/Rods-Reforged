@@ -19,7 +19,7 @@
 
 #pragma once
 
-#include <OgreVector3.h>
+#include <OgreVector.h>
 
 #include <string>
 

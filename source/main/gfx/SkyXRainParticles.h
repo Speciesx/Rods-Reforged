@@ -26,7 +26,7 @@
 #include "gfx/skyx/SkyX.h"
 
 #include <OgreColourValue.h>
-#include <OgreVector3.h>
+#include <OgreVector.h>
 
 #include <OgreAxisAlignedBox.h>
 

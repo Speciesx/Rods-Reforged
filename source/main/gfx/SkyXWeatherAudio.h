@@ -27,7 +27,7 @@
 #include "gfx/skyx/SkyX.h"
 #include "gfx/skyx/VClouds/LightningManager.h"
 
-#include <OgreVector3.h>
+#include <OgreVector.h>
 #include <vector>
 
 namespace RoR {

@@ -27,7 +27,7 @@
 #include "Application.h"
 #include "HydraxPreset.h"
 
-#include <OgreVector2.h>
+#include <OgreVector.h>
 
 #include <string>
 #include <vector>
