@@ -17,6 +17,9 @@ OGRE_UNIFORMS(
     uniform float uG;
     uniform float uG2;
     uniform float uExposure;
+    uniform vec4  fogColour;
+    uniform vec4  fogParams;
+    uniform float fogMode;
 )
 SAMPLER2D(uStarfield, 0);
 #else
@@ -25,8 +28,13 @@ OGRE_UNIFORMS(
     uniform float uG;
     uniform float uG2;
     uniform float uExposure;
+    uniform vec4  fogColour;
+    uniform vec4  fogParams;
+    uniform float fogMode;
 )
 #endif
+
+#include "SkyX_Fog.glsl"
 
 MAIN_PARAMETERS
 IN(vec2 vUV, TEXCOORD0)
@@ -61,5 +69,6 @@ MAIN_DECLARATION
 #endif
     color.xyz += nightmult * night;
 
+    color.xyz = skyFog(color.xyz, -vDirection.y / length(vDirection));
     gl_FragColor = color;
 }

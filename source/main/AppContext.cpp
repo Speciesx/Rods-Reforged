@@ -40,6 +40,7 @@
 #include "Language.h"
 #include "PlatformUtils.h"
 #include "RoRVersion.h"
+#include "SceneFog.h"
 #include "OverlayWrapper.h"
 
 #ifdef USE_ANGELSCRIPT
@@ -288,6 +289,7 @@ bool AppContext::SetUpRendering()
     std::string cfg_filepath = PathCombine(App::sys_config_dir->getStr(), "ogre.cfg");
     LOG(fmt::format("[RoR|Startup|Rendering] Creating OGRE renderer Root object, config='{}'", cfg_filepath));
     m_ogre_root = new Ogre::Root("", cfg_filepath, log_filepath);
+    RoR::SceneFog::CreateSharedParameters(); // before any material script refers to it
 
     // OGRE 14.6 only loads mesh format 1.8+ by default; many mods still ship older meshes
     // (e.g. "[MeshSerializer_v1.41]") which OGRE 14.1 still accepted.

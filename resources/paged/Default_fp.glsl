@@ -7,7 +7,7 @@ OGRE_NATIVE_GLSL_VERSION_DIRECTIVE
 OGRE_UNIFORMS_BEGIN
     uniform vec4 fogColour;
     uniform vec4 fogParams; // density, start, end, 1 / (end - start)
-    uniform float fogMode;  // Ogre::FogMode of the scene (shared parameter 'PagedFog', see PagedD3D11.h)
+    uniform float fogMode;  // Ogre::FogMode of the scene (shared parameter set 'SceneFog', see gfx/SceneFog.h)
 OGRE_UNIFORMS_END
 
 SAMPLER2D(texMap, 0);

@@ -26,6 +26,8 @@
 //  * the position output must be SV_Position, shader model must be 4.0
 //  * there is no fixed function pipeline: a pixel shader is required (texture * colour + alpha test)
 
+#include "SceneFog.h"
+
 #include <Ogre.h>
 
 namespace PagedD3D11
@@ -162,7 +164,7 @@ inline Ogre::String BuildFragmentSource(const Ogre::String& vsSrc)
         fogUniforms =
             "float4 fogColour; \n"
             "float4 fogParams; // density, start, end, 1 / (end - start) \n"
-            "float fogMode;    // shared parameter 'PagedFog' \n";
+            "float fogMode;    // shared parameter set 'SceneFog' \n";
         fogCode =
             "\tfloat dist = abs(" + fogName + "); \n"
             "\tfloat fogf = 1.0; \n"
@@ -186,8 +188,6 @@ inline Ogre::String BuildFragmentSource(const Ogre::String& vsSrc)
         "}";
 }
 
-inline Ogre::GpuSharedParametersPtr GetFogSharedParameters();
-
 /// Sets a pixel shader on the pass (texture unit 0 * vertex colour, alpha test from the pass, scene fog),
 /// generated from the pass's vertex program so the VS/PS signatures match.
 inline void ApplyFragmentProgram(Ogre::Pass* pass)
@@ -210,14 +210,8 @@ inline void ApplyFragmentProgram(Ogre::Pass* pass)
     }
     pass->setFragmentProgram(psName);
     const float alphaRef = (pass->getAlphaRejectFunction() == CMPF_ALWAYS_PASS) ? 0.f : pass->getAlphaRejectValue() / 255.f;
-    GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
-    params->setNamedConstant("alphaRef", alphaRef);
-    if (psSource.find("fogMode") != String::npos)
-    {
-        params->setNamedAutoConstant("fogColour", GpuProgramParameters::ACT_FOG_COLOUR);
-        params->setNamedAutoConstant("fogParams", GpuProgramParameters::ACT_FOG_PARAMS);
-        params->addSharedParameters(GetFogSharedParameters());
-    }
+    pass->getFragmentProgramParameters()->setNamedConstant("alphaRef", alphaRef);
+    RoR::SceneFog::Attach(pass->getFragmentProgramParameters());
 }
 
 /// D3D11: the default shadow caster has no alpha test, so alpha-tested foliage casts solid quads.
@@ -366,46 +360,16 @@ inline Ogre::HighLevelGpuProgramPtr GetUnifiedProgram(const Ogre::String& name, 
     return prog;
 }
 
-/// The scene's fog mode for Default_fp.glsl. OGRE has no auto constant for it, and the mode changes at runtime
-/// (terrain fog, SkyX, underwater), so it is a shared parameter that PagedGeometry::update() refreshes every frame.
-inline Ogre::GpuSharedParametersPtr GetFogSharedParameters()
-{
-    using namespace Ogre;
-    const String name = "PagedFog";
-    GpuProgramManager& mgr = GpuProgramManager::getSingleton();
-    const GpuProgramManager::SharedParametersMap& map = mgr.getAvailableSharedParameters();
-    if (map.find(name) != map.end())
-    {
-        return map.find(name)->second;
-    }
-    GpuSharedParametersPtr params = mgr.createSharedParameters(name);
-    params->addConstantDefinition("fogMode", GCT_FLOAT1);
-    params->setNamedConstant("fogMode", 0.f);
-    return params;
-}
-
-inline void UpdateFogSharedParameters(Ogre::SceneManager* sceneMgr)
-{
-    if (sceneMgr != nullptr)
-    {
-        GetFogSharedParameters()->setNamedConstant("fogMode", float(sceneMgr->getFogMode()));
-    }
-}
-
 /// OpenGL 3+ / Vulkan: the unified pixel shader (texture * vertex colour, alpha test, fog) for a PagedGeometry pass.
 /// `defines`: ALPHA_TEST (see Default_fp.glsl). The fog follows the scene's fog mode at runtime.
-inline bool ApplyUnifiedFragmentProgram(Ogre::Pass* pass, Ogre::SceneManager* sceneMgr, Ogre::String defines)
+inline bool ApplyUnifiedFragmentProgram(Ogre::Pass* pass, Ogre::String defines)
 {
     using namespace Ogre;
     HighLevelGpuProgramPtr fp = GetUnifiedProgram("Paged_Unified_fp_" + defines, "Default_fp.glsl", defines, GPT_FRAGMENT_PROGRAM);
     if (!fp)
         return false;
     pass->setFragmentProgram(fp->getName());
-    GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
-    params->setNamedAutoConstant("fogColour", GpuProgramParameters::ACT_FOG_COLOUR);
-    params->setNamedAutoConstant("fogParams", GpuProgramParameters::ACT_FOG_PARAMS);
-    params->addSharedParameters(GetFogSharedParameters());
-    UpdateFogSharedParameters(sceneMgr);
+    RoR::SceneFog::Attach(pass->getFragmentProgramParameters());
     return true;
 }
 

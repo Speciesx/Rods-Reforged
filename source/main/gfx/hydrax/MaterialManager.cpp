@@ -36,6 +36,7 @@ Contributors:
 #include <Hydrax.h>
 #include "../D3D11ShaderFix.h"
 #include "../CgToGlsl.h"
+#include "../SceneFog.h"
 
 #define _def_Water_Material_Name  "_Hydrax_Water_Material"
 #define _def_Water_Shader_VP_Name "_Hydrax_Water_VP"
@@ -784,7 +785,11 @@ namespace Hydrax
 	                            "uniform float        uFullReflectionDistance,\n" +
 	                            "uniform float        uGlobalTransparency,\n" +
 	                            "uniform float        uNormalDistortion,\n" +
-	                            "uniform float        uBrightness,\n";
+	                            "uniform float        uBrightness,\n" +
+	                            // RoR: scene fog (gfx/SceneFog.h)
+	                            "uniform float4       fogColour,\n" +
+	                            "uniform float4       fogParams,\n" +
+	                            "uniform float        fogMode,\n";
 
 						if (cDepth)
 						{
@@ -963,6 +968,13 @@ namespace Hydrax
 
 						FragmentProgramData +=
 							"oColor.xyz *= uBrightness;\n"
+							// RoR: scene fog, like the FFP/RTSS fog of the rest of the scene
+							"float fogDist = length(iPosition.xyz - uEyePosition);\n"
+							"float fogf = 1;\n"
+							"if (fogMode == 1) fogf = exp(-fogParams.x * fogDist);\n"
+							"else if (fogMode == 2) { float fogE = fogParams.x * fogDist; fogf = exp(-fogE * fogE); }\n"
+							"else if (fogMode == 3) fogf = (fogParams.z - fogDist) * fogParams.w;\n"
+							"oColor.xyz = lerp(fogColour.xyz, oColor.xyz, saturate(fogf));\n"
 							"}\n";
 					}
 					break;
@@ -975,7 +987,11 @@ namespace Hydrax
                             "uniform float uGlobalTransparency;\n" +
                             "uniform float uNormalDistortion;\n" +
                             "uniform float uBrightness;\n" +
-                            "uniform vec3  uWaterColor;\n";
+                            "uniform vec3  uWaterColor;\n" +
+                            // RoR: scene fog (gfx/SceneFog.h)
+                            "uniform vec4  fogColour;\n" +
+                            "uniform vec4  fogParams;\n" +
+                            "uniform float fogMode;\n";
 
                             if (cSmooth)
                             {
@@ -1165,6 +1181,13 @@ namespace Hydrax
                                 }
                             FragmentProgramData +=
 							"gl_FragColor.xyz *= uBrightness;\n"
+							// RoR: scene fog, like the FFP/RTSS fog of the rest of the scene
+							"float fogDist = length(Position_.xyz - uEyePosition);\n"
+							"float fogf = 1.0;\n"
+							"if (fogMode == 1.0) fogf = exp(-fogParams.x * fogDist);\n"
+							"else if (fogMode == 2.0) { float fogE = fogParams.x * fogDist; fogf = exp(-fogE * fogE); }\n"
+							"else if (fogMode == 3.0) fogf = (fogParams.z - fogDist) * fogParams.w;\n"
+							"gl_FragColor.xyz = mix(fogColour.xyz, gl_FragColor.xyz, clamp(fogf, 0.0, 1.0));\n"
 							"}\n";
 					break;
 				}
@@ -1213,6 +1236,7 @@ namespace Hydrax
 		    VP_Parameters->setNamedAutoConstant("uWorld",     Ogre::GpuProgramParameters::ACT_WORLD_MATRIX);
 		}
 		FP_Parameters->setNamedAutoConstant("uEyePosition",   Ogre::GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+		RoR::SceneFog::Attach(FP_Parameters); // the water lies in the scene fog like the terrain (no-op for shaders without fog)
 
 		FP_Parameters->setNamedConstant("uFullReflectionDistance", mHydrax->getFullReflectionDistance());
 		FP_Parameters->setNamedConstant("uGlobalTransparency",     mHydrax->getGlobalTransparency());
@@ -2756,6 +2780,7 @@ namespace Hydrax
         }
         VP_Parameters->setNamedAutoConstant("uWorld",     Ogre::GpuProgramParameters::ACT_WORLD_MATRIX);
 		FP_Parameters->setNamedAutoConstant("uEyePosition",   Ogre::GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+		RoR::SceneFog::Attach(FP_Parameters); // the water lies in the scene fog like the terrain (no-op for shaders without fog)
 
 		FP_Parameters->setNamedConstant("uFullReflectionDistance", mHydrax->getFullReflectionDistance());
 		FP_Parameters->setNamedConstant("uGlobalTransparency",     mHydrax->getGlobalTransparency());

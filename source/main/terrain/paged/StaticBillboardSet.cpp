@@ -757,7 +757,7 @@ void StaticBillboardSet::applyFragmentProgram(Pass* pass)
    {
       // alpha test only for alpha rejecting materials; the distance fading blends
       const bool isAlphaTested = pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
-      if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, nullptr, isAlphaTested ? "ALPHA_TEST," : ""))
+      if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, isAlphaTested ? "ALPHA_TEST," : ""))
       {
          OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log",
             "StaticBillboardSet::applyFragmentProgram()");

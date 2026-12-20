@@ -22,7 +22,12 @@ OGRE_UNIFORMS(
     uniform vec3  uAmbientLuminosity;
     uniform float uDetailAttenuation;
     uniform float uDistanceAttenuation;
+    uniform vec4  fogColour;
+    uniform vec4  fogParams;
+    uniform float fogMode;
 )
+
+#include "SkyX_Fog.glsl"
 
 SAMPLER2D(uClouds, 0);
 SAMPLER2D(uCloudsNormal, 1);
@@ -65,5 +70,6 @@ MAIN_DECLARATION
 #else // HDR
     color.xyz *= pow(uExposure, 0.5);
 #endif
+    color.xyz = skyFog(color.xyz, normalize(vDirection).y);
     gl_FragColor = color;
 }

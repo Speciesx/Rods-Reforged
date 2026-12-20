@@ -159,9 +159,6 @@ void PagedGeometry::update()
 	if (sceneCam == NULL)
 		return;
 
-	//Fog mode for the unified pixel shader (OpenGL 3+ / Vulkan)
-	PagedD3D11::UpdateFogSharedParameters(sceneMgr);
-
 	//Calculate time since last update
 	unsigned long deltaTime, tmp;
 	tmp = timer.getMilliseconds();

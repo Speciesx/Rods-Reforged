@@ -521,7 +521,7 @@ void BatchPage::_updateShaders()
                   {
                      // alpha test only for alpha rejecting materials (leaves); the fading itself blends
                      const bool isAlphaTested = pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
-                     if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, m_pSceneMgr, isAlphaTested ? "ALPHA_TEST," : ""))
+                     if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, isAlphaTested ? "ALPHA_TEST," : ""))
                      {
                         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log", "BatchPage::_updateShaders()");
                      }

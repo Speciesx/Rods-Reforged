@@ -15,7 +15,12 @@ OGRE_UNIFORMS(
     uniform vec3  uMoonHalo1;
     uniform vec3  uMoonHalo2;
     uniform float uMoonHaloFlip;
+    uniform vec4  fogColour;
+    uniform vec4  fogParams;
+    uniform float fogMode;
 )
+
+#include "SkyX_Fog.glsl"
 
 SAMPLER2D(uMoon, 0);
 SAMPLER2D(uMoonHalo, 1);
@@ -63,5 +68,6 @@ MAIN_DECLARATION
 
     // Transparency at the horizon
     color.a *= saturate((vUVYLength.z / vUVYLength.w) * 10.0);
+    color.rgb = skyFog(color.rgb, vUVYLength.z / vUVYLength.w);
     gl_FragColor = color;
 }

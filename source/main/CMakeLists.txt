@@ -42,6 +42,7 @@ set(SOURCE_FILES
         gfx/IGfxWater.h
         gfx/MovableText.{h,cpp}
         gfx/RTSSManager.{h,cpp}
+        gfx/SceneFog.h
         gfx/SimBuffers.{h,cpp}
         gfx/Skidmark.{h,cpp}
         gfx/SkyXManager.{h,cpp}

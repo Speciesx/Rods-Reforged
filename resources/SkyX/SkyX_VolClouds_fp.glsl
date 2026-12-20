@@ -17,7 +17,12 @@ OGRE_UNIFORMS(
     uniform vec3  uSunColor;
     uniform vec4  uLightResponse;   // x: sun light power, y: sun beta multiplier, z: ambient multiplier, w: distance attenuation
     uniform vec4  uAmbientFactors;  // x: constant, y: linear, z: quadratic, w: cubic
+    uniform vec4  fogColour;
+    uniform vec4  fogParams;
+    uniform float fogMode;
 )
+
+#include "SkyX_Fog.glsl"
 
 SAMPLER3D(uDensity0, 0);
 SAMPLER3D(uDensity1, 1);
@@ -58,5 +63,5 @@ MAIN_DECLARATION
         Opacity = (1.0 - exp(-Density.x * (7.5 - 6.5 * z))) * vOpacity;
     }
 
-    gl_FragColor = vec4(finalcolor, Opacity);
+    gl_FragColor = vec4(skyFog(finalcolor, vEyePixel.y), Opacity);
 }
