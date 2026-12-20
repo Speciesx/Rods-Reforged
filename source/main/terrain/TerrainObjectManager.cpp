@@ -623,10 +623,17 @@ ODefDocument* TerrainObjectManager::FetchODef(std::string const & odef_name)
     }
 }
 
+static bool IsAlphaTested(const Ogre::Pass* pass)
+{
+    return pass->getAlphaRejectFunction() != Ogre::CMPF_ALWAYS_PASS;
+}
+
 /// Semi-transparent passes (alpha blending) must not write depth: with depth writes they can hide the terrain
 /// and objects behind them depending on the draw order - Auriga's ice plate (AurigaTestTrackIce) showed the
 /// Hydrax water / the background through the asphalt with shadows on. Applied to all techniques, including
 /// RTSS-generated ones (logged once per material - later objects find nothing left to change).
+/// Alpha-tested passes (alpha_rejection) keep their depth writes: the test discards the see-through texels, what
+/// remains is opaque and must hide what is behind it (Taiga trees, logs and bridges were see-through otherwise).
 static void DisableTransparentDepthWrite(Ogre::Entity* ent)
 {
     for (unsigned int i = 0; i < ent->getNumSubEntities(); i++)
@@ -639,7 +646,7 @@ static void DisableTransparentDepthWrite(Ogre::Entity* ent)
         {
             for (Ogre::Pass* pass : tech->getPasses())
             {
-                if (pass->isTransparent() && pass->getDepthWriteEnabled())
+                if (pass->isTransparent() && pass->getDepthWriteEnabled() && !IsAlphaTested(pass))
                 {
                     pass->setDepthWriteEnabled(false);
                     changed++;
