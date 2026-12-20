@@ -399,6 +399,21 @@ void TerrainGeometryManager::updateLightMap(bool synchronous)
     }
 }
 
+void TerrainGeometryManager::UpdateFogMode()
+{
+    const Ogre::FogMode mode = App::GetGfxScene()->GetSceneManager()->getFogMode();
+    if (m_fog_mode_known && mode == m_fog_mode)
+        return;
+
+    if (m_fog_mode_known)
+    {
+        // The generator's change counter makes every terrain page generate its material again
+        TerrainGlobalOptions::getSingleton().getDefaultMaterialGenerator()->_markChanged();
+    }
+    m_fog_mode = mode;
+    m_fog_mode_known = true;
+}
+
 void TerrainGeometryManager::UpdateMainLightPosition()
 {
     Light* light = terrainManager->getMainLight();

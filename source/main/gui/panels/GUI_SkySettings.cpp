@@ -260,8 +260,10 @@ void SkyControlsPanel::Draw()
         // The mode is a switch in every shader: changing it rebuilds the shaders once (a short stutter)
         BeginGreyed(!terrain);
         {
-            const char* modes[] = { _LC("SkySettings", "Off"), _LC("SkySettings", "Linear"),
+            // _LC() returns the translation's buffer, valid until the next call: keep copies
+            const std::string mode_names[] = { _LC("SkySettings", "Off"), _LC("SkySettings", "Linear"),
                 _LC("SkySettings", "Exponential"), _LC("SkySettings", "Exponential squared") };
+            const char* modes[] = { mode_names[0].c_str(), mode_names[1].c_str(), mode_names[2].c_str(), mode_names[3].c_str() };
             int mode_index = static_cast<int>(mode); // FOG_NONE, FOG_EXP, FOG_EXP2, FOG_LINEAR
             const int order[] = { Ogre::FOG_NONE, Ogre::FOG_LINEAR, Ogre::FOG_EXP, Ogre::FOG_EXP2 };
             int shown = 0;
