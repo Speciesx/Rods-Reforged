@@ -162,7 +162,7 @@ material tracks/EnvMapDebug
 
 			texture_unit
 			{
-				texture EnvironmentTexture cubic
+				cubic_texture EnvironmentTexture combinedUVW
 			}
 		}
 	}
@@ -176,7 +176,7 @@ material tracks/Chrome // Used for hydraulic beams (hydros/shocks/commands)
 		{
 			texture_unit
 			{
-				texture EnvironmentTexture cubic
+				cubic_texture EnvironmentTexture combinedUVW
 				env_map cubic_reflection 
 			}
 		}
