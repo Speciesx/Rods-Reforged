@@ -279,6 +279,11 @@ namespace Hydrax
 		 */
 		void addDepthTextureTechnique(Ogre::Technique *Technique, const Ogre::String& TextureName, const Ogre::String& AlphaChannel = "w", const bool& AutoUpdate = true);
 
+		/** Forget a depth technique (and its animated texture units) whose material is about to be destroyed or
+		    regenerated - Hydrax keeps pointers to them
+		 */
+		void removeDepthTechnique(Ogre::Technique *Technique);
+
 		/** Get external depth techniques
 		    @return std::vector of external depth techniques
 		 */

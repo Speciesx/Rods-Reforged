@@ -399,19 +399,19 @@ void TerrainGeometryManager::updateLightMap(bool synchronous)
     }
 }
 
-void TerrainGeometryManager::UpdateFogMode()
+void TerrainGeometryManager::RegenerateMaterials()
 {
-    const Ogre::FogMode mode = App::GetGfxScene()->GetSceneManager()->getFogMode();
-    if (m_fog_mode_known && mode == m_fog_mode)
-        return;
-
-    if (m_fog_mode_known)
+    // The generator's change counter makes every terrain page generate its material again
+    TerrainGlobalOptions::getSingleton().getDefaultMaterialGenerator()->_markChanged();
+    TerrainGroup::TerrainIterator ti = m_ogre_terrain_group->getTerrainIterator();
+    while (ti.hasMoreElements())
     {
-        // The generator's change counter makes every terrain page generate its material again
-        TerrainGlobalOptions::getSingleton().getDefaultMaterialGenerator()->_markChanged();
+        Ogre::Terrain* terrain = ti.getNext()->instance;
+        if (terrain)
+        {
+            terrain->getMaterial();
+        }
     }
-    m_fog_mode = mode;
-    m_fog_mode_known = true;
 }
 
 void TerrainGeometryManager::UpdateMainLightPosition()

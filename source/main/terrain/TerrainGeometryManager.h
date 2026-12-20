@@ -54,9 +54,8 @@ public:
     bool isFlat() { return mIsFlat; };
 
     void UpdateMainLightPosition();
-    /// Terrain materials are generated for the scene's fog mode: regenerates them when the mode changed
-    /// (weather settings, diving on a map without fog). RTSS does this for the other materials by itself.
-    void UpdateFogMode();
+    /// Generates the materials of all terrain pages again (now, not on the next render)
+    void RegenerateMaterials();
     /// Recomputes the light map (terrain shadows from the main light) and with it the composite map.
     /// `synchronous`: done when the call returns (map loading), otherwise in the background.
     void updateLightMap(bool synchronous = false);
@@ -89,9 +88,6 @@ private:
     bool  mIsFlat;
     float mMinHeight;
     float mMaxHeight;
-
-    bool           m_fog_mode_known = false;
-    Ogre::FogMode  m_fog_mode = Ogre::FOG_NONE; //!< Fog mode the terrain materials were generated for
 };
 
 /// @} // addtogroup Terrain

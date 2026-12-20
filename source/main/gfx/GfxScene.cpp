@@ -303,7 +303,7 @@ void GfxScene::UpdateScene(float dt)
 
     // Terrain - lightmap; TODO: ported as-is from Terrain::update(), is it needed? ~ only_a_ptr, 05/2018
     App::GetGameContext()->GetTerrain()->getGeometryManager()->UpdateMainLightPosition(); // TODO: Is this necessary? I'm leaving it here just in case ~ only_a_ptr, 04/2017
-    App::GetGameContext()->GetTerrain()->getGeometryManager()->UpdateFogMode();
+    App::GetGameContext()->GetTerrain()->UpdateFogMode();
 
     // Terrain - water
     auto water = App::GetGameContext()->GetTerrain()->getWater();

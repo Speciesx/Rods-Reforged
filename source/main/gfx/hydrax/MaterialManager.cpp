@@ -3643,6 +3643,15 @@ namespace Hydrax
 		}
 	}
 
+	void MaterialManager::removeDepthTechnique(Ogre::Technique *Technique)
+	{
+		mCausticsAnimTexVec.erase(std::remove_if(mCausticsAnimTexVec.begin(), mCausticsAnimTexVec.end(),
+			[Technique](Ogre::TextureUnitState* tus) { return tus->getParent()->getParent() == Technique; }),
+			mCausticsAnimTexVec.end());
+		mDepthTechniques.erase(std::remove(mDepthTechniques.begin(), mDepthTechniques.end(), Technique),
+			mDepthTechniques.end());
+	}
+
 	void MaterialManager::addDepthTextureTechnique(Ogre::Technique *Technique, const Ogre::String& TextureName, const Ogre::String& AlphaChannel, const bool& AutoUpdate)
 	{
 		if (!Ogre::HighLevelGpuProgramManager::getSingleton().resourceExists(_def_DepthTexture_Shader_VP_Name+AlphaChannel))

@@ -430,20 +430,65 @@ void RoR::Terrain::initWater()
 
         m_gfx_water = std::unique_ptr<IGfxWater>(m_hydrax_water);
 
-        //Apply depth technique to the terrain
-        TerrainGroup::TerrainIterator ti = m_geometry_manager->getTerrainGroup()->getTerrainIterator();
-        while (ti.hasMoreElements())
-        {
-            Ogre::Terrain* t = ti.getNext()->instance;
-            MaterialPtr ptr = t->getMaterial();
-            m_hydrax_water->GetHydrax()->getMaterialManager()->addDepthTechnique(ptr->createTechnique());
-        }
+        this->addHydraxDepthTechniques();
     }
     else
     {
         m_gfx_water = std::unique_ptr<IGfxWater>(new GfxWater(this->getMaxTerrainSize(), m_def->water_height));
         m_gfx_water->SetWaterBottomHeight(m_def->water_bottom_height);
     }
+}
+
+void RoR::Terrain::addHydraxDepthTechniques()
+{
+    if (m_hydrax_water == nullptr)
+        return;
+    TerrainGroup::TerrainIterator ti = m_geometry_manager->getTerrainGroup()->getTerrainIterator();
+    while (ti.hasMoreElements())
+    {
+        Ogre::Terrain* t = ti.getNext()->instance;
+        if (t)
+        {
+            m_hydrax_water->GetHydrax()->getMaterialManager()->addDepthTechnique(t->getMaterial()->createTechnique());
+        }
+    }
+}
+
+void RoR::Terrain::removeHydraxDepthTechniques()
+{
+    if (m_hydrax_water == nullptr)
+        return;
+    TerrainGroup::TerrainIterator ti = m_geometry_manager->getTerrainGroup()->getTerrainIterator();
+    while (ti.hasMoreElements())
+    {
+        Ogre::Terrain* t = ti.getNext()->instance;
+        if (!t)
+            continue;
+        for (Ogre::Technique* tech : t->getMaterial()->getTechniques())
+        {
+            if (tech->getName() == "_Hydrax_Depth_Technique")
+            {
+                m_hydrax_water->GetHydrax()->getMaterialManager()->removeDepthTechnique(tech);
+            }
+        }
+    }
+}
+
+void RoR::Terrain::UpdateFogMode()
+{
+    const Ogre::FogMode mode = App::GetGfxScene()->GetSceneManager()->getFogMode();
+    if (m_fog_mode_known && mode == m_fog_mode)
+        return;
+
+    if (m_fog_mode_known)
+    {
+        // The new materials drop the old ones' techniques: Hydrax must forget its depth technique first
+        this->removeHydraxDepthTechniques();
+        m_geometry_manager->RegenerateMaterials();
+        this->addHydraxDepthTechniques();
+    }
+    m_fog_mode = mode;
+    m_fog_mode_known = true;
 }
 
 void RoR::Terrain::initRTSS()
