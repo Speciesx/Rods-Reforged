@@ -40,6 +40,29 @@
 using namespace Ogre;
 using namespace RoR;
 
+namespace {
+
+/// Brightness of Caelum's default sky (EarthClearSky2.png, the grey average of the diagonal Caelum samples)
+/// over the elevation of the light direction: 0 = sun at the zenith, 0.5 = horizon, 1 = nadir
+const float CAELUM_SKY_LIGHT[] = {
+    0.552f, 0.552f, 0.552f, 0.548f, 0.549f, 0.556f, 0.557f, 0.563f, 0.567f, 0.573f, 0.576f, 0.582f,
+    0.584f, 0.592f, 0.595f, 0.599f, 0.603f, 0.609f, 0.614f, 0.620f, 0.622f, 0.630f, 0.634f, 0.641f,
+    0.644f, 0.644f, 0.644f, 0.638f, 0.631f, 0.626f, 0.621f, 0.613f, 0.612f, 0.612f, 0.599f, 0.561f,
+    0.514f, 0.478f, 0.431f, 0.374f, 0.239f, 0.059f, 0.046f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f,
+    0.026f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f, 0.026f,
+    0.026f, 0.026f, 0.026f, 0.026f
+};
+
+float GetCaelumSkyLight(float elevation)
+{
+    const int last = static_cast<int>(sizeof(CAELUM_SKY_LIGHT) / sizeof(CAELUM_SKY_LIGHT[0])) - 1;
+    const float x = std::min(std::max(elevation, 0.f), 1.f) * last;
+    const int i = std::min(static_cast<int>(x), last - 1);
+    return CAELUM_SKY_LIGHT[i] + (CAELUM_SKY_LIGHT[i + 1] - CAELUM_SKY_LIGHT[i]) * (x - i);
+}
+
+} // namespace
+
 SkyXManager::SkyXManager(Ogre::String configFile)
 {
 	InitLight();
@@ -268,25 +291,19 @@ bool SkyXManager::UpdateSkyLight()
     }
 		
 
-	mLight0->getParentSceneNode()->setPosition(sunPos*0.02);
 	mLight1->getParentSceneNode()->setDirection(lightDir);
     if (App::GetGameContext()->GetTerrain()->getWater())
     {
         App::GetGameContext()->GetTerrain()->getGfxWater()->WaterSetSunPosition(sunPos*0.1);
     }
 
-	//setFadeColour was removed with https://github.com/RigsOfRods/rigs-of-rods/pull/1459
-/*	Ogre::Vector3 sunCol = mSunGradient.getColor(point);
-	mLight0->setSpecularColour(sunCol.x, sunCol.y, sunCol.z);
-	if (App::GetGameContext()->GetTerrain()->getWater()) App::GetGameContext()->GetTerrain()->getWater()->setFadeColour(Ogre::ColourValue(sunCol.x, sunCol.y, sunCol.z));
-	*/
 	// Keep a water color picked in the 'Water settings' window (the gradient above would overwrite it every frame)
 	if (mHasWaterColorOverride && App::GetGameContext()->GetTerrain()->getHydraxManager())
 	{
 		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setWaterColor(mWaterColorOverride);
 	}
 
-	Ogre::Vector3 ambientCol = mAmbientGradient.getColor(point);
+	Ogre::Vector3 hazeCol = mHazeGradient.getColor(point);
 
 	// Night brightness slider: only the night part of the day is affected (point 0.5 = horizon, below = night)
 	float nightWeight = 1.f - std::min(std::max((point - 0.42f) / 0.08f, 0.f), 1.f);
@@ -299,47 +316,29 @@ bool SkyXManager::UpdateSkyLight()
 		const float waterNight = std::min(1.f, std::max(0.06f, 0.15f * mNightBrightness));
 		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setBrightness(1.f + (waterNight - 1.f) * nightWeight);
 	}
-	ambientCol *= nightScale;
-	mLight1->setDiffuseColour(ambientCol.x, ambientCol.y, ambientCol.z);
+	hazeCol *= nightScale;
 
+	// Lighting model of Caelum: one light value from the sky's brightness at the sun's elevation drives
+	// the sun (diffuse, specular) and the ambient light, so lit and unlit sides keep Caelum's balance
+	const Ogre::Real skyLight = GetCaelumSkyLight(1.f - point) * nightScale;
+	mLight1->setDiffuseColour(Ogre::ColourValue(skyLight * 3.f, skyLight * 3.f, skyLight * 2.7f));
+	mLight1->setSpecularColour(Ogre::ColourValue(skyLight * 5.f, skyLight * 5.f, skyLight * 5.f));
+	const Ogre::ColourValue minAmbient = Ogre::ColourValue(0.1f, 0.1f, 0.3f) * nightScale;
+	Ogre::ColourValue ambient(
+		std::max(skyLight * 0.5f, minAmbient.r),
+		std::max(skyLight * 0.5f, minAmbient.g),
+		std::max(skyLight * 0.5f, minAmbient.b));
 	Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
-	if (!mBaseAmbientValid)
-	{
-		mBaseAmbient = sm->getAmbientLight();
-		mBaseAmbientValid = true;
-	}
-	if (nightScale != 1.f || mAmbientTouched)
-	{
-		Ogre::ColourValue amb = mBaseAmbient * nightScale;
-		amb.a = 1.f;
-		amb.saturate();
-		sm->setAmbientLight(amb);
-		mAmbientTouched = (nightScale != 1.f); // back to the exact map value once the scale is neutral again
-	}
+	sm->setAmbientLight(ambient);
 
 	// Fog of a converted Caelum map: colour follows the sky (underwater view manages the fog by itself)
 	if (mFogFollowsSky && !mUwActive)
 	{
 		// Haze tint: slightly blueish, darkens with the ambient light during dusk/night.
-		Ogre::ColourValue fog_col(ambientCol.x * 0.75f, ambientCol.y * 0.8f, ambientCol.z * 0.9f);
+		Ogre::ColourValue fog_col(hazeCol.x * 0.75f, hazeCol.y * 0.8f, hazeCol.z * 0.9f);
 		sm->setFog(sm->getFogMode(), fog_col, sm->getFogDensity(), sm->getFogStart(), sm->getFogEnd());
 	}
 
-	if (mBasicController->getTime().x > 12)
-	{
-		if (mBasicController->getTime().x > mBasicController->getTime().z)
-			mLight0->setVisible(false);
-		else
-			mLight0->setVisible(true);
-	} 
-    else
-    {
-        if (mBasicController->getTime ().x < mBasicController->getTime ().z)
-            mLight0->setVisible (false);
-        else
-            mLight0->setVisible (true);
-    }
-	
     if (round (mBasicController->getTime ().x) != mLastHour)
     {
         TerrainGeometryManager* gm = App::GetGameContext()->GetTerrain()->getGeometryManager ();
@@ -362,35 +361,18 @@ bool SkyXManager::InitLight()
 	mWaterGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.058209,0.535822,0.679105)*0.2, 0.5));
 	mWaterGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.058209,0.535822,0.679105)*0.1, 0.45));
 	mWaterGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.058209,0.535822,0.679105)*0.025, 0));
-	// Sun
-	mSunGradient = SkyX::ColorGradient();
-	mSunGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.8,0.75,0.55)*1.5, 1.0f));
-	mSunGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.8,0.75,0.55)*1.4, 0.75f));
-	mSunGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.8,0.75,0.55)*1.3, 0.5625f));
-	mSunGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.6,0.5,0.2)*1.5, 0.5f));
-	mSunGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.5,0.5,0.5)*0.25, 0.45f));
-	mSunGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(0.5,0.5,0.5)*0.01, 0.0f));
-	// Ambient
-	mAmbientGradient = SkyX::ColorGradient();
-	mAmbientGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*1, 1.0f));
-	mAmbientGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*1, 0.6f));
-	mAmbientGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.6, 0.5f));
-	mAmbientGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.3, 0.45f));
-	mAmbientGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.1, 0.35f));
-	mAmbientGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.05, 0.0f));
+	// Haze (fog colour of converted Caelum maps)
+	mHazeGradient = SkyX::ColorGradient();
+	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*1, 1.0f));
+	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*1, 0.6f));
+	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.6, 0.5f));
+	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.3, 0.45f));
+	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.1, 0.35f));
+	mHazeGradient.addCFrame(SkyX::ColorGradient::ColorFrame(Ogre::Vector3(1,1,1)*0.05, 0.0f));
 
-	App::GetGfxScene()->GetSceneManager()->setAmbientLight(ColourValue(0.35,0.35,0.35)); //Not needed because terrn2 has ambientlight settings
-
-	// Light
-	mLight0 = App::GetGfxScene()->GetSceneManager()->createLight("Light0");
-	mLight0->setDiffuseColour(1, 1, 1);
-	mLight0->setCastShadows(false);
-
+	// Light (sun): colours and the scene's ambient light are set every frame by UpdateSkyLight()
 	mLight1 = App::GetGfxScene()->GetSceneManager()->createLight("Light1");
 	mLight1->setType(Ogre::Light::LT_DIRECTIONAL);
-
-        Ogre::SceneNode* mLight0_snode = RoR::App::GetGfxScene()->GetSceneManager()->getRootSceneNode()->createChildSceneNode();
-        mLight0_snode->attachObject(mLight0);
 
         Ogre::SceneNode* mLight1_snode = RoR::App::GetGfxScene()->GetSceneManager()->getRootSceneNode()->createChildSceneNode();
         mLight1_snode->attachObject(mLight1);

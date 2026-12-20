@@ -89,15 +89,13 @@ public:
 	void ResetToMapDefaults();
 
 protected:
-	Ogre::Light *mLight0 = nullptr;
 	Ogre::Light *mLight1 = nullptr;
 	
 	SkyX::SkyX* mSkyX = nullptr;
 	SkyX::BasicController* mBasicController = nullptr;
 
-	SkyX::ColorGradient mWaterGradient, 
-		                mSunGradient, 
-						mAmbientGradient;
+	SkyX::ColorGradient mWaterGradient,
+	                    mHazeGradient;
 
 	SkyX::CfgFileManager* mCfgFileManager = nullptr;
 
@@ -152,9 +150,6 @@ protected:
 	} mMapDefaults;
 
 	float mNightBrightness = 1.f;
-	Ogre::ColourValue mBaseAmbient = Ogre::ColourValue::Black; //!< Scene ambient light as the map set it
-	bool mBaseAmbientValid = false;
-	bool mAmbientTouched = false;
 
 	bool mHasWaterColorOverride = false;
 	Ogre::Vector3 mWaterColorOverride = Ogre::Vector3::ZERO;
