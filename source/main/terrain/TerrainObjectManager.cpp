@@ -698,6 +698,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         else
         {
             delete mo;
+            mo = nullptr; // a failed mesh leaves no object behind
             // Only log to console if requested from Console UI or script (debug message to RoR.log is written anyway).
             if (App::app_state->getEnum<AppState>() == AppState::SIMULATION)
             {
@@ -706,6 +707,8 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
             }
         }
     }
+
+    Ogre::Entity* entity = (mo != nullptr) ? mo->getEntity() : nullptr;
 
     tenode->setScale(odef->header.scale);
     tenode->setPosition(pos);
@@ -728,16 +731,16 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
     object->tobj_cache_id = m_tobj_cache_active_id;
     // Batchable: plain mesh placed by a .tobj line; scripts address objects by instance name, so those stay separate
     // (the TObj parser names unnamed lines "auto^<file>(line:N)" - those count as unnamed)
-    object->static_geometry_candidate = mo && mo->getEntity() && !mo->getEntity()->hasSkeleton()
+    object->static_geometry_candidate = entity != nullptr && !entity->hasSkeleton()
         && m_tobj_cache_active_id != -1 && (instancename.empty() || instancename.compare(0, 5, "auto^") == 0) && !uniquifyMaterial
         && odef->animations.empty() && odef->particle_systems.empty();
     m_editor_objects.push_back(object);
 
-    if (mo && uniquifyMaterial && !instancename.empty())
+    if (entity != nullptr && uniquifyMaterial && !instancename.empty())
     {
-        for (unsigned int i = 0; i < mo->getEntity()->getNumSubEntities(); i++)
+        for (unsigned int i = 0; i < entity->getNumSubEntities(); i++)
         {
-            SubEntity* se = mo->getEntity()->getSubEntity(i);
+            SubEntity* se = entity->getSubEntity(i);
             String matname = se->getMaterialName();
             String newmatname = matname + "/" + instancename;
             se->getMaterial()->clone(newmatname);
@@ -745,9 +748,9 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         }
     }
 
-    if (mo)
+    if (entity != nullptr)
     {
-        for (Ogre::SubEntity* subent : mo->getEntity()->getSubEntities())
+        for (Ogre::SubEntity* subent : entity->getSubEntities())
         {
             App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(subent->getMaterial());
         }
@@ -865,9 +868,9 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
 
     if (!odef->mat_name.empty())
     {
-        if (mo->getEntity())
+        if (entity != nullptr)
         {
-            mo->getEntity()->setMaterialName(odef->mat_name);
+            entity->setMaterialName(odef->mat_name);
         }
     }
 
@@ -880,9 +883,9 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
 
     for (ODefAnimation& anim : odef->animations)
     {
-        if (tenode && mo->getEntity())
+        if (tenode != nullptr && entity != nullptr)
         {
-            AnimationStateSet *s = mo->getEntity()->getAllAnimationStates();
+            AnimationStateSet *s = entity->getAllAnimationStates();
             String anim_name_str(anim.name);
             if (!s->hasAnimationState(anim_name_str))
             {
@@ -891,14 +894,14 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
             }
             AnimatedObject ao;
             ao.node = tenode;
-            ao.ent = mo->getEntity();
+            ao.ent = entity;
             ao.speedfactor = anim.speed_min;
             if (anim.speed_min != anim.speed_max)
                 ao.speedfactor = Math::RangeRandom(anim.speed_min, anim.speed_max);
             ao.anim = 0;
             try
             {
-                ao.anim = mo->getEntity()->getAnimationState(anim_name_str);
+                ao.anim = entity->getAnimationState(anim_name_str);
             } catch (...)
             {
                 ao.anim = 0;
@@ -915,9 +918,9 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
 
     for (ODefTexPrint& tex_print : odef->texture_prints)
     {
-        if (!mo->getEntity())
+        if (entity == nullptr)
             continue;
-        String matName = mo->getEntity()->getSubEntity(0)->getMaterialName();
+        String matName = entity->getSubEntity(0)->getMaterialName();
         MaterialPtr m = MaterialManager::getSingleton().getByName(matName);
         if (m.get() == 0)
         {
@@ -984,7 +987,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         MaterialPtr mNew = MaterialManager::getSingleton().getByName(tmpMatName);
         mNew->getTechnique(0)->getPass(0)->getTextureUnitState(0)->setTextureName(tmpTextName);
 
-        mo->getEntity()->setMaterialName(String(tmpMatName));
+        entity->setMaterialName(String(tmpMatName));
     }
 
     for (ODefSpotlight& spotl: odef->spotlights)
