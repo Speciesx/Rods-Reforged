@@ -336,24 +336,46 @@ inline Ogre::HighLevelGpuProgramPtr GetUnifiedProgram(const Ogre::String& name, 
     return prog;
 }
 
+/// The scene's fog mode for Default_fp.glsl. OGRE has no auto constant for it, and the mode changes at runtime
+/// (terrain fog, SkyX, underwater), so it is a shared parameter that PagedGeometry::update() refreshes every frame.
+inline Ogre::GpuSharedParametersPtr GetFogSharedParameters()
+{
+    using namespace Ogre;
+    const String name = "PagedFog";
+    GpuProgramManager& mgr = GpuProgramManager::getSingleton();
+    const GpuProgramManager::SharedParametersMap& map = mgr.getAvailableSharedParameters();
+    if (map.find(name) != map.end())
+    {
+        return map.find(name)->second;
+    }
+    GpuSharedParametersPtr params = mgr.createSharedParameters(name);
+    params->addConstantDefinition("fogMode", GCT_FLOAT1);
+    params->setNamedConstant("fogMode", 0.f);
+    return params;
+}
+
+inline void UpdateFogSharedParameters(Ogre::SceneManager* sceneMgr)
+{
+    if (sceneMgr != nullptr)
+    {
+        GetFogSharedParameters()->setNamedConstant("fogMode", float(sceneMgr->getFogMode()));
+    }
+}
+
 /// OpenGL 3+ / Vulkan: the unified pixel shader (texture * vertex colour, alpha test, fog) for a PagedGeometry pass.
-/// `defines`: ALPHA_TEST, TEX_ALPHA_TEST, DITHER (see Default_fp.glsl); USE_FOG is added if the scene has fog.
+/// `defines`: ALPHA_TEST (see Default_fp.glsl). The fog follows the scene's fog mode at runtime.
 inline bool ApplyUnifiedFragmentProgram(Ogre::Pass* pass, Ogre::SceneManager* sceneMgr, Ogre::String defines)
 {
     using namespace Ogre;
-    const bool fog = sceneMgr && sceneMgr->getFogMode() != FOG_NONE;
-    if (fog)
-        defines += "USE_FOG,";
     HighLevelGpuProgramPtr fp = GetUnifiedProgram("Paged_Unified_fp_" + defines, "Default_fp.glsl", defines, GPT_FRAGMENT_PROGRAM);
     if (!fp)
         return false;
     pass->setFragmentProgram(fp->getName());
-    if (fog)
-    {
-        GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
-        params->setNamedAutoConstant("fogColour", GpuProgramParameters::ACT_FOG_COLOUR);
-        params->setNamedAutoConstant("fogParams", GpuProgramParameters::ACT_FOG_PARAMS);
-    }
+    GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
+    params->setNamedAutoConstant("fogColour", GpuProgramParameters::ACT_FOG_COLOUR);
+    params->setNamedAutoConstant("fogParams", GpuProgramParameters::ACT_FOG_PARAMS);
+    params->addSharedParameters(GetFogSharedParameters());
+    UpdateFogSharedParameters(sceneMgr);
     return true;
 }
 

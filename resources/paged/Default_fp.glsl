@@ -1,15 +1,14 @@
 OGRE_NATIVE_GLSL_VERSION_DIRECTIVE
-// PagedGeometry pixel shader: texture * vertex colour, alpha test (also for the distance fading), linear fog.
+// PagedGeometry pixel shader: texture * vertex colour, alpha test (also for the distance fading), scene fog.
 // Unified shader (OgreUnifiedShader.h): GLSL (OpenGL 3+), HLSL and GLSL via glslang (Vulkan).
 
 #include <OgreUnifiedShader.h>
 
-#ifdef USE_FOG
 OGRE_UNIFORMS_BEGIN
     uniform vec4 fogColour;
-    uniform vec4 fogParams;
+    uniform vec4 fogParams; // density, start, end, 1 / (end - start)
+    uniform float fogMode;  // Ogre::FogMode of the scene (shared parameter 'PagedFog', see PagedD3D11.h)
 OGRE_UNIFORMS_END
-#endif
 
 SAMPLER2D(texMap, 0);
 
@@ -26,9 +25,22 @@ MAIN_DECLARATION
         discard;
 #endif
     vec4 colour = texColour * saturate(oColour);
-#ifdef USE_FOG
-    float fogf = saturate((fogParams.z - abs(oFogCoord)) * fogParams.w);
-    colour.rgb = mix(fogColour.rgb, colour.rgb, fogf);
-#endif
+    // FOG_EXP = 1, FOG_EXP2 = 2, FOG_LINEAR = 3; FOG_NONE (0) keeps the colour
+    float32_t dist = abs(oFogCoord);
+    float32_t fogf = 1.0;
+    if (fogMode == 1.0)
+    {
+        fogf = exp(-fogParams.x * dist);
+    }
+    else if (fogMode == 2.0)
+    {
+        float32_t e = fogParams.x * dist;
+        fogf = exp(-e * e);
+    }
+    else if (fogMode == 3.0)
+    {
+        fogf = (fogParams.z - dist) * fogParams.w;
+    }
+    colour.rgb = mix(fogColour.rgb, colour.rgb, saturate(fogf));
     gl_FragColor = colour;
 }

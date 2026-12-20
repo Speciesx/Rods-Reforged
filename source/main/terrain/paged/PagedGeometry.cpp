@@ -19,6 +19,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 #include "PagedGeometry.h"
 #include "StaticBillboardSet.h"
+#include "PagedD3D11.h"
 
 using namespace Ogre;
 using namespace std;
@@ -157,6 +158,9 @@ void PagedGeometry::update()
 	//If no camera has been set, then return without doing anything
 	if (sceneCam == NULL)
 		return;
+
+	//Fog mode for the unified pixel shader (OpenGL 3+ / Vulkan)
+	PagedD3D11::UpdateFogSharedParameters(sceneMgr);
 
 	//Calculate time since last update
 	unsigned long deltaTime, tmp;
