@@ -56,7 +56,7 @@ Module=ProjectedGridVertex
 <float>PG_Elevation=5
 <bool>PG_ForceRecalculateGeometry=false
 <bool>PG_Smooth=true
-<float>PG_Strength=1.2
+<float>PG_Strength=1
 
 #Noise options
 Noise=Perlin
