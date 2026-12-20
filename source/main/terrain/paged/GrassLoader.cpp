@@ -767,6 +767,20 @@ void GrassLayer::setMaterialName(const String &matName)
 		material = Ogre::static_pointer_cast<Material>(MaterialManager::getSingleton().getByName(matName));
 		if (!material)
 			OGRE_EXCEPT(Exception::ERR_INVALIDPARAMS, "The specified grass material does not exist", "GrassLayer::setMaterialName()");
+
+		// Every grass quad shows its texture once (UV 0..1). With the default 'wrap', filtering at the top edge
+		// blends in the bottom row: roots floating above the grass. Clamped here for every grass material, the
+		// maps' own included (resources/paged/grass.material only covers the built-in ones).
+		for (Technique* tech : material->getTechniques())
+		{
+			for (Pass* pass : tech->getPasses())
+			{
+				for (TextureUnitState* tus : pass->getTextureUnitStates())
+				{
+					tus->setTextureAddressingMode(TextureUnitState::TAM_CLAMP);
+				}
+			}
+		}
 		shaderNeedsUpdate = true;
 	}
 }
