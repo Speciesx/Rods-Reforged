@@ -31,6 +31,7 @@
 #include "GUIManager.h"
 #include "Utils.h"
 #include "GUIUtils.h"
+#include "imgui_internal.h"
 
 #include <cmath>
 #include <set>
@@ -271,7 +272,10 @@ void VehicleInfoTPanel::BeginTabContents()
 
 void VehicleInfoTPanel::EndTabContents()
 {
-    m_tab_contents_height = ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y;
+    // Extent of what the tab drew; the cursor position minus the style's item spacing was short when a tab
+    // draws with its own spacing (Stats uses none), which cut off the last line
+    const ImGuiWindow* window = ImGui::GetCurrentWindow();
+    m_tab_contents_height = window->DC.CursorMaxPos.y - window->DC.CursorStartPos.y;
     ImGui::EndChild();
 }
 
