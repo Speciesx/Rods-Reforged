@@ -50,7 +50,8 @@ inline bool NeedsAlphaShadowCaster()
         || (n.find("OpenGL") != Ogre::String::npos && n.find("3+") == Ogre::String::npos);
 }
 
-inline const char* VsTarget() { return IsActive() ? "vs_4_0" : "vs_1_1"; }
+/// Direct3D 9: vs_2_0 for the loop over the lights (PagedLighting.glsl)
+inline const char* VsTarget() { return IsActive() ? "vs_4_0" : "vs_2_0"; }
 
 inline Ogre::String Trim(const Ogre::String& s)
 {

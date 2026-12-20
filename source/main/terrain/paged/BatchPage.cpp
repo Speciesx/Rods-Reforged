@@ -27,6 +27,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "BatchPage.h"
 #include "BatchedGeometry.h"
 #include "PagedD3D11.h"
+#include "PagedLighting.h"
 
 
 using namespace Ogre;
@@ -280,7 +281,7 @@ void BatchPage::_updateShaders()
 			String defines;
 			if (lightingEnabled)
 			{
-				defines += "LIGHTING,";
+				defines += "LIGHTING," + PagedLighting::Defines();
 			}
 			if (hasVertexColour)
 			{
@@ -303,8 +304,10 @@ void BatchPage::_updateShaders()
 
 			if(!shaderLanguage.compare("hlsl") || !shaderLanguage.compare("cg"))
 			{
+				if (lightingEnabled)
+					vertexProgSource = PagedLighting::Source(true);
 
-				vertexProgSource =
+				vertexProgSource +=
 					"void main( \n"
 					"	float4 iPosition : POSITION, \n"
 					"	float3 normal    : NORMAL,	\n"
@@ -340,11 +343,6 @@ void BatchPage::_updateShaders()
 					"	out float oFog : FOG,	\n"
 					"	out float4 oColor : COLOR, \n";
 
-				if (lightingEnabled) vertexProgSource +=
-					"	uniform float4 objSpaceLight,	\n"
-					"	uniform float4 lightDiffuse,	\n"
-					"	uniform float4 lightAmbient,	\n";
-
 				if (m_bFadeEnabled) vertexProgSource +=
 					"	uniform float3 camPos, \n";
 
@@ -358,12 +356,11 @@ void BatchPage::_updateShaders()
             {
 					//Perform lighting calculations (no specular)
 					vertexProgSource +=
-					"	float3 light = normalize(objSpaceLight.xyz - (iPosition.xyz * objSpaceLight.w)); \n"
-					"	float diffuseFactor = max(dot(normal, light), 0); \n";
+					"	float4 lit = float4(lightAmbient.xyz + pagedLighting(iPosition.xyz, normal), 1.0); \n";
 					if (subBatch->m_pVertexData->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != NULL)
-						vertexProgSource += "oColor = (lightAmbient + diffuseFactor * lightDiffuse) * iColor; \n";
+						vertexProgSource += "oColor = lit * iColor; \n";
 					else
-						vertexProgSource += "oColor = (lightAmbient + diffuseFactor * lightDiffuse); \n";
+						vertexProgSource += "oColor = lit; \n";
 				}
             else
             {
@@ -403,10 +400,7 @@ void BatchPage::_updateShaders()
 					"uniform float fadeGap;        \n"
 					"uniform float invisibleDist;   \n";
 
-				if (lightingEnabled) vertexProgSource +=
-					"uniform vec4 objSpaceLight;   \n"
-					"uniform vec4 lightDiffuse;	   \n"
-					"uniform vec4 lightAmbient;	   \n";
+				if (lightingEnabled) vertexProgSource += PagedLighting::Source(false);
 
 				if (m_bFadeEnabled) vertexProgSource +=
 					"uniform vec3 camPos;          \n";
@@ -419,15 +413,14 @@ void BatchPage::_updateShaders()
 				{
 					//Perform lighting calculations (no specular)
 					vertexProgSource +=
-					"   vec3 light = normalize(objSpaceLight.xyz - (gl_Vertex.xyz * objSpaceLight.w)); \n"
-					"   float diffuseFactor = max(dot(gl_Normal, light), 0.0); \n";
+					"   vec4 lit = vec4(lightAmbient.xyz + pagedLighting(gl_Vertex.xyz, gl_Normal), 1.0); \n";
 					if (subBatch->m_pVertexData->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != NULL)
 					{
-						vertexProgSource += "   gl_FrontColor = (lightAmbient + diffuseFactor * lightDiffuse) * gl_Color; \n";
+						vertexProgSource += "   gl_FrontColor = lit * gl_Color; \n";
 					}
 					else
 					{
-						vertexProgSource += "   gl_FrontColor = (lightAmbient + diffuseFactor * lightDiffuse); \n";
+						vertexProgSource += "   gl_FrontColor = lit; \n";
 					}
 				}
 				else
@@ -550,10 +543,7 @@ void BatchPage::_updateShaders()
 
 						if (lightingEnabled)
                   {
-							params->setNamedAutoConstant("objSpaceLight", GpuProgramParameters::ACT_LIGHT_POSITION_OBJECT_SPACE);
-							params->setNamedAutoConstant("lightDiffuse", GpuProgramParameters::ACT_DERIVED_LIGHT_DIFFUSE_COLOUR);
-							params->setNamedAutoConstant("lightAmbient", GpuProgramParameters::ACT_DERIVED_AMBIENT_LIGHT_COLOUR);
-							//params->setNamedAutoConstant("matAmbient", GpuProgramParameters::ACT_SURFACE_AMBIENT_COLOUR);
+							PagedLighting::SetParameters(pass);
 						}
 
                         params->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);

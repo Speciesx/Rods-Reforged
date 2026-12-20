@@ -38,6 +38,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "Application.h"
 #include "PagedGeometry.h"
 #include "PagedD3D11.h"
+#include "PagedLighting.h"
 #include "PropertyMaps.h"
 #include "RandomTable.h"
 
@@ -1145,7 +1146,7 @@ void GrassLayer::_updateShaders()
 					String defines;
 					if (lighting)
 					{
-						defines += "LIGHTING,";
+						defines += "LIGHTING," + PagedLighting::Defines();
 					}
 					if (animate)
 					{
@@ -1197,10 +1198,7 @@ void GrassLayer::_updateShaders()
 								"float4x4 worldViewProj; \n"
 								"float4 camPos; \n"
 								"float4 fadeRange; \n";
-							if (lighting) vertexProgSource +=
-								"float4 objSpaceLight; \n"
-								"float4 lightDiffuse; \n"
-								"float4 lightAmbient; \n";
+							if (lighting) vertexProgSource += PagedLighting::Source(true);
 							if (animate) vertexProgSource +=
 								"float4 time; \n"
 								"float4 frequency; \n"
@@ -1222,7 +1220,9 @@ void GrassLayer::_updateShaders()
 						}
 						else
 						{
-							vertexProgSource =
+							if (lighting)
+								vertexProgSource = PagedLighting::Source(true);
+							vertexProgSource +=
 								"void main( \n"
 								"	float4 iPosition : POSITION, \n"
 								"	float4 iColor : COLOR, \n"
@@ -1230,11 +1230,6 @@ void GrassLayer::_updateShaders()
 								"	out float4 oPosition : POSITION, \n"
 								"	out float4 oColor : COLOR, \n"
 								"	out float2 oUV       : TEXCOORD0,	\n";
-
-							if (lighting) vertexProgSource +=
-								"   uniform float4   objSpaceLight,   \n"
-								"   uniform float4   lightDiffuse,   \n"
-								"   uniform float4   lightAmbient,   \n";
 
 							if (animate) vertexProgSource +=
 								"	uniform float time,	\n"
@@ -1261,9 +1256,8 @@ void GrassLayer::_updateShaders()
 						if (lighting)
 						{
 							vertexProgSource +=
-							"   float3 light = normalize(objSpaceLight.xyz - (iPosition.xyz * objSpaceLight.w)); \n"
-							"   float diffuseFactor = max(dot(float4(0,1,0,0), light), 0); \n"
-							"   oColor = (lightAmbient + diffuseFactor * lightDiffuse) * iColor; \n";
+							// grass is lit like the ground it grows on (normal up)
+							"   oColor = float4(lightAmbient.xyz + pagedLighting(iPosition.xyz, float3(0, 1, 0)), 1.0) * iColor; \n";
 						}
 						else
 						{
@@ -1319,10 +1313,7 @@ void GrassLayer::_updateShaders()
 						//Must be glsl
 						if (lighting)
 						{
-							vertexProgSource =
-							"uniform vec4 objSpaceLight; \n"
-							"uniform vec4 lightDiffuse; \n"
-							"uniform vec4 lightAmbient; \n";
+							vertexProgSource = PagedLighting::Source(false);
 						}
 
 						if (animate)
@@ -1353,9 +1344,8 @@ void GrassLayer::_updateShaders()
 						if (lighting)
 						{
 							vertexProgSource +=
-							"    vec3 light = normalize(objSpaceLight.xyz - (gl_Vertex.xyz * objSpaceLight.w)); \n"
-							"    float diffuseFactor = max( dot( vec3(0.0,1.0,0.0), light), 0.0); \n"
-							"    color = (lightAmbient + diffuseFactor * lightDiffuse) * gl_Color; \n";
+							// grass is lit like the ground it grows on (normal up)
+							"    color = vec4(lightAmbient.xyz + pagedLighting(gl_Vertex.xyz, vec3(0.0, 1.0, 0.0)), 1.0) * gl_Color; \n";
 						}
 						else
 						{
@@ -1467,7 +1457,7 @@ void GrassLayer::_updateShaders()
 
 					if (shaderLanguage == "hlsl")
 					{
-						vertexShader->setParameter("target", d3d11 ? "vs_4_0" : "vs_1_1");
+						vertexShader->setParameter("target", d3d11 ? "vs_4_0" : "vs_2_0"); // vs_2_0: loop over the lights (PagedLighting)
 						vertexShader->setParameter("entry_point", "main");
 					}
 					else if(shaderLanguage == "cg")
@@ -1536,9 +1526,7 @@ void GrassLayer::_updateShaders()
 				}
 
 				if (lighting){
-					params->setNamedAutoConstant("objSpaceLight", GpuProgramParameters::ACT_LIGHT_POSITION_OBJECT_SPACE);
-					params->setNamedAutoConstant("lightDiffuse", GpuProgramParameters::ACT_DERIVED_LIGHT_DIFFUSE_COLOUR);
-					params->setNamedAutoConstant("lightAmbient", GpuProgramParameters::ACT_DERIVED_AMBIENT_LIGHT_COLOUR);
+					PagedLighting::SetParameters(pass);
 				}
 
 				if (fadeTechnique == FADETECH_GROW || fadeTechnique == FADETECH_ALPHAGROW){

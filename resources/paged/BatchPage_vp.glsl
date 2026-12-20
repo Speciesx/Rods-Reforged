@@ -5,8 +5,11 @@ OGRE_UNIFORMS_BEGIN
 uniform mat4 worldViewProj;
 
 #ifdef LIGHTING
-uniform vec4 objSpaceLight;
-uniform vec4 lightDiffuse;
+uniform vec4 lightPosition[PAGED_MAX_LIGHTS];
+uniform vec4 lightDiffuseColour[PAGED_MAX_LIGHTS];
+uniform vec4 lightAttenuation[PAGED_MAX_LIGHTS];
+uniform vec4 lightDirection[PAGED_MAX_LIGHTS];
+uniform vec4 spotlightParams[PAGED_MAX_LIGHTS];
 uniform vec4 lightAmbient;
 #endif
 
@@ -20,6 +23,10 @@ uniform float invisibleDist;
 uniform float time;
 #endif
 OGRE_UNIFORMS_END
+
+#ifdef LIGHTING
+#include "PagedLighting.glsl"
+#endif
 
 MAIN_PARAMETERS
 
@@ -45,12 +52,11 @@ MAIN_DECLARATION
 {
 #ifdef LIGHTING
     //Perform lighting calculations (no specular)
-    vec3 light = normalize(objSpaceLight.xyz - (vertex.xyz * objSpaceLight.w));
-    float diffuseFactor = max(dot(normal, light), 0.0);
+    vec4 lit = vec4(lightAmbient.xyz + pagedLighting(vertex.xyz, normal), 1.0);
 #   ifdef VERTEXCOLOUR
-    oColour = (lightAmbient + diffuseFactor * lightDiffuse) * colour;
+    oColour = lit * colour;
 #   else
-    oColour = (lightAmbient + diffuseFactor * lightDiffuse);
+    oColour = lit;
 #   endif
 #else
 #   ifdef VERTEXCOLOUR
