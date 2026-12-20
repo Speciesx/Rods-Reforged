@@ -102,6 +102,9 @@ SkyXManager::SkyXManager(Ogre::String configFile)
 
 	// The terrain loads before the first update(): its survey map texture and light map need the sky's light already
 	this->UpdateSceneLight();
+	// The terrain computes its light map for this hour while loading (Terrain::initialize()); update() only redoes
+	// it when the hour changes - starting at 0, it was recomputed right after loading, in the background
+	mLastHour = round(mBasicController->getTime().x);
 
 	this->SaveMapDefaults();
 }

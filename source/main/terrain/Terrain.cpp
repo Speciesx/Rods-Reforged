@@ -196,6 +196,10 @@ bool RoR::Terrain::initialize()
 
     loading_window->SetProgress(90, _L("Initializing terrain light properties"));
     this->m_geometry_manager->UpdateMainLightPosition(); // Initial update takes a while
+    // The light map (terrain shadows) for the sky's light as it is now, finished before the survey map renders
+    // and the first frame shows - in the background the terrain stayed dark for seconds after loading and the
+    // survey map was rendered without it
+    this->m_geometry_manager->updateLightMap(/*synchronous=*/true);
     this->m_collisions->finishLoadingTerrain();
 
     this->LoadTelepoints(); // *.terrn2 file feature

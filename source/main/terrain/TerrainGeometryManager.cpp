@@ -35,6 +35,8 @@
 #include "GameContext.h"
 
 #include <OgreLight.h>
+#include <OgreRoot.h>
+#include <OgreWorkQueue.h>
 #include <Terrain/OgreTerrainGroup.h>
 #include <RTShaderSystem/OgreRTShaderSystem.h>
 
@@ -370,7 +372,7 @@ bool TerrainGeometryManager::InitTerrain(std::string otc_filename)
     return true;
 }
 
-void TerrainGeometryManager::updateLightMap()
+void TerrainGeometryManager::updateLightMap(bool synchronous)
 {
     TerrainGroup::TerrainIterator ti = m_ogre_terrain_group->getTerrainIterator();
 
@@ -380,10 +382,19 @@ void TerrainGeometryManager::updateLightMap()
         if (!terrain)
             continue;
 
+        if (synchronous)
+        {
+            // A background update still running (started by TerrainGroup::update()) would ignore the new request
+            while (terrain->isDerivedDataUpdateInProgress())
+            {
+                Ogre::Root::getSingleton().getWorkQueue()->processMainThreadTasks();
+            }
+        }
+
         if (!terrain->isDerivedDataUpdateInProgress())
         {
             terrain->dirtyLightmap();
-            terrain->updateDerivedData();
+            terrain->updateDerivedData(synchronous);
         }
     }
 }

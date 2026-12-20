@@ -54,7 +54,9 @@ public:
     bool isFlat() { return mIsFlat; };
 
     void UpdateMainLightPosition();
-    void updateLightMap();
+    /// Recomputes the light map (terrain shadows from the main light) and with it the composite map.
+    /// `synchronous`: done when the call returns (map loading), otherwise in the background.
+    void updateLightMap(bool synchronous = false);
 
 private:
 
