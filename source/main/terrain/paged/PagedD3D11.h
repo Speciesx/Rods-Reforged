@@ -37,23 +37,6 @@ inline bool IsActive()
     return rs && rs->getName().find("Direct3D11") != Ogre::String::npos;
 }
 
-/// True if the render system can compile the vertex shaders PagedGeometry generates (HLSL, legacy GLSL or Cg).
-/// Vulkan has none of them (only GLSL via the GLSLang plugin, in another dialect): BatchPage and the grass then
-/// run without their own shaders - the materials get theirs from the RTSS, without distance fading.
-/// The same goes for every other render system without fixed function pipeline except D3D11 (OpenGL 3+):
-/// only the vertex stage is generated, the pixel stage would be missing ("RenderSystem does not support
-/// FixedFunction, but technique ... has no Fragment Shader").
-inline bool CanGenerateShaders()
-{
-    Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();
-    if (!rs || rs->getName().find("Vulkan") != Ogre::String::npos)
-        return false;
-    if (!IsActive() && !rs->getCapabilities()->hasCapability(Ogre::RSC_FIXED_FUNCTION))
-        return false;
-    Ogre::HighLevelGpuProgramManager& mgr = Ogre::HighLevelGpuProgramManager::getSingleton();
-    return mgr.isLanguageSupported("hlsl") || mgr.isLanguageSupported("glsl") || mgr.isLanguageSupported("cg");
-}
-
 /// Render systems whose default shadow caster ignores the alpha test of PagedGeometry foliage (solid leaf quads).
 /// OpenGL 3+ and Vulkan get their alpha tested casters from RTSSManager::SetupShadowCaster() (RTSS shaded) - the
 /// legacy GLSL 1.20 caster below does not compile in the core profile.
@@ -317,7 +300,7 @@ inline void ApplyAlphaShadowCaster(Ogre::Technique* tech)
 }
 
 /// OpenGL 3+ / Vulkan: language of the unified PagedGeometry shaders (resources/paged/*.glsl, OgreUnifiedShader.h),
-/// "" if not applicable (D3D9/D3D11 keep the generated HLSL, see CanGenerateShaders()).
+/// "" if not applicable (D3D9/D3D11 keep the generated HLSL).
 inline Ogre::String UnifiedShaderLanguage()
 {
     Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();

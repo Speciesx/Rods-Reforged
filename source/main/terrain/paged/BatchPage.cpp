@@ -272,8 +272,31 @@ void BatchPage::_updateShaders()
 		else
 			shaderLanguage = "cg";
 
+		const bool hasVertexColour = subBatch->m_pVertexData->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != NULL;
+		const String unifiedLanguage = PagedD3D11::UnifiedShaderLanguage();
+		if (!unifiedLanguage.empty())
+		{
+			//OpenGL 3+ / Vulkan: the unified shader file (Vulkan compiles neither the generated legacy GLSL nor Cg)
+			String defines;
+			if (lightingEnabled)
+			{
+				defines += "LIGHTING,";
+			}
+			if (hasVertexColour)
+			{
+				defines += "VERTEXCOLOUR,";
+			}
+			if (m_bFadeEnabled)
+			{
+				defines += "FADE,";
+			}
+			if (!PagedD3D11::GetUnifiedProgram(vertexProgName, "BatchPage_vp.glsl", defines, GPT_VERTEX_PROGRAM))
+			{
+				OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "BatchPage_vp.glsl (" + defines + ") does not compile, see the log", "BatchPage::_updateShaders()");
+			}
+		}
 		//If the shader hasn't been created yet, create it
-		if (!HighLevelGpuProgramManager::getSingleton().getByName(vertexProgName))
+		else if (!HighLevelGpuProgramManager::getSingleton().getByName(vertexProgName))
 		{
 			Pass *pass = ptrMat->getTechnique(0)->getPass(0);
 			String vertexProgSource;
@@ -498,7 +521,18 @@ void BatchPage::_updateShaders()
                {
                   pass->setVertexProgram(vertexProgName);
                   if (PagedD3D11::IsActive())
+                  {
                      PagedD3D11::ApplyFragmentProgram(pass);
+                  }
+                  else if (!unifiedLanguage.empty())
+                  {
+                     // alpha test only for alpha rejecting materials (leaves); the fading itself blends
+                     const bool isAlphaTested = pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
+                     if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, m_pSceneMgr, isAlphaTested ? "ALPHA_TEST," : ""))
+                     {
+                        OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log", "BatchPage::_updateShaders()");
+                     }
+                  }
                }
                else if (pass->getVertexProgramName() != vertexProgName)
                {

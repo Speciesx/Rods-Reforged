@@ -1,5 +1,7 @@
 #include <OgreUnifiedShader.h>
 
+// Vulkan only takes non-opaque uniforms inside a block (empty macros elsewhere)
+OGRE_UNIFORMS_BEGIN
 uniform mat4 worldViewProj;
 
 #ifdef LIGHTING
@@ -17,12 +19,14 @@ uniform float invisibleDist;
 #ifdef ANIMATE
 uniform float time;
 #endif
-
+OGRE_UNIFORMS_END
 
 MAIN_PARAMETERS
 
 IN(vec4 vertex, POSITION)
+#ifdef LIGHTING
 IN(vec3 normal, NORMAL)
+#endif
 #ifdef VERTEXCOLOUR
 IN(vec4 colour, COLOR)
 #endif
@@ -35,8 +39,8 @@ IN(vec4 uv2, TEXCOORD2)
 
 
 OUT(vec4 oUV, TEXCOORD0)
-OUT(vec4 oColour, COLOR)
-OUT(float oFogCoord, TEXCOORD1)
+OUT(vec4 oColour, TEXCOORD1)
+OUT(float oFogCoord, TEXCOORD2)
 MAIN_DECLARATION
 {
 #ifdef LIGHTING

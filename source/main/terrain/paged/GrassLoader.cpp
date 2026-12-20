@@ -37,6 +37,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "GrassLoader.h"
 #include "Application.h"
 #include "PagedGeometry.h"
+#include "PagedD3D11.h"
 #include "PropertyMaps.h"
 #include "RandomTable.h"
 
@@ -1137,7 +1138,43 @@ void GrassLayer::_updateShaders()
 				//Check if the desired shader already exists (if not, compile it)
 				String shaderLanguage;
 				HighLevelGpuProgramPtr vertexShader = Ogre::static_pointer_cast<HighLevelGpuProgram>(HighLevelGpuProgramManager::getSingleton().getByName(vsName));
-				if (!vertexShader)
+				const String unifiedLanguage = PagedD3D11::UnifiedShaderLanguage();
+				if (!vertexShader && !unifiedLanguage.empty())
+				{
+					//OpenGL 3+ / Vulkan: the unified shader file (Vulkan compiles neither the generated legacy GLSL nor Cg)
+					String defines;
+					if (lighting)
+					{
+						defines += "LIGHTING,";
+					}
+					if (animate)
+					{
+						defines += "ANIMATE,";
+					}
+					if (blend)
+					{
+						defines += "BLEND,";
+					}
+					if (renderTechnique == GRASSTECH_SPRITE)
+					{
+						defines += "GRASSTECH_SPRITE,";
+					}
+					if (fadeTechnique == FADETECH_ALPHA || fadeTechnique == FADETECH_ALPHAGROW)
+					{
+						defines += "FADETECH_ALPHA,";
+					}
+					if (fadeTechnique == FADETECH_GROW || fadeTechnique == FADETECH_ALPHAGROW)
+					{
+						defines += "FADETECH_GROW,";
+					}
+					vertexShader = PagedD3D11::GetUnifiedProgram(vsName, "Grass_vp.glsl", defines, GPT_VERTEX_PROGRAM);
+					if (!vertexShader)
+					{
+						OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Grass_vp.glsl (" + defines + ") does not compile, see the log", "GrassLayer::_updateShaders()");
+					}
+					shaderLanguage = unifiedLanguage;
+				}
+				else if (!vertexShader)
 				{
 					HighLevelGpuProgramManager& mgr = HighLevelGpuProgramManager::getSingleton();
 					if (mgr.isLanguageSupported("hlsl"))
@@ -1452,6 +1489,10 @@ void GrassLayer::_updateShaders()
 				//Apply the shader to the material
 				Pass *pass = tmpMat->getTechnique(0)->getPass(0);
 				pass->setVertexProgram(vsName);
+				if (!unifiedLanguage.empty() && !PagedD3D11::ApplyUnifiedFragmentProgram(pass, geom->getSceneManager(), "ALPHA_TEST,"))
+				{
+					OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log", "GrassLayer::_updateShaders()");
+				}
 
 				if (d3d11)
 				{

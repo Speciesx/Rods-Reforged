@@ -1,5 +1,7 @@
 #include <OgreUnifiedShader.h>
 
+// Vulkan only takes non-opaque uniforms inside a block (empty macros elsewhere)
+OGRE_UNIFORMS_BEGIN
 uniform mat4 worldViewProj;
 #ifdef FADE
 uniform vec4  camPos; // vec4: D3D11 would pack the next float into .w, which OGRE overwrites
@@ -9,6 +11,7 @@ uniform float invisibleDist;
 uniform float uScroll;
 uniform float vScroll;
 uniform vec4  preRotatedQuad[4];
+OGRE_UNIFORMS_END
 
 MAIN_PARAMETERS
 
@@ -18,8 +21,8 @@ IN(vec4 colour, COLOR)
 IN(vec4 uv0, TEXCOORD0)
 
 OUT(vec4 oUV, TEXCOORD0)
-OUT(vec4 oColour, COLOR)
-OUT(float oFogCoord, TEXCOORD1)
+OUT(vec4 oColour, TEXCOORD1)
+OUT(float oFogCoord, TEXCOORD2)
 
 MAIN_DECLARATION
 {
