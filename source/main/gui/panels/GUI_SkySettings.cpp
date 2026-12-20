@@ -23,6 +23,7 @@
 
 #include "Application.h"
 #include "GameContext.h"
+#include "GfxScene.h"
 #include "GUIManager.h"
 #include "GUIUtils.h"
 #include "Language.h"
@@ -248,6 +249,60 @@ void SkyControlsPanel::Draw()
             }
         }
         EndGreyed(!skyx_active);
+    }
+
+    // --- Fog: the scene fog the map set up (mode from the map: changing it would make RTSS rebuild every shader) ---
+    if (ImGui::CollapsingHeader(_LC("SkySettings", "Fog")))
+    {
+        Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
+        const Ogre::FogMode mode = (terrain) ? sm->getFogMode() : Ogre::FOG_NONE;
+        const char* mode_name = _LC("SkySettings", "off");
+        if (mode == Ogre::FOG_LINEAR)
+            mode_name = _LC("SkySettings", "linear");
+        else if (mode == Ogre::FOG_EXP)
+            mode_name = _LC("SkySettings", "exponential");
+        else if (mode == Ogre::FOG_EXP2)
+            mode_name = _LC("SkySettings", "exponential squared");
+        ImGui::Text("%s %s", _LC("SkySettings", "Fog (set by the map):"), mode_name);
+
+        Ogre::ColourValue colour = sm->getFogColour();
+        float density = sm->getFogDensity();
+        float start = sm->getFogStart();
+        float end = sm->getFogEnd();
+        bool dirty = false;
+
+        BeginGreyed(mode != Ogre::FOG_LINEAR);
+        {
+            dirty |= ImGui::SliderFloat(_LC("SkySettings", "Fog start (m):"), &start, 0.f, 20000.f, "%.0f", 2.f);
+            dirty |= ImGui::SliderFloat(_LC("SkySettings", "Fog end (m):"), &end, 0.f, 20000.f, "%.0f", 2.f);
+        }
+        EndGreyed(mode != Ogre::FOG_LINEAR);
+
+        const bool exp_fog = (mode == Ogre::FOG_EXP || mode == Ogre::FOG_EXP2);
+        BeginGreyed(!exp_fog);
+        {
+            dirty |= ImGui::SliderFloat(_LC("SkySettings", "Fog density:"), &density, 0.f, 0.05f, "%.5f", 3.f);
+        }
+        EndGreyed(!exp_fog);
+
+        if (dirty && mode != Ogre::FOG_NONE)
+        {
+            end = std::max(end, start + 1.f);
+            sm->setFog(mode, colour, density, start, end);
+        }
+
+        // With SkyX the fog colour follows the sky (its horizon colour) - the multiplier tints it
+        const bool follows = skyx_active && skyx_mgr->GetFogFollowsSky();
+        BeginGreyed(!follows || mode == Ogre::FOG_NONE);
+        {
+            const Ogre::ColourValue m = (skyx_mgr != nullptr) ? skyx_mgr->GetSunLightModel().fog_colour_multiplier : Ogre::ColourValue::White;
+            float mul[3] = { m.r, m.g, m.b };
+            if (ImGui::ColorEdit3(_LC("SkySettings", "Fog colour multiplier:"), mul) && follows)
+            {
+                skyx_mgr->SetFogColourMultiplier(Ogre::ColourValue(mul[0], mul[1], mul[2]));
+            }
+        }
+        EndGreyed(!follows || mode == Ogre::FOG_NONE);
     }
 
     // --- Clouds (SkyX volumetric clouds) ---

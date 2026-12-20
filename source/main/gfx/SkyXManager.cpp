@@ -498,8 +498,28 @@ void SkyXManager::SaveMapDefaults()
 	d.valid = true;
 }
 
+void SkyXManager::CommitFogDefaults()
+{
+	Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
+	FogDefaults& f = mFogDefaults;
+	f.mode = sm->getFogMode();
+	f.colour = sm->getFogColour();
+	f.density = sm->getFogDensity();
+	f.start = sm->getFogStart();
+	f.end = sm->getFogEnd();
+	f.colour_multiplier = mSunLightModel.fog_colour_multiplier;
+	f.valid = true;
+}
+
 void SkyXManager::ResetToMapDefaults()
 {
+	if (mFogDefaults.valid)
+	{
+		const FogDefaults& f = mFogDefaults;
+		mSunLightModel.fog_colour_multiplier = f.colour_multiplier;
+		App::GetGfxScene()->GetSceneManager()->setFog(f.mode, f.colour, f.density, f.start, f.end);
+	}
+
 	const MapDefaults& d = mMapDefaults;
 	if (!d.valid)
 		return;

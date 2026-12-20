@@ -320,6 +320,8 @@ void RoR::Terrain::initFog()
     this->initFogImpl();
     Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
     if (std::getenv("ROR_NO_FOG")) { sm->setFog(FOG_NONE); }
+    if (SkyX_manager)
+        SkyX_manager->CommitFogDefaults();
     const Ogre::ColourValue fc = sm->getFogColour();
     LOG(fmt::format("[RoR|Fog] mode={} colour=({:.2f},{:.2f},{:.2f}) density={} start={} end={} caelum_file='{}' sight_range={} caelum_start={} caelum_end={}",
         (int)sm->getFogMode(), fc.r, fc.g, fc.b, sm->getFogDensity(), sm->getFogStart(), sm->getFogEnd(), m_def->caelum_config, m_sight_range, m_def->caelum_fog_start, m_def->caelum_fog_end));

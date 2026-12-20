@@ -76,6 +76,12 @@ public:
 		Ogre::ColourValue fog_colour_multiplier = Ogre::ColourValue(1.f, 1.f, 1.f); //!< times the sky's horizon colour
 	};
 	void SetSunLightModel(const SunLightModel& model) { mSunLightModel = model; this->UpdateSceneLight(); }
+	const SunLightModel& GetSunLightModel() const { return mSunLightModel; }
+	void SetFogColourMultiplier(const Ogre::ColourValue& c) { mSunLightModel.fog_colour_multiplier = c; }
+
+	/// Stores the scene fog as the terrain set it up (mode, range, density), for "Reset to map values".
+	/// Call after the terrain configured the fog.
+	void CommitFogDefaults();
 	static float GetNightWeight(float point); //!< 0 by day, 1 at night; point = (sun height + 1) / 2
 	float GetNightScale(float point) const;   //!< Night brightness slider, applied at night only
 
@@ -93,6 +99,7 @@ public:
 
 	/// Lets the scene fog colour follow the sky (fog itself must be enabled by the terrain).
 	void SetFogFollowsSky(bool v) { mFogFollowsSky = v; }
+	bool GetFogFollowsSky() const { return mFogFollowsSky; }
 
 	/// Stores the current sky state as the map defaults ("Reset to map defaults" in the sky settings).
 	/// Call after the sky was configured from outside the .skx file (e.g. a converted Caelum script).
@@ -115,6 +122,16 @@ protected:
 	Ogre::Light *mLight1 = nullptr;
 	Ogre::ColourValue mSkyLightColour = Ogre::ColourValue::Black; //!< Light of the sky at the sun's elevation (tints rain), also when the sun is below the horizon
 	SunLightModel mSunLightModel;
+
+	struct FogDefaults
+	{
+		bool valid = false;
+		Ogre::FogMode mode = Ogre::FOG_NONE;
+		Ogre::ColourValue colour;
+		Ogre::Real density = 0.f, start = 0.f, end = 0.f;
+		Ogre::ColourValue colour_multiplier = Ogre::ColourValue::White;
+	};
+	FogDefaults mFogDefaults;
 	
 	SkyX::SkyX* mSkyX = nullptr;
 	SkyX::BasicController* mBasicController = nullptr;
