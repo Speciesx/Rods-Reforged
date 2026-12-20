@@ -30,9 +30,11 @@
 #pragma once
 
 #include "Application.h"
+#include "CgToGlsl.h"
 #include "D3D11ShaderFix.h"
 
 #include <Ogre.h>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -158,7 +160,9 @@ inline int Components(const std::string& type)
 }
 
 /// D3D9-style HLSL pixel shader emulating the fixed-function stage for the given VS outputs.
-inline std::string MakeFragmentSource(const std::vector<Varying>& vs_out, const Ogre::Pass* pass, std::string& signature)
+/// `isCg`: samplers as `uniform` parameters with TEXUNITn (Cg style, which CgToGlsl translates) instead of
+/// globals with register(sN).
+inline std::string MakeFragmentSource(const std::vector<Varying>& vs_out, const Ogre::Pass* pass, std::string& signature, bool isCg = false)
 {
     std::string globals, params, body;
     std::string color_var, uv_var[8];
@@ -197,14 +201,17 @@ inline std::string MakeFragmentSource(const std::vector<Varying>& vs_out, const 
         const std::string s = "ror_ffp_tex" + std::to_string(unit);
         const std::string reg = " : register(s" + std::to_string(unit) + ")";
         const std::string& uv = uv_var[set];
+        const std::string decl = std::string(cube ? "samplerCUBE " : "sampler2D ") + s;
+        if (isCg)
+            params += ",\n\tuniform " + decl + " : TEXUNIT" + std::to_string(unit);
+        else
+            globals += decl + reg + ";\n";
         if (cube)
         {
-            globals += "samplerCUBE " + s + reg + ";\n";
             body += "\tc *= texCUBE(" + s + ", " + (uv_comp[set] >= 3 ? uv + ".xyz" : "float3(" + uv + ", 0)") + ");\n";
         }
         else
         {
-            globals += "sampler2D " + s + reg + ";\n";
             const std::string coord = (uv_comp[set] >= 2) ? uv + ".xy" : "float2(" + uv + ", 0)";
             body += "\tc *= tex2D(" + s + ", " + coord + ");\n";
         }
@@ -215,15 +222,100 @@ inline std::string MakeFragmentSource(const std::vector<Varying>& vs_out, const 
     return globals + "\nfloat4 ror_ffp_fs(\n" + params + "\n) : COLOR\n{\n" + body + "\treturn c;\n}\n";
 }
 
+/// Original Cg source and entry point of a program RoR translated to GLSL (see ContentManager), false if none.
+using CgSourceLookup = std::function<bool(const Ogre::String& program, std::string& cg_source, std::string& entry)>;
+
+/// Creates the generated fragment program for a vertex program written in HLSL (D3D11).
+/// Returns the program name, empty if the vertex program can't be read.
+inline std::string MakeHlslFragmentProgram(const Ogre::GpuProgramPtr& vs, const Ogre::Pass* pass, const Ogre::String& group)
+{
+    std::string entry_point = vs->getParameter("entry_point");
+    if (entry_point.empty())
+        entry_point = "main";
+    std::string vs_src = vs->getSource();
+    if (vs_src.empty() && !vs->getSourceFile().empty())
+    {
+        try
+        {
+            vs_src = Ogre::ResourceGroupManager::getSingleton().openResource(vs->getSourceFile(), vs->getGroup())->getAsString();
+        }
+        catch (Ogre::Exception&) {}
+    }
+    std::vector<Varying> outputs;
+    if (!ParseVsOutputs(vs_src, entry_point, outputs) || outputs.empty())
+        return "";
+
+    std::string signature;
+    const std::string src = MakeFragmentSource(outputs, pass, signature);
+    const std::string name = "RoR/FfpFS/" + vs->getName() + "/" + signature;
+    if (!Ogre::GpuProgramManager::getSingleton().getByName(name, group))
+    {
+        Ogre::HighLevelGpuProgramPtr fs = Ogre::HighLevelGpuProgramManager::getSingleton().createProgram(name, group, "hlsl", Ogre::GPT_FRAGMENT_PROGRAM);
+        if (!fs) // name taken in another group (see ContentManager::resourceCollision())
+            return "";
+        fs->setSource(RoR::D3D11ShaderFix::FixSignatures(src));
+        fs->setParameter("entry_point", "ror_ffp_fs");
+        fs->setParameter("target", "ps_3_0");
+        fs->setParameter("enable_backwards_compatibility", "true");
+    }
+    return name;
+}
+
+/// Creates the generated fragment program for a vertex program RoR translated from Cg to GLSL (GL3+, Vulkan):
+/// the fragment program is generated as Cg from the vertex program's Cg outputs and translated the same way,
+/// so both stages agree on the varyings. Returns the program name, empty if the vertex program can't be read.
+inline std::string MakeGlslFragmentProgram(const Ogre::GpuProgramPtr& vs, const Ogre::Pass* pass, const Ogre::String& group,
+                                           const CgSourceLookup& cg_source_of, int glsl_version)
+{
+    std::string cg_src, entry_point;
+    if (!cg_source_of || !cg_source_of(vs->getName(), cg_src, entry_point))
+        return "";
+    std::vector<Varying> outputs;
+    if (!ParseVsOutputs(cg_src, entry_point, outputs) || outputs.empty())
+        return "";
+
+    std::string signature;
+    const std::string src = MakeFragmentSource(outputs, pass, signature, /*isCg:*/true);
+    const std::string name = "RoR/FfpFS/" + vs->getName() + "/" + signature;
+    if (Ogre::GpuProgramManager::getSingleton().getByName(name, group))
+        return name;
+
+    const RoR::CgToGlsl::Result res = RoR::CgToGlsl::Translate(src, "ror_ffp_fs", /*fragment:*/true, glsl_version);
+    if (!res.ok)
+    {
+        RoR::LogFormat("[RoR|FfpFragmentFix] cannot translate the generated fragment program for '%s' to GLSL: %s",
+            vs->getName().c_str(), res.error.c_str());
+        return "";
+    }
+    const bool is_vulkan = (glsl_version == RoR::CgToGlsl::VULKAN);
+    Ogre::HighLevelGpuProgramPtr fs = Ogre::HighLevelGpuProgramManager::getSingleton().createProgram(
+        name, group, is_vulkan ? "glslang" : "glsl", Ogre::GPT_FRAGMENT_PROGRAM);
+    if (!fs) // name taken in another group (see ContentManager::resourceCollision())
+        return "";
+    fs->setSource(res.glsl);
+    if (!is_vulkan) // Vulkan: the samplers have fixed bindings
+    {
+        Ogre::GpuProgramParametersSharedPtr params = fs->getDefaultParameters();
+        params->setIgnoreMissingParams(true); // samplers the compiler optimized away
+        for (const RoR::CgToGlsl::Sampler& sampler : res.samplers)
+        {
+            params->setNamedConstant(sampler.name, sampler.unit);
+        }
+    }
+    return name;
+}
+
 /// Adds a generated fragment program to every pass of the group's materials that has a vertex program
 /// but no fragment program, if the render system has no fixed-function pipeline.
-inline void FixGroup(const Ogre::String& group)
+/// `glsl_version`: GL3+/Vulkan, where Cg programs are translated to GLSL (see ContentManager), 0 otherwise.
+inline void FixGroup(const Ogre::String& group, const CgSourceLookup& cg_source_of, int glsl_version)
 {
     Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();
     if (!rs || !rs->getCapabilities() || rs->getCapabilities()->hasCapability(Ogre::RSC_FIXED_FUNCTION))
         return;
-    if (!Ogre::HighLevelGpuProgramManager::getSingleton().isLanguageSupported("hlsl"))
-        return; // TODO: GLSL variant for GL3+/Vulkan
+    const bool is_hlsl = Ogre::HighLevelGpuProgramManager::getSingleton().isLanguageSupported("hlsl");
+    if (!is_hlsl && glsl_version == 0)
+        return;
 
     auto it = Ogre::MaterialManager::getSingleton().getResourceIterator();
     while (it.hasMoreElements())
@@ -239,47 +331,16 @@ inline void FixGroup(const Ogre::String& group)
                     continue;
 
                 const Ogre::GpuProgramPtr& vs = pass->getVertexProgram();
-                if (!vs || vs->getLanguage() != "hlsl")
+                std::string name;
+                if (vs && is_hlsl && vs->getLanguage() == "hlsl")
+                    name = MakeHlslFragmentProgram(vs, pass, group);
+                else if (vs && !is_hlsl)
+                    name = MakeGlslFragmentProgram(vs, pass, group, cg_source_of, glsl_version);
+                if (name.empty())
                 {
-                    RoR::LogFormat("[RoR|FfpFragmentFix] '%s': pass %d has a non-HLSL vertex program and no fragment program - not fixed",
-                        mat->getName().c_str(), (int)pass->getIndex());
+                    RoR::LogFormat("[RoR|FfpFragmentFix] '%s' pass %d: cannot generate a fragment program for vertex program '%s' - not fixed",
+                        mat->getName().c_str(), (int)pass->getIndex(), vs ? vs->getName().c_str() : "?");
                     continue;
-                }
-
-                std::string entry_point = vs->getParameter("entry_point");
-                if (entry_point.empty())
-                    entry_point = "main";
-                std::string vs_src = vs->getSource();
-                if (vs_src.empty() && !vs->getSourceFile().empty())
-                {
-                    try
-                    {
-                        vs_src = Ogre::ResourceGroupManager::getSingleton().openResource(vs->getSourceFile(), vs->getGroup())->getAsString();
-                    }
-                    catch (Ogre::Exception&) {}
-                }
-                std::vector<Varying> outputs;
-                if (!ParseVsOutputs(vs_src, entry_point, outputs) || outputs.empty())
-                {
-                    RoR::LogFormat("[RoR|FfpFragmentFix] '%s': could not read the outputs of vertex program '%s' - not fixed",
-                        mat->getName().c_str(), vs->getName().c_str());
-                    continue;
-                }
-
-                std::string signature;
-                const std::string src = MakeFragmentSource(outputs, pass, signature);
-                const std::string name = "RoR/FfpFS/" + vs->getName() + "/" + signature;
-
-                Ogre::HighLevelGpuProgramManager& hgpm = Ogre::HighLevelGpuProgramManager::getSingleton();
-                if (!Ogre::GpuProgramManager::getSingleton().getByName(name, group))
-                {
-                    Ogre::HighLevelGpuProgramPtr fs = hgpm.createProgram(name, group, "hlsl", Ogre::GPT_FRAGMENT_PROGRAM);
-                    if (!fs) // name taken in another group (see ContentManager::resourceCollision())
-                        continue;
-                    fs->setSource(RoR::D3D11ShaderFix::FixSignatures(src));
-                    fs->setParameter("entry_point", "ror_ffp_fs");
-                    fs->setParameter("target", "ps_3_0");
-                    fs->setParameter("enable_backwards_compatibility", "true");
                 }
                 pass->setFragmentProgram(name);
                 RoR::LogFormat("[RoR|FfpFragmentFix] '%s' pass %d: no fragment program (fixed function) - using generated '%s'",

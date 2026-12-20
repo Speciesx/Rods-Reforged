@@ -392,13 +392,6 @@ bool ContentManager::resourceCollision(Ogre::Resource* resource, Ogre::ResourceM
     return false; // Instruct OGRE to drop the new resource and keep the original.
 }
 
-void ContentManager::resourceGroupScriptingEnded(const Ogre::String& groupName)
-{
-    // Render systems without fixed-function pipeline (D3D11, GL3+, Vulkan): passes with only a vertex program
-    // need a generated fragment program, otherwise OGRE throws when the material is first rendered.
-    FfpFragmentFix::FixGroup(groupName);
-}
-
 static bool IsD3D11Active()
 {
     Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();
@@ -436,6 +429,29 @@ static int GetCgViaGlslVersion()
 
 /// Cg program name -> translated GLSL source, filled in `preConversion()`, consumed in `handleEvent()`.
 static std::map<Ogre::String, Ogre::String> g_cg_glsl_sources;
+
+/// Cg program name -> original Cg source and entry point of a program translated to GLSL, for the
+/// fragment programs FfpFragmentFix generates to match it (see resourceGroupScriptingEnded()).
+static std::map<Ogre::String, std::pair<Ogre::String, Ogre::String>> g_cg_original_sources;
+
+void ContentManager::resourceGroupScriptingEnded(const Ogre::String& groupName)
+{
+    // Render systems without fixed-function pipeline (D3D11, GL3+, Vulkan): passes with only a vertex program
+    // need a generated fragment program, otherwise OGRE throws when the material is first rendered.
+    FfpFragmentFix::FixGroup(groupName,
+        [](const Ogre::String& program, std::string& cg_source, std::string& entry)
+        {
+            auto found = g_cg_original_sources.find(program);
+            if (found == g_cg_original_sources.end())
+            {
+                return false;
+            }
+            cg_source = found->second.first;
+            entry = found->second.second;
+            return true;
+        },
+        GetCgViaGlslVersion());
+}
 
 static Ogre::ConcreteNodePtr MakeScriptNode(Ogre::ConcreteNode* parent, const Ogre::String& token, Ogre::ConcreteNodeType type)
 {
@@ -499,7 +515,12 @@ static void ConvertCgProgramsForGL(Ogre::ConcreteNodeList& nodes, const Ogre::St
         try
         {
             Ogre::DataStreamPtr stream = Ogre::ResourceGroupManager::getSingleton().openResource(source, group);
-            res = RoR::CgToGlsl::Translate(stream->getAsString(), entry, fp, glslVersion);
+            const Ogre::String cgSource = stream->getAsString();
+            res = RoR::CgToGlsl::Translate(cgSource, entry, fp, glslVersion);
+            if (res.ok && vp)
+            {
+                g_cg_original_sources[progName] = std::make_pair(cgSource, entry);
+            }
         }
         catch (Ogre::Exception& e)
         {
