@@ -118,6 +118,11 @@ bool TObjParser::ProcessCurrentLine()
         this->ProcessGridLine();
         return true;
     }
+    if (strncmp(m_cur_line, "editor_tree", 11) == 0)
+    {
+        this->ProcessTreeInstanceLine();
+        return true;
+    }
     if (strncmp(m_cur_line, "trees", 5) == 0)
     {
         this->ProcessTreesLine();
@@ -280,6 +285,23 @@ void TObjParser::ProcessOgreStream(Ogre::DataStream* stream)
 
 // --------------------------------
 // Processing
+
+void TObjParser::ProcessTreeInstanceLine()
+{
+    TObjTreeInstance tree;
+    char mesh[TObj::STR_LEN] = {};
+    char collision_mesh[TObj::STR_LEN] = {};
+    const int result = sscanf(m_cur_line, "editor_tree %f, %f, %f, %f, %299s %299s",
+        &tree.x, &tree.z, &tree.yaw, &tree.scale, mesh, collision_mesh);
+    if (result < 5)
+    {
+        LOG(fmt::format("[RoR|TObj] not enough parameters at line '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
+        return;
+    }
+    tree.mesh = mesh;
+    tree.collision_mesh = collision_mesh;
+    m_def->tree_instances.push_back(tree);
+}
 
 void TObjParser::ProcessProceduralLine()
 {
@@ -541,6 +563,15 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
             tree.min_distance, tree.max_distance,
             tree.tree_mesh, tree.color_map, tree.density_map,
             tree.grid_spacing, tree.collision_mesh);
+        stream->write(line.c_str(), line.length());
+    }
+
+    // 'editor_tree'
+    WriteTObjDelimiter(stream, "editor trees", doc->tree_instances.size());
+    for (TObjTreeInstance const& tree : doc->tree_instances)
+    {
+        const std::string line = fmt::format("editor_tree {:.3f}, {:.3f}, {:.1f}, {:.3f}, {} {}\n",
+            tree.x, tree.z, tree.yaw, tree.scale, tree.mesh, tree.collision_mesh);
         stream->write(line.c_str(), line.length());
     }
 

@@ -31,6 +31,7 @@
 
 
 #include "PagedGeometry.h"
+#include "TObjFileFormat.h"
 
 
 #include <map>
@@ -38,6 +39,8 @@
 #include <tuple>
 #include <unordered_map>
 #include <vector>
+
+namespace Forests { class TreeLoader2D; }
 
 namespace RoR {
 
@@ -57,6 +60,12 @@ class TerrainObjectManager: public RefCountingObject<TerrainObjectManager>
     friend class Terrain;
 public:
 
+    struct PaintedTree
+    {
+        TObjTreeInstance def;
+        std::vector<int> collision_tris;
+    };
+
     TerrainObjectManager(Terrain* terrainManager);
     ~TerrainObjectManager();
 
@@ -68,6 +77,18 @@ public:
     void           moveObjectVisuals(const Ogre::String& instancename, const Ogre::Vector3& pos);
     void           destroyObject(const Ogre::String& instancename);
     void           LoadTelepoints();
+
+    /// @name Terrain editor
+    /// @{
+    int            GetEditorTobjIndex(); //!< The .tobj file which receives new content, added to the cache on first use
+    void           RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
+                       const std::string& instancename, const std::string& type, const std::string& comments, float rendering_distance);
+    RoR::ODefDocument* FetchODef(std::string const & odef_name);
+    int            AddPaintedTree(TObjTreeInstance const& tree, int id = -1); //!< Returns the ID; pass it to restore a removed tree
+    void           RemovePaintedTree(int id);
+    std::map<int, PaintedTree> const& GetPaintedTrees() const { return m_painted_trees; }
+    void           ReloadVegetation();   //!< Trees and grass take their height from the ground when (re)built
+    /// @}
     void           SetPagedGeometryAttached(bool attached); //!< Survey map: render the terrain without trees/grass
     void           SpawnSinglePredefinedActor(TerrainEditorObjectPtr const& object);
     bool           GetEditorObjectFlagRotYXZ(TerrainEditorObjectPtr const& object);
@@ -118,7 +139,6 @@ protected:
 
     // ODef processing functions
 
-    RoR::ODefDocument* FetchODef(std::string const & odef_name);
     void           ProcessODefCollisionBoxes(TerrainEditorObjectPtr obj, ODefDocument* odef, const TerrainEditorObjectPtr& params, bool race_event);
     
     // Update functions
@@ -161,6 +181,17 @@ protected:
     std::map<std::tuple<int, bool, std::string>, StaticBatch> m_static_batches;
 
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
+
+    struct TreeLayer //!< Painted trees of one mesh
+    {
+        Forests::PagedGeometry* geom = nullptr;
+        Forests::TreeLoader2D*  loader = nullptr;
+        Ogre::Entity*           entity = nullptr;
+    };
+    TreeLayer*     GetTreeLayer(std::string const& mesh);
+    std::map<std::string, TreeLayer> m_tree_layers;
+    std::map<int, PaintedTree>       m_painted_trees;
+    int                              m_next_tree_id = 1;
     std::vector<std::pair<Ogre::SceneNode*, Ogre::SceneNode*>> m_paged_detached; //!< (node, parent) while detached
 
 };

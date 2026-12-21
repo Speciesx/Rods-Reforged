@@ -21,6 +21,9 @@
 
 #pragma once
 
+#include "TerrainPainter.h"
+
+#include <set>
 #include <string>
 
 namespace RoR {
@@ -32,11 +35,15 @@ namespace RoR {
 /// The terrain cache is switched off for the project: it would hide the new heights, and it is
 /// shared by all terrains with the same .otc name (the project and the map it was copied from).
 /// `resource_group` must hold the project's files and be writable. Reports errors to the console.
-bool WriteTerrainHeights(std::string const& resource_group);
+bool WriteTerrainData(std::string const& resource_group, bool write_heights,
+    std::set<TerrainPainter::MapKey> const& painted_maps);
 
 /// Turns a fresh copy of the loaded terrain into a terrain of its own: writes `<name>.terrn2`
 /// with `Name = <name>` and removes the other .terrn2 files. Reports errors to the console.
 bool RenameTerrainProject(std::string const& resource_group, std::string const& name);
+
+/// Adds the .tobj file to the [Objects] section of the .terrn2 file, if missing
+bool RegisterTObjFile(std::string const& resource_group, std::string const& terrn2_filename, std::string const& tobj_filename);
 
 /// @} // addtogroup Terrain
 

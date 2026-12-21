@@ -1,0 +1,213 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "TerrainTreePainter.h"
+
+#include "Application.h"
+#include "ContentManager.h"
+#include "GameContext.h"
+#include "ProceduralManager.h"
+#include "Terrain.h"
+#include "TerrainGeometryManager.h"
+#include "TerrainObjectManager.h"
+
+#include <algorithm>
+
+using namespace RoR;
+using Ogre::Vector3;
+
+static const int ATTEMPTS_PER_FRAME = 24;
+
+struct TerrainTreePainter::TreeCommand: public TerrainEditCommand
+{
+    TreeCommand(TreeList list, bool is_removal): trees(std::move(list)), removal(is_removal) {}
+
+    void Undo() override { this->Apply(removal); }
+    void Redo() override { this->Apply(!removal); }
+
+    void Apply(bool add)
+    {
+        TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+        for (std::pair<int, TObjTreeInstance> const& tree : trees)
+        {
+            if (add)
+                objects->AddPaintedTree(tree.second, tree.first);
+            else
+                objects->RemovePaintedTree(tree.first);
+        }
+    }
+
+    TreeList trees;
+    bool     removal;
+};
+
+std::vector<TerrainTreePainter::TreeType>& TerrainTreePainter::GetTreeTypes()
+{
+    if (!m_types.empty())
+        return m_types;
+
+    auto add = [this](std::string const& mesh, std::string const& collision_mesh)
+    {
+        const bool known = std::any_of(m_types.begin(), m_types.end(),
+            [&mesh](TreeType const& t) { return t.mesh == mesh; });
+        if (!mesh.empty() && !known && Ogre::ResourceGroupManager::getSingleton().resourceExistsInAnyGroup(mesh))
+        {
+            m_types.push_back({mesh, collision_mesh, m_types.empty()});
+        }
+    };
+
+    for (TObjDocumentPtr const& tobj : App::GetGameContext()->GetTerrain()->getObjectManager()->GetTobjCache())
+    {
+        for (TObjTree const& tree : tobj->trees)
+        {
+            add(tree.tree_mesh, tree.collision_mesh);
+        }
+    }
+
+    App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::PAGED);
+    for (const char* mesh : {"tree.mesh", "tree2.mesh", "tree_02.mesh", "Pine1.mesh", "palm.mesh"})
+    {
+        add(mesh, "");
+    }
+    return m_types;
+}
+
+void TerrainTreePainter::Update(TerrainEditorInput const& input, float dt)
+{
+    if (input.pressed)
+    {
+        m_stroke_active = true;
+        m_stroke_removes = erase != input.shift;
+    }
+
+    if (!input.held)
+    {
+        this->EndStroke();
+    }
+    else if (m_stroke_active && input.cursor_valid)
+    {
+        if (m_stroke_removes)
+            this->Remove(input.cursor);
+        else
+            this->Plant(input.cursor);
+    }
+}
+
+void TerrainTreePainter::Plant(Vector3 const& center)
+{
+    std::vector<TreeType const*> selected;
+    for (TreeType const& type : this->GetTreeTypes())
+    {
+        if (type.selected) { selected.push_back(&type); }
+    }
+    if (selected.empty())
+        return;
+
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    const float spacing = std::sqrt(100.f / density);
+    for (int i = 0; i < ATTEMPTS_PER_FRAME; i++)
+    {
+        const float x = center.x + Ogre::Math::RangeRandom(-m_brush.radius, m_brush.radius);
+        const float z = center.z + Ogre::Math::RangeRandom(-m_brush.radius, m_brush.radius);
+        if (m_brush.GetWeight(center, x, z) <= Ogre::Math::UnitRandom() * 0.99f || !this->CanGrowAt(x, z))
+            continue;
+
+        const bool crowded = std::any_of(objects->GetPaintedTrees().begin(), objects->GetPaintedTrees().end(),
+            [x, z, spacing](std::pair<const int, TerrainObjectManager::PaintedTree> const& tree)
+            {
+                return Ogre::Vector2(tree.second.def.x - x, tree.second.def.z - z).squaredLength() < spacing * spacing;
+            });
+        if (crowded)
+            continue;
+
+        TreeType const& type = *selected[std::min(selected.size() - 1,
+            static_cast<size_t>(Ogre::Math::UnitRandom() * selected.size()))];
+        TObjTreeInstance tree;
+        tree.x = x;
+        tree.z = z;
+        tree.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
+        tree.scale = Ogre::Math::RangeRandom(scale_min, std::max(scale_min, scale_max));
+        tree.mesh = type.mesh;
+        tree.collision_mesh = type.collision_mesh;
+        m_stroke_trees.push_back({objects->AddPaintedTree(tree), tree});
+    }
+}
+
+void TerrainTreePainter::Remove(Vector3 const& center)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    TreeList found;
+    for (auto const& tree : objects->GetPaintedTrees())
+    {
+        if (m_brush.GetWeight(center, tree.second.def.x, tree.second.def.z) > 0.f)
+        {
+            found.push_back({tree.first, tree.second.def});
+        }
+    }
+    for (auto const& tree : found)
+    {
+        objects->RemovePaintedTree(tree.first);
+        m_stroke_trees.push_back(tree);
+    }
+}
+
+bool TerrainTreePainter::CanGrowAt(float x, float z) const
+{
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    const Vector3 size = terrain->getMaxTerrainSize();
+    if (x < 0.f || z < 0.f || x > size.x || z > size.z)
+        return false;
+
+    const float height = terrain->getHeightAt(x, z);
+    if (terrain->getWater() && height < terrain->getWaterHeight())
+        return false;
+
+    const float dx = terrain->getHeightAt(x + 1.f, z) - terrain->getHeightAt(x - 1.f, z);
+    const float dz = terrain->getHeightAt(x, z + 1.f) - terrain->getHeightAt(x, z - 1.f);
+    if (std::sqrt(dx * dx + dz * dz) * 0.5f > std::tan(Ogre::Math::DegreesToRadians(max_slope)))
+        return false;
+
+    // Not on roads
+    ProceduralManagerPtr roads = terrain->getProceduralManager();
+    for (int i = 0; i < roads->getNumObjects(); i++)
+    {
+        std::vector<ProceduralPointPtr> const& points = roads->getObject(i)->points;
+        for (size_t p = 1; p < points.size(); p++)
+        {
+            const Ogre::Vector2 a(points[p - 1]->position.x, points[p - 1]->position.z);
+            const Ogre::Vector2 ab(points[p]->position.x - a.x, points[p]->position.z - a.y);
+            const float t = Ogre::Math::Clamp((Ogre::Vector2(x, z) - a).dotProduct(ab) / std::max(ab.squaredLength(), 0.01f), 0.f, 1.f);
+            if ((a + ab * t - Ogre::Vector2(x, z)).length() < points[p]->width * 0.5f + points[p]->bwidth + 1.f)
+                return false;
+        }
+    }
+    return true;
+}
+
+void TerrainTreePainter::EndStroke()
+{
+    if (!m_stroke_active)
+        return;
+    m_stroke_active = false;
+
+    if (!m_stroke_trees.empty())
+    {
+        m_history.Push(std::make_unique<TreeCommand>(std::move(m_stroke_trees), m_stroke_removes));
+        m_stroke_trees.clear();
+    }
+}

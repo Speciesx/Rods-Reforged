@@ -33,9 +33,16 @@
 #include "InputEngine.h"
 #include "OgreImGui.h"
 #include "Terrain.h"
+#include "ProceduralManager.h"
+#include "TerrainEditorTool.h"
+#include "TerrainGeometryManager.h"
 #include "TerrainHeightWriter.h"
 #include "TerrainObjectManager.h"
+#include "TerrainObjectPlacer.h"
+#include "TerrainPainter.h"
+#include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
+#include "TerrainTreePainter.h"
 #include "TObjFileFormat.h"
 #include "PlatformUtils.h"
 #include "Utils.h"
@@ -48,25 +55,67 @@ using namespace Ogre;
 const TerrainEditorObjectPtr TerrainEditor::TERRAINEDITOROBJECTPTR_NULL; // Dummy value to be returned as const reference.
 
 TerrainEditor::TerrainEditor():
-    m_sculptor(std::make_unique<TerrainSculptor>())
+    m_brush(std::make_unique<TerrainBrush>()),
+    m_history(std::make_unique<TerrainEditHistory>())
 {
+    m_sculptor = std::make_unique<TerrainSculptor>(*m_history, *m_brush);
+    m_painter = std::make_unique<TerrainPainter>(*m_history, *m_brush);
+    m_placer = std::make_unique<TerrainObjectPlacer>(*m_history, *m_brush);
+    m_tree_painter = std::make_unique<TerrainTreePainter>(*m_history, *m_brush);
+    m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush);
 }
 
 TerrainEditor::~TerrainEditor() = default;
 
-void TerrainEditor::EndSculptStroke()
+TerrainEditorMode TerrainEditor::GetMode() const
 {
-    m_sculptor->EndStroke();
+    return (App::mp_state->getEnum<MpState>() == MpState::CONNECTED) ? TerrainEditorMode::SELECT : m_mode;
 }
 
-bool TerrainEditor::IsSculptMode() const
+void TerrainEditor::SetMode(TerrainEditorMode mode)
 {
-    return m_is_sculpt_mode && App::mp_state->getEnum<MpState>() != MpState::CONNECTED;
+    if (mode == m_mode)
+        return;
+
+    this->Deactivate();
+    m_mode = mode;
+    m_placer->rails = (mode == TerrainEditorMode::RAILS);
+}
+
+void TerrainEditor::Deactivate()
+{
+    if (TerrainTool* tool = this->GetActiveTool())
+    {
+        tool->Deactivate();
+    }
+    m_is_stroke_held = false;
+    m_is_cursor_valid = false;
+}
+
+TerrainTool* TerrainEditor::GetActiveTool() const
+{
+    switch (this->GetMode())
+    {
+    case TerrainEditorMode::SHAPE:   return m_sculptor.get();
+    case TerrainEditorMode::PAINT:   return m_painter.get();
+    case TerrainEditorMode::OBJECTS:
+    case TerrainEditorMode::RAILS:   return m_placer.get();
+    case TerrainEditorMode::TREES:   return m_tree_painter.get();
+    case TerrainEditorMode::ROADS:   return m_road_builder.get();
+    default:                         return nullptr;
+    }
+}
+
+bool TerrainEditor::GetCursor(Ogre::Vector3& out_position) const
+{
+    out_position = m_cursor;
+    return m_is_cursor_valid;
 }
 
 bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
 {
-    if (!this->IsSculptMode() || mouse.buttonDown(OIS::MB_Right))
+    TerrainTool* tool = this->GetActiveTool();
+    if (!tool || mouse.buttonDown(OIS::MB_Right))
         return false;
 
     if (mouse.Z.rel != 0)
@@ -74,14 +123,12 @@ bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
         if (!App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) && !App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL))
             return false; // Camera zoom
 
-        const float factor = (mouse.Z.rel > 0) ? 1.15f : (1.f / 1.15f);
-        m_sculptor->brush.radius = Ogre::Math::Clamp(m_sculptor->brush.radius * factor,
-            TerrainSculptor::RADIUS_MIN, TerrainSculptor::RADIUS_MAX);
+        tool->OnWheel(mouse.Z.rel > 0 ? 1.f : -1.f);
     }
     return true;
 }
 
-void TerrainEditor::UpdateSculptMode(float dt)
+void TerrainEditor::UpdateToolMode(float dt)
 {
     this->ClearSelectedObject();
 
@@ -96,23 +143,78 @@ void TerrainEditor::UpdateSculptMode(float dt)
         m_is_redo_requested |= App::GetInputEngine()->isKeyDownValueBounce(redo_key);
     }
 
-    m_sculptor->Update(dt);
+    TerrainEditorInput input;
+    ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantCaptureMouse && !App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Right))
+    {
+        const ImVec2 mouse = io.MousePos / io.DisplaySize;
+        const Ogre::Ray ray = App::GetCameraManager()->GetCamera()->getCameraToViewportRay(mouse.x, mouse.y);
+        const Ogre::TerrainGroup::RayResult result =
+            App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup()->rayIntersects(ray);
+        if (result.hit)
+        {
+            input.cursor = result.position;
+            input.cursor_valid = true;
+        }
+    }
+    m_cursor = input.cursor;
+    m_is_cursor_valid = input.cursor_valid;
+
+    // A stroke must begin over the terrain, not on a window
+    const bool mouse_down = ImGui::IsMouseDown(0);
+    input.pressed = mouse_down && !m_was_mouse_down && input.cursor_valid;
+    m_is_stroke_held = mouse_down && (m_is_stroke_held || input.pressed);
+    m_was_mouse_down = mouse_down;
+    input.held = m_is_stroke_held;
+    input.shift = App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) || App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT);
+
+    this->GetActiveTool()->Update(input, dt);
+}
+
+void TerrainEditor::HandleRequests()
+{
+    if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested || m_is_flatten_requested)
+    {
+        if (TerrainTool* tool = this->GetActiveTool())
+        {
+            tool->EndStroke();
+        }
+    }
+    if (m_is_undo_requested)
+        m_history->Undo();
+    if (m_is_redo_requested)
+        m_history->Redo();
+    if (m_is_revert_requested)
+        m_history->RevertToSaved();
+
+    ProceduralObjectPtr road = m_road_builder->GetCurrentRoad();
+    if (m_is_flatten_requested && road)
+    {
+        std::vector<Ogre::Vector3> path;
+        float half_width = 0.f;
+        for (ProceduralPointPtr const& point : road->points)
+        {
+            path.push_back(point->position - Ogre::Vector3(0.f, 0.3f, 0.f)); // Below the road surface
+            half_width = std::max(half_width, point->width * 0.5f + point->bwidth);
+        }
+        m_sculptor->FlattenAlong(path, half_width, 6.f);
+    }
+    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = m_is_flatten_requested = false;
 }
 
 void TerrainEditor::UpdateInputEvents(float dt)
 {
-    // Requests from the GUI
-    if (m_is_undo_requested)
-        m_sculptor->Undo();
-    if (m_is_redo_requested)
-        m_sculptor->Redo();
-    if (m_is_revert_requested)
-        m_sculptor->RevertToSaved();
-    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = false;
+    this->HandleRequests(); // From the GUI and keyboard
 
-    if (this->IsSculptMode())
+    // Rebuilding the vegetation is too slow to do while the ground is being shaped
+    if (!m_is_stroke_held && m_sculptor->TakeGroundChange())
     {
-        this->UpdateSculptMode(dt);
+        App::GetGameContext()->GetTerrain()->getObjectManager()->ReloadVegetation();
+    }
+
+    if (this->GetActiveTool())
+    {
+        this->UpdateToolMode(dt);
         App::GetGameContext()->GetCharacterFactory()->Update(dt);
         if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_TOGGLE_TERRAIN_EDITOR))
         {
@@ -120,7 +222,6 @@ void TerrainEditor::UpdateInputEvents(float dt)
         }
         return;
     }
-    m_sculptor->EndStroke();
 
     auto& object_list = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
 
@@ -295,9 +396,10 @@ void TerrainEditor::UpdateInputEvents(float dt)
         {
             object_list[m_selected_object_id]->setPosition(App::GetGameContext()->GetPlayerCharacter()->getPosition());
         }
-        if (App::GetInputEngine()->getEventBoolValue(EV_COMMON_REMOVE_CURRENT_TRUCK))
+        if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_REMOVE_CURRENT_TRUCK))
         {
-            App::GetGameContext()->GetTerrain()->getObjectManager()->destroyObject(object_list[m_selected_object_id]->instance_name);
+            m_placer->Delete(m_selected_object_id);
+            this->ClearSelectedObject();
         }
     }
     else
@@ -394,11 +496,14 @@ void TerrainEditor::SaveChanges()
     if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED)
         return;
 
-    m_sculptor->EndStroke();
+    if (TerrainTool* tool = this->GetActiveTool())
+    {
+        tool->EndStroke();
+    }
 
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
     const bool saved = (terrain->getCacheEntry()->resource_bundle_type == "FileSystem")
-        ? this->SaveIntoResourceGroup(terrain->getTerrainFileResourceGroup())
+        ? this->SaveIntoResourceGroup(terrain->getTerrainFileResourceGroup(), terrain->getCacheEntry()->fname)
         : this->SaveAsProject();
 
     if (saved)
@@ -410,21 +515,30 @@ void TerrainEditor::SaveChanges()
     }
 }
 
-bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group)
+bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename)
 {
-    if (m_sculptor->HasUnsavedChanges())
+    const bool heights_changed = m_sculptor->HasUnsavedHeights();
+    if (heights_changed || !m_painter->GetUnsavedMaps().empty())
     {
-        if (!WriteTerrainHeights(resource_group))
+        if (!WriteTerrainData(resource_group, heights_changed, m_painter->GetUnsavedMaps()))
             return false;
 
-        if (m_is_moving_objects_with_ground)
-        {
-            m_sculptor->MoveObjectsWithGround();
-        }
         m_sculptor->MarkSaved();
+        m_painter->MarkSaved();
     }
 
     this->WriteEditsToTobjFiles(resource_group);
+
+    // The .tobj file for new content must be listed in the .terrn2
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    TObjDocumentPtr editor_tobj = objects->GetTobjCache()[objects->GetEditorTobjIndex()];
+    if ((!editor_tobj->objects.empty() || !editor_tobj->tree_instances.empty() || !editor_tobj->proc_objects.empty())
+        && !RegisterTObjFile(resource_group, terrn2_filename, editor_tobj->document_name))
+    {
+        return false;
+    }
+
+    m_history->MarkSaved();
     return true;
 }
 
@@ -478,7 +592,7 @@ bool TerrainEditor::SaveAsProject()
         if (!is_new || RenameTerrainProject(SAVE_RESOURCE_GROUP, name))
         {
             m_project_name = name;
-            saved = this->SaveIntoResourceGroup(SAVE_RESOURCE_GROUP);
+            saved = this->SaveIntoResourceGroup(SAVE_RESOURCE_GROUP, name + ".terrn2");
         }
     }
     catch (...)
@@ -502,6 +616,45 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
     if (!terrain)
     {
         return;
+    }
+
+    TerrainObjectManager* objects = terrain->getObjectManager();
+    const int editor_index = objects->GetEditorTobjIndex();
+    TObjDocumentPtr editor_tobj = objects->GetTobjCache()[editor_index];
+
+    // Roads made or removed with the road builder
+    ProceduralManagerPtr roads = terrain->getProceduralManager();
+    auto is_on_terrain = [&roads](ProceduralObjectPtr const& road)
+    {
+        for (int i = 0; i < roads->getNumObjects(); i++)
+        {
+            if (roads->getObject(i) == road)
+                return true;
+        }
+        return false;
+    };
+    for (TObjDocumentPtr const& tobj : objects->GetTobjCache())
+    {
+        tobj->tree_instances.clear();
+        tobj->proc_objects.erase(std::remove_if(tobj->proc_objects.begin(), tobj->proc_objects.end(),
+            [&is_on_terrain](ProceduralObjectPtr const& road) { return road->getNumPoints() < 2 && !is_on_terrain(road); }),
+            tobj->proc_objects.end());
+    }
+    for (ProceduralObjectPtr const& road : m_road_builder->GetNewRoads())
+    {
+        const bool listed = std::any_of(objects->GetTobjCache().begin(), objects->GetTobjCache().end(),
+            [&road](TObjDocumentPtr const& tobj)
+            {
+                return std::find(tobj->proc_objects.begin(), tobj->proc_objects.end(), road) != tobj->proc_objects.end();
+            });
+        if (!listed && is_on_terrain(road))
+        {
+            editor_tobj->proc_objects.push_back(road);
+        }
+    }
+    for (auto const& tree : objects->GetPaintedTrees())
+    {
+        editor_tobj->tree_instances.push_back(tree.second.def);
     }
 
     // Loop over TOBJ files in cache, update editable elements and serialize.

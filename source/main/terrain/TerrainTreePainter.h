@@ -1,0 +1,76 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/// @file
+/// @brief Planting and removing single trees with a brush (terrain editor).
+
+#pragma once
+
+#include "TerrainEditorTool.h"
+#include "TObjFileFormat.h"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace RoR {
+
+/// @addtogroup Terrain
+/// @{
+
+class TerrainTreePainter: public TerrainTool
+{
+public:
+    struct TreeType
+    {
+        std::string mesh;
+        std::string collision_mesh; //!< Empty: the trees have no collision
+        bool        selected = false;
+    };
+
+    using TerrainTool::TerrainTool;
+
+    float density = 1.f;    //!< Trees per 100 m2
+    float scale_min = 0.6f;
+    float scale_max = 1.1f;
+    float max_slope = 35.f; //!< Degrees
+    bool  erase = false;    //!< Also Shift
+
+    void Update(TerrainEditorInput const& input, float dt) override;
+    void EndStroke() override;
+
+    /// Tree meshes used by the terrain and those shipped with the game
+    std::vector<TreeType>& GetTreeTypes();
+
+private:
+    typedef std::vector<std::pair<int, TObjTreeInstance>> TreeList; //!< (ID, tree)
+    struct TreeCommand;
+
+    void Plant(Ogre::Vector3 const& center);
+    void Remove(Ogre::Vector3 const& center);
+    bool CanGrowAt(float x, float z) const;
+
+    std::vector<TreeType> m_types;
+    TreeList              m_stroke_trees;
+    bool                  m_stroke_removes = false;
+    bool                  m_stroke_active = false;
+};
+
+/// @} // addtogroup Terrain
+
+} // namespace RoR

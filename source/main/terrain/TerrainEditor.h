@@ -32,7 +32,17 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
-class TerrainSculptor; // Not included: it declares `Ogre::Terrain`, ambiguous with `RoR::Terrain` in many files
+// The tools aren't included: their headers declare `Ogre::Terrain`, ambiguous with `RoR::Terrain` in many files
+class TerrainEditHistory;
+class TerrainObjectPlacer;
+class TerrainPainter;
+class TerrainRoadBuilder;
+class TerrainSculptor;
+class TerrainTool;
+class TerrainTreePainter;
+struct TerrainBrush;
+
+enum class TerrainEditorMode { SELECT, SHAPE, PAINT, OBJECTS, RAILS, TREES, ROADS };
 
 /// Represents an instance of static terrain object (.ODEF file format)
 class TerrainEditorObject : public RefCountingObject<TerrainEditorObject>
@@ -77,7 +87,7 @@ public:
 };
 
 /// Minimalist editor mode; orig. code by Ulteq/2016
-/// * Shape the terrain with a brush, see `TerrainSculptor` and `GUI::TerrainEditorPanel`
+/// * Tools for terrain shape, textures, objects, rails, trees and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
 /// * Enter/Exit from/to simulation by Ctrl+Y (see EV_COMMON_TOGGLE_TERRAIN_EDITOR)
 /// * Select object by middle mouse button or Enter key (closest to avatar)
 /// * Rotate/move selected object with keys
@@ -93,8 +103,6 @@ public:
     void WriteSeparateOutputFile(); //!< Writes 'editor_out.log' to 'config' directory - original solution, still used for zipped terrains.
     void WriteEditsToTobjFiles(std::string const& resource_group); //!< Updates the TOBJ files of a terrain project.
     void SaveChanges(); //!< Writes heights and objects; a zipped terrain goes into a new project.
-    bool IsMovingObjectsWithGround() const { return m_is_moving_objects_with_ground; }
-    void SetMoveObjectsWithGround(bool value) { m_is_moving_objects_with_ground = value; }
     void ClearSelectedObject();
     void SetSelectedObjectByID(TerrainEditorObjectID_t id);
     TerrainEditorObjectID_t GetSelectedObjectID() const;
@@ -102,33 +110,54 @@ public:
 
     static const TerrainEditorObjectPtr TERRAINEDITOROBJECTPTR_NULL; // Dummy value to be returned as const reference.
 
-    /// @name Terrain shaping
+    /// @name Tools
     /// @{
+    TerrainEditorMode GetMode() const; //!< In multiplayer only object selection is available
+    void SetMode(TerrainEditorMode mode);
+    void Deactivate(); //!< When the editor is left
+    TerrainBrush& GetBrush() { return *m_brush; }
+    TerrainEditHistory& GetHistory() { return *m_history; }
     TerrainSculptor& GetSculptor() { return *m_sculptor; }
-    void EndSculptStroke();
-    bool IsSculptMode() const; //!< Brush instead of object selection; never in multiplayer
-    void SetSculptMode(bool value) { m_is_sculpt_mode = value; }
-    /// Camera movement is left to the right mouse button while the brush is out. Returns true to consume the event.
+    TerrainPainter& GetPainter() { return *m_painter; }
+    TerrainObjectPlacer& GetPlacer() { return *m_placer; }
+    TerrainTreePainter& GetTreePainter() { return *m_tree_painter; }
+    TerrainRoadBuilder& GetRoadBuilder() { return *m_road_builder; }
+    bool GetCursor(Ogre::Vector3& out_position) const; //!< Terrain point under the mouse
+    /// Camera movement is left to the right mouse button while a tool is out. Returns true to consume the event.
     bool HandleMouseMoved(OIS::MouseState const& mouse);
     void RequestUndo() { m_is_undo_requested = true; }
     void RequestRedo() { m_is_redo_requested = true; }
     void RequestRevert() { m_is_revert_requested = true; }
+    void RequestFlattenRoad() { m_is_flatten_requested = true; }
     /// @}
 
 private:
 
-    void UpdateSculptMode(float dt);
-    bool SaveIntoResourceGroup(std::string const& resource_group);
+    TerrainTool* GetActiveTool() const;
+    void UpdateToolMode(float dt);
+    void HandleRequests();
+    bool SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename);
     bool SaveAsProject();
 
-    bool                m_is_moving_objects_with_ground = true;
     std::string         m_project_name;          //!< Project created from this zipped terrain, empty before the first save
 
-    std::unique_ptr<TerrainSculptor> m_sculptor;
-    bool                m_is_sculpt_mode = true;
+    std::unique_ptr<TerrainBrush>        m_brush;
+    std::unique_ptr<TerrainEditHistory>  m_history;
+    std::unique_ptr<TerrainSculptor>     m_sculptor;
+    std::unique_ptr<TerrainPainter>      m_painter;
+    std::unique_ptr<TerrainObjectPlacer> m_placer;
+    std::unique_ptr<TerrainTreePainter>  m_tree_painter;
+    std::unique_ptr<TerrainRoadBuilder>  m_road_builder;
+
+    TerrainEditorMode   m_mode = TerrainEditorMode::SHAPE;
     bool                m_is_undo_requested = false;
     bool                m_is_redo_requested = false;
     bool                m_is_revert_requested = false;
+    bool                m_is_flatten_requested = false;
+    bool                m_was_mouse_down = false;
+    bool                m_is_stroke_held = false;
+    bool                m_is_cursor_valid = false;
+    Ogre::Vector3       m_cursor = Ogre::Vector3::ZERO;
     bool                m_object_tracking = true;
     int                 m_rotation_axis = 1;        //!< 0=X, 1=Y, 2=Z
     std::string         m_last_object_name;

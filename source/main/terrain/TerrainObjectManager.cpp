@@ -251,6 +251,19 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
         }
     }
 
+    // Trees planted with the terrain editor
+    for (TObjTreeInstance const& tree : tobj->tree_instances)
+    {
+        try
+        {
+            this->AddPaintedTree(tree);
+        }
+        catch (...)
+        {
+            RoR::HandleGenericException(fmt::format("Error processing 'editor_tree' (mesh: {}) from TOBJ file {}", tree.mesh, tobj_name));
+        }
+    }
+
     // Procedural roads
     for (ProceduralObjectPtr& po : tobj->proc_objects)
     {
@@ -558,6 +571,8 @@ void TerrainObjectManager::destroyObject(const String& instancename)
         {
             App::GetGfxScene()->GetSceneManager()->destroyMovableObject(mova);
         }
+        m_animated_objects.erase(std::remove_if(m_animated_objects.begin(), m_animated_objects.end(),
+            [&object](AnimatedObject const& a) { return a.node == object->static_object_node; }), m_animated_objects.end());
         App::GetGfxScene()->GetSceneManager()->destroySceneNode(object->static_object_node);
 
         // Undo static collisions
@@ -1460,5 +1475,133 @@ void TerrainObjectManager::SetPagedGeometryAttached(bool attached)
         for (auto& np : m_paged_detached)
             np.second->addChild(np.first);
         m_paged_detached.clear();
+    }
+}
+
+int TerrainObjectManager::GetEditorTobjIndex()
+{
+    std::string base, extension;
+    Ogre::StringUtil::splitBaseFilename(terrainManager->getCacheEntry()->fname, base, extension);
+    const std::string filename = base + "-editor.tobj";
+    for (size_t i = 0; i < m_tobj_cache.size(); i++)
+    {
+        if (m_tobj_cache[i]->document_name == filename)
+            return static_cast<int>(i);
+    }
+
+    TObjDocumentPtr document(new TObjDocument());
+    document->document_name = filename;
+    document->rot_yxz = false;
+    m_tobj_cache.push_back(document);
+    return static_cast<int>(m_tobj_cache.size()) - 1;
+}
+
+void TerrainObjectManager::RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
+    const std::string& instancename, const std::string& type, const std::string& comments, float rendering_distance)
+{
+    const size_t count = m_editor_objects.size();
+    m_tobj_cache_active_id = tobj_cache_id;
+    this->LoadTerrainObject(name, pos, rot, instancename, type, rendering_distance);
+    m_tobj_cache_active_id = -1;
+    if (m_editor_objects.size() > count)
+    {
+        m_editor_objects.back()->tobj_comments = comments;
+    }
+}
+
+TerrainObjectManager::TreeLayer* TerrainObjectManager::GetTreeLayer(std::string const& mesh)
+{
+    if (App::gfx_vegetation_mode->getEnum<GfxVegetation>() == GfxVegetation::NONE)
+        return nullptr; // The trees are still kept and saved
+
+    auto found = m_tree_layers.find(mesh);
+    if (found != m_tree_layers.end())
+        return &found->second;
+
+    App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::PAGED);
+    const Vector3 size = terrainManager->getMaxTerrainSize();
+    TreeLayer layer;
+    layer.entity = App::GetGfxScene()->GetSceneManager()->createEntity(fmt::format("editor_tree_{}", m_tree_layers.size()), mesh);
+
+    layer.geom = new PagedGeometry(nullptr, 50, this->getGroupingSceneNode()->createChildSceneNode());
+    layer.geom->setTempDir(App::sys_cache_dir->getStr() + PATH_SLASH);
+    layer.geom->setCamera(App::GetCameraManager()->GetCamera());
+    layer.geom->setInfinite();
+    layer.geom->setBounds(TBounds(0, 0, size.x, size.z));
+    const float range = terrainManager->getPagedDetailFactor() * Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f);
+    layer.geom->addDetailLevel<BatchPage>(std::max(10.f, 150.f * range), 50.f);
+    layer.geom->addDetailLevel<ImpostorPage>(std::max(20.f, 700.f * range), 50.f);
+
+    layer.loader = new TreeLoader2D(layer.geom, TBounds(0, 0, size.x, size.z));
+    layer.loader->setMinimumScale(0.1f); // Range of the stored scale
+    layer.loader->setMaximumScale(5.f);
+    layer.geom->setPageLoader(layer.loader);
+    layer.loader->setHeightFunction(&getTerrainHeight);
+    m_paged_geometry.push_back(layer.geom);
+
+    return &m_tree_layers.insert(std::make_pair(mesh, layer)).first->second;
+}
+
+int TerrainObjectManager::AddPaintedTree(TObjTreeInstance const& tree, int id)
+{
+    if (id < 0)
+    {
+        id = m_next_tree_id++;
+    }
+    PaintedTree painted;
+    painted.def = tree;
+
+    TreeLayer* layer = this->GetTreeLayer(tree.mesh);
+    if (layer)
+    {
+        const Vector3 pos(tree.x, 0.f, tree.z);
+        layer->loader->addTree(layer->entity, pos, Ogre::Degree(tree.yaw), Ogre::Math::Clamp(tree.scale, 0.1f, 5.f));
+        layer->geom->reloadGeometryPage(pos);
+    }
+    if (!tree.collision_mesh.empty())
+    {
+        const Vector3 pos(tree.x, terrainManager->getHeightAt(tree.x, tree.z), tree.z);
+        terrainManager->GetCollisions()->addCollisionMesh(tree.mesh, tree.collision_mesh, pos,
+            Quaternion(Ogre::Degree(tree.yaw), Vector3::UNIT_Y), Vector3(tree.scale, tree.scale, tree.scale), nullptr, &painted.collision_tris);
+    }
+
+    m_painted_trees[id] = std::move(painted);
+    return id;
+}
+
+void TerrainObjectManager::RemovePaintedTree(int id)
+{
+    auto found = m_painted_trees.find(id);
+    if (found == m_painted_trees.end())
+        return;
+
+    TreeLayer* layer = this->GetTreeLayer(found->second.def.mesh);
+    if (layer)
+    {
+        layer->loader->deleteTrees(Vector3(found->second.def.x, 0.f, found->second.def.z), 0.1f);
+    }
+    for (int tri : found->second.collision_tris)
+    {
+        terrainManager->GetCollisions()->removeCollisionTri(tri);
+    }
+    m_painted_trees.erase(found);
+}
+
+void TerrainObjectManager::ReloadVegetation()
+{
+    for (Forests::PagedGeometry* geom : m_paged_geometry)
+    {
+        geom->reloadGeometry();
+    }
+
+    // Collision of the painted trees follows the ground
+    std::map<int, PaintedTree> trees = m_painted_trees;
+    for (auto const& pair : trees)
+    {
+        if (!pair.second.collision_tris.empty())
+        {
+            this->RemovePaintedTree(pair.first);
+            this->AddPaintedTree(pair.second.def, pair.first);
+        }
     }
 }

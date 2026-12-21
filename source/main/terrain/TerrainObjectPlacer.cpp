@@ -1,0 +1,349 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "TerrainObjectPlacer.h"
+
+#include "Application.h"
+#include "GameContext.h"
+#include "GfxScene.h"
+#include "ODefFileFormat.h"
+#include "Terrain.h"
+#include "TerrainObjectManager.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+
+using namespace RoR;
+using Ogre::Vector3;
+
+static const float SNAP_DISTANCE = 15.f;
+static const float DELETE_DISTANCE = 15.f;
+static const float RAIL_HEIGHT = 0.4f;   //!< Above the ground, for pieces which don't snap
+
+/// An end of a rail piece in the piece's own frame (the node's local frame: X, Z horizontal)
+struct RailEnd
+{
+    float x, z;
+    float heading; //!< Degrees, outward; 0 is +X, 90 is -Z
+};
+
+/// Ends measured from the meshes of the rail pieces shipped with the game
+static std::map<std::string, std::vector<RailEnd>> const& GetRailTable()
+{
+    static const std::map<std::string, std::vector<RailEnd>> table = []
+    {
+        std::map<std::string, std::vector<RailEnd>> t;
+        for (int length : {1, 5, 10, 50, 100})
+        {
+            const float half = length * 0.5f;
+            t[fmt::format("rail1t{}mstrt", length)] = { {half, 0.f, 0.f}, {-half, 0.f, 180.f} };
+        }
+        t["rail1t5mstrtbuffer"] = { {2.5f, 0.f, 0.f}, {-2.5f, 0.f, 180.f} };
+
+        // Curves: start position, radius and angle
+        struct Curve { const char* name; float start, radius, angle; };
+        for (Curve const& c : { Curve{"rail1t75r10d", 0.f, 75.f, 10.f}, Curve{"rail1t75r45d", 31.07f, 75.f, 45.f},
+                                Curve{"rail1t150r10d", 0.f, 150.f, 10.f}, Curve{"rail1t150r45d", 62.13f, 150.f, 45.f} })
+        {
+            const float rad = Ogre::Math::DegreesToRadians(c.angle);
+            t[c.name] = { {c.start, 0.f, 0.f},
+                          {c.start - c.radius * std::sin(rad), c.radius * (1.f - std::cos(rad)), 180.f + c.angle} };
+        }
+        t["rail1t500r10d"] = { {43.58f, 1.90f, -5.f}, {-43.58f, 1.90f, 185.f} };
+
+        // Turnouts: toe, straight end, diverging end
+        t["rail1tPnt190r634dL"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, 1.83f, 186.34f} };
+        t["rail1tPnt190r634dR"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, -1.83f, 173.66f} };
+        return t;
+    }();
+    return table;
+}
+
+static Ogre::Quaternion YawRotation(float degrees)
+{
+    return Ogre::Quaternion(Ogre::Degree(degrees), Vector3::UNIT_Y);
+}
+
+struct TerrainObjectPlacer::PlaceCommand: public TerrainEditCommand
+{
+    PlaceCommand(TerrainObjectPlacer& placer, Placement const& p, bool is_removal):
+        owner(placer), placement(p), removal(is_removal) {}
+
+    void Undo() override { this->Apply(removal); }
+    void Redo() override { this->Apply(!removal); }
+
+    void Apply(bool add)
+    {
+        if (add)
+            owner.Place(placement);
+        else
+            App::GetGameContext()->GetTerrain()->getObjectManager()->destroyObject(placement.instance_name);
+    }
+
+    TerrainObjectPlacer& owner;
+    Placement            placement;
+    bool                 removal;
+};
+
+std::vector<std::string> const& TerrainObjectPlacer::GetRailNames()
+{
+    static const std::vector<std::string> names = []
+    {
+        std::vector<std::string> list;
+        for (auto const& pair : GetRailTable()) { list.push_back(pair.first); }
+        return list;
+    }();
+    return names;
+}
+
+std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
+{
+    if (m_object_names.empty())
+    {
+        // The objects shipped with the game, and those of the terrain itself
+        Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+        std::vector<std::string> groups = { App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup() };
+        try
+        {
+            groups.push_back(resources.findGroupContainingResource("rail1t10mstrt.odef"));
+        }
+        catch (Ogre::Exception const&) {}
+
+        std::set<std::string> names;
+        for (std::string const& group : groups)
+        {
+            Ogre::StringVectorPtr files = resources.findResourceNames(group, "*.odef");
+            for (std::string const& file : *files)
+            {
+                names.insert(file.substr(0, file.size() - 5));
+            }
+        }
+        m_object_names.assign(names.begin(), names.end());
+    }
+    return m_object_names;
+}
+
+void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    const std::string& name = rails ? rail_name : object_name;
+
+    if (input.cursor_valid && input.shift)
+    {
+        this->DestroyGhost();
+        if (input.pressed)
+        {
+            float nearest = DELETE_DISTANCE;
+            TerrainEditorObjectID_t found = TERRAINEDITOROBJECTID_INVALID;
+            TerrainEditorObjectPtrVec const& list = objects->GetEditorObjects();
+            for (int i = 0; i < static_cast<int>(list.size()); i++)
+            {
+                const Vector3 pos = list[i]->getPosition();
+                const float distance = Ogre::Vector2(pos.x - input.cursor.x, pos.z - input.cursor.z).length();
+                if (list[i]->static_object_node && distance < nearest)
+                {
+                    nearest = distance;
+                    found = i;
+                }
+            }
+            if (found != TERRAINEDITOROBJECTID_INVALID)
+            {
+                this->Delete(found);
+            }
+        }
+        return;
+    }
+
+    if (!input.cursor_valid || name.empty())
+    {
+        this->DestroyGhost();
+        return;
+    }
+
+    Placement placement;
+    if (rails)
+    {
+        placement = this->SnapRail(input.cursor);
+    }
+    else
+    {
+        placement.odef = name;
+        placement.position = input.cursor;
+        placement.rotation = Vector3(0.f, yaw, 0.f);
+    }
+    this->UpdateGhost(placement);
+
+    if (input.pressed)
+    {
+        // The prefix keeps the generated name out of the .tobj file
+        do
+        {
+            placement.instance_name = fmt::format("auto^editor:{}", m_next_instance++);
+        }
+        while (std::any_of(objects->GetEditorObjects().begin(), objects->GetEditorObjects().end(),
+            [&placement](TerrainEditorObjectPtr const& o) { return o->instance_name == placement.instance_name; }));
+        placement.type = "";
+        placement.tobj_cache_id = objects->GetEditorTobjIndex();
+        const size_t count = objects->GetEditorObjects().size();
+        this->Place(placement);
+        if (objects->GetEditorObjects().size() > count)
+        {
+            m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
+        }
+    }
+}
+
+void TerrainObjectPlacer::Delete(TerrainEditorObjectID_t id)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    TerrainEditorObjectPtr object = objects->GetEditorObjects()[id];
+    if (!object->static_object_node)
+        return; // Preloaded vehicles are not handled here
+
+    // `destroyObject()` goes by name, so it must be this object's alone
+    TerrainEditorObjectPtrVec const& list = objects->GetEditorObjects();
+    if (object->instance_name.empty() || std::count_if(list.begin(), list.end(),
+        [&object](TerrainEditorObjectPtr const& o) { return o->instance_name == object->instance_name; }) > 1)
+    {
+        object->instance_name = fmt::format("auto^editor:{}", m_next_instance++);
+    }
+
+    Placement placement;
+    placement.odef = object->name;
+    placement.instance_name = object->instance_name;
+    placement.type = object->type;
+    placement.comments = object->tobj_comments;
+    placement.position = object->position;
+    placement.rotation = object->rotation;
+    placement.rendering_distance = object->rendering_distance;
+    placement.tobj_cache_id = object->tobj_cache_id;
+
+    objects->destroyObject(placement.instance_name);
+    m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/true));
+}
+
+void TerrainObjectPlacer::Place(Placement const& p)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    objects->RestoreEditorObject(p.tobj_cache_id, p.odef, p.position, p.rotation, p.instance_name, p.type, p.comments, p.rendering_distance);
+}
+
+TerrainObjectPlacer::Placement TerrainObjectPlacer::SnapRail(Vector3 const& cursor) const
+{
+    auto const& table = GetRailTable();
+    std::vector<RailEnd> const& ends = table.at(rail_name);
+    RailEnd const& attach = ends[rail_end % ends.size()];
+
+    // Collect the ends of the rails on the terrain; an end which meets another one is taken
+    struct WorldEnd { Vector3 position; float heading; };
+    std::vector<WorldEnd> world_ends;
+    for (TerrainEditorObjectPtr const& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
+    {
+        auto found = table.find(object->name);
+        if (found == table.end() || !object->static_object_node)
+            continue;
+
+        for (RailEnd const& end : found->second)
+        {
+            const float object_yaw = object->rotation.y;
+            world_ends.push_back({ object->position + YawRotation(object_yaw) * Vector3(end.x, 0.f, end.z), end.heading + object_yaw });
+        }
+    }
+
+    float nearest = SNAP_DISTANCE;
+    WorldEnd const* target = nullptr;
+    for (WorldEnd const& end : world_ends)
+    {
+        const float distance = Ogre::Vector2(end.position.x - cursor.x, end.position.z - cursor.z).length();
+        const bool taken = std::any_of(world_ends.begin(), world_ends.end(), [&end](WorldEnd const& other)
+            { return &other != &end && other.position.distance(end.position) < 0.5f; });
+        if (distance < nearest && !taken)
+        {
+            nearest = distance;
+            target = &end;
+        }
+    }
+
+    Placement placement;
+    placement.odef = rail_name;
+    if (target)
+    {
+        const float piece_yaw = target->heading + 180.f - attach.heading;
+        placement.rotation = Vector3(0.f, piece_yaw, 0.f);
+        placement.position = target->position - YawRotation(piece_yaw) * Vector3(attach.x, 0.f, attach.z);
+    }
+    else
+    {
+        placement.rotation = Vector3(0.f, yaw, 0.f);
+        placement.position = cursor + Vector3(0.f, RAIL_HEIGHT, 0.f);
+    }
+    return placement;
+}
+
+void TerrainObjectPlacer::UpdateGhost(Placement const& placement)
+{
+    Ogre::SceneManager* scene = App::GetGfxScene()->GetSceneManager();
+    if (m_ghost_name != placement.odef)
+    {
+        this->DestroyGhost();
+        m_ghost_name = placement.odef;
+        ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(placement.odef);
+        if (odef && odef->header.mesh_name != "none")
+        {
+            try
+            {
+                m_ghost_entity = scene->createEntity(odef->header.mesh_name, App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup());
+                m_ghost_entity->setCastShadows(false);
+                m_ghost_node = scene->getRootSceneNode()->createChildSceneNode();
+                m_ghost_node->setScale(odef->header.scale);
+                m_ghost_node->attachObject(m_ghost_entity);
+            }
+            catch (...)
+            {
+                RoR::HandleGenericException(fmt::format("Preview of object '{}'", placement.odef));
+            }
+        }
+    }
+
+    if (m_ghost_node)
+    {
+        // Same transform as `TerrainObjectManager::LoadTerrainObject()`
+        Vector3 const& rot = placement.rotation;
+        m_ghost_node->setPosition(placement.position);
+        m_ghost_node->setOrientation(Ogre::Quaternion(Ogre::Degree(rot.x), Vector3::UNIT_X) * YawRotation(rot.y)
+            * Ogre::Quaternion(Ogre::Degree(rot.z), Vector3::UNIT_Z));
+        m_ghost_node->pitch(Ogre::Degree(-90));
+    }
+}
+
+void TerrainObjectPlacer::DestroyGhost()
+{
+    Ogre::SceneManager* scene = App::GetGfxScene()->GetSceneManager();
+    if (m_ghost_node)
+    {
+        scene->destroySceneNode(m_ghost_node);
+        m_ghost_node = nullptr;
+    }
+    if (m_ghost_entity)
+    {
+        scene->destroyEntity(m_ghost_entity);
+        m_ghost_entity = nullptr;
+    }
+    m_ghost_name.clear();
+}

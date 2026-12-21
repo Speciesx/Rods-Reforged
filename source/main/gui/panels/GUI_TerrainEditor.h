@@ -17,11 +17,14 @@
 */
 
 /// @file
-/// @brief Window of the terrain editor: brush, undo and saving.
+/// @brief Window of the terrain editor: tools, undo and saving.
 
 #pragma once
 
 #include "Application.h"
+#include "GUI_TerrainEditorThumbnails.h"
+
+#include <string>
 
 namespace RoR {
 namespace GUI {
@@ -36,11 +39,21 @@ public:
 
 private:
     void DrawBrushControls();
+    void DrawShapeControls();
+    void DrawPaintControls();
+    void DrawObjectControls();
+    void DrawRailControls();
+    void DrawTreeControls();
+    void DrawRoadControls();
     void DrawSaveControls();
-    void DrawBrushOutline();
+    void DrawCursorOutline();
 
-    bool m_is_hovered = false;
-    bool m_save_prompt = false;
+    TerrainEditorThumbnails m_thumbnails;
+    std::string             m_thumbnails_terrain; //!< Resource group the previews were made from
+    char                    m_search[100] = {};
+    int                     m_category = 0;
+    bool                    m_is_hovered = false;
+    bool                    m_save_prompt = false;
 };
 
 } // namespace GUI

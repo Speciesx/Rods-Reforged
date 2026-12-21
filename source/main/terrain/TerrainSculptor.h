@@ -17,13 +17,12 @@
 */
 
 /// @file
-/// @brief Height editing of the loaded terrain with a brush, with undo (terrain editor).
+/// @brief Height editing of the loaded terrain with a brush (terrain editor).
 
 #pragma once
 
-#include "Application.h"
+#include "TerrainEditorTool.h"
 
-#include <Ogre.h>
 #include <Terrain/OgreTerrain.h>
 
 #include <map>
@@ -34,46 +33,29 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
-enum class TerrainBrushTool  { RAISE, LOWER, SMOOTH, FLATTEN };
-enum class TerrainBrushShape { CIRCLE, SQUARE, NOISE };
-
-struct TerrainBrush
-{
-    TerrainBrushTool  tool = TerrainBrushTool::RAISE;
-    TerrainBrushShape shape = TerrainBrushShape::CIRCLE;
-    float             radius = 15.f;    //!< meters
-    float             strength = 0.4f;  //!< 0 - 1
-    float             softness = 0.6f;  //!< 0 - 1, part of the radius which fades out
-};
+enum class TerrainSculptMode { RAISE, LOWER, SMOOTH, FLATTEN };
 
 /// Edits the heights of the OGRE terrain pages in place; the collision code reads the same data.
-/// Nothing is written to disk here, see `TerrainHeightWriter`.
-class TerrainSculptor
+/// Nothing is written to disk here, see `TerrainSaveWriter`.
+class TerrainSculptor: public TerrainTool
 {
 public:
-    static const float RADIUS_MIN;
-    static const float RADIUS_MAX;
+    using TerrainTool::TerrainTool;
 
-    TerrainBrush brush;
+    TerrainSculptMode mode = TerrainSculptMode::RAISE;
 
-    /// Applies the brush while the left mouse button is held over the terrain
-    void Update(float dt);
-    void EndStroke();
+    void Update(TerrainEditorInput const& input, float dt) override;
+    void EndStroke() override;
 
-    void Undo();
-    void Redo();
-    void RevertToSaved();
-    bool CanUndo() const { return !m_undo.empty(); }
-    bool CanRedo() const { return !m_redo.empty(); }
+    /// Sets the ground along the segments to the heights of their ends, as one undo step (used for roads)
+    void FlattenAlong(std::vector<Ogre::Vector3> const& path, float half_width, float shoulder);
 
-    bool HasUnsavedChanges() const { return this->GetStateId() != m_saved_id || m_stroke_active; }
-    void MarkSaved();
+    bool move_objects = true; //!< Objects from .tobj files follow the ground
 
-    /// Moves editor objects (from .tobj files) by the height change under them since the last save
-    void MoveObjectsWithGround();
-
-    /// Terrain point under the mouse cursor, updated by `Update()`
-    bool GetCursor(Ogre::Vector3& out_position) const;
+    void MarkSaved() { m_unsaved_heights = false; }
+    bool HasUnsavedHeights() const { return m_unsaved_heights; }
+    /// True once after the ground changed; trees and grass then need to be rebuilt
+    bool TakeGroundChange() { const bool changed = m_ground_changed; m_ground_changed = false; return changed; }
 
 private:
     struct PageEdit
@@ -84,34 +66,24 @@ private:
         std::vector<float> after;
     };
 
-    struct Stroke
-    {
-        int                   id = 0;
-        std::vector<PageEdit> pages;
-    };
+    struct HeightCommand;
+    friend struct HeightCommand;
+    struct Change { Ogre::Terrain* page; int x, y; float height; };
+
+    void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
+    void ApplyChanges(std::vector<Change> const& changes);
+    void WritePage(PageEdit const& edit, std::vector<float> const& heights);
+    static void LiftActorsAboveGround(std::vector<PageEdit> const& edits, bool undone);
+    static void MoveObjectsWithGround(std::vector<PageEdit> const& edits, bool undone);
 
     typedef std::map<Ogre::Terrain*, std::vector<float>> PageHeightsMap;
 
-    void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
-    void WritePage(PageEdit const& edit, std::vector<float> const& heights);
-    void LiftActorsAboveGround(Stroke const& stroke, bool undone);
-    int  GetStateId() const { return m_undo.empty() ? m_base_id : m_undo.back().id; }
-
-    std::vector<Stroke> m_undo;
-    std::vector<Stroke> m_redo;
-    int                 m_next_id = 1;
-    int                 m_base_id = 0;   //!< State below the oldest undo step
-    int                 m_saved_id = 0;
-
-    PageHeightsMap                    m_saved_heights;  //!< Pages as they are on disk, copied before their first edit
-    PageHeightsMap                    m_stroke_heights; //!< Pages as they were when the current stroke began
+    PageHeightsMap                       m_stroke_heights; //!< Pages as they were when the current stroke began
     std::map<Ogre::Terrain*, Ogre::Rect> m_stroke_rects;
-    bool                              m_stroke_active = false;
-    float                             m_flatten_height = 0.f;
-
-    bool          m_mouse_was_down = false;
-    bool          m_cursor_valid = false;
-    Ogre::Vector3 m_cursor = Ogre::Vector3::ZERO;
+    bool                                 m_stroke_active = false;
+    bool                                 m_ground_changed = false;
+    bool                                 m_unsaved_heights = false;
+    float                                m_flatten_height = 0.f;
 };
 
 /// @} // addtogroup Terrain

@@ -1876,8 +1876,8 @@ int main(int argc, char *argv[])
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
                                                           _L("Entered terrain editing mode"));
 
-                            const std::string hint = App::GetGameContext()->GetTerrain()->GetTerrainEditor()->IsSculptMode()
-                                ? _L("Choose 'Select objects' in the editor window to move objects")
+                            const std::string hint = App::GetGameContext()->GetTerrain()->GetTerrainEditor()->GetMode() != TerrainEditorMode::SELECT
+                                ? _L("Choose a tool in the editor window, 'Select' moves objects")
                                 : fmt::format(fmt::runtime(_L("Press {} or middle mouse click to select an object")),
                                     App::GetInputEngine()->getEventCommandTrimmed(EV_COMMON_ENTER_OR_EXIT_TRUCK));
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
@@ -1900,7 +1900,7 @@ int main(int argc, char *argv[])
                         {
                             App::GetGameContext()->GetTerrain()->GetTerrainEditor()->WriteSeparateOutputFile(); // Always write 'editor_out.log'
                             App::GetGameContext()->GetTerrain()->GetTerrainEditor()->ClearSelectedObject();
-                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->EndSculptStroke();
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->Deactivate();
                             for (ActorPtr& actor: App::GetGameContext()->GetActorManager()->GetActors())
                             {
                                 if (!actor->ar_muted_by_peeropt)

@@ -127,6 +127,18 @@ struct TObjEntry
 };
 
 // -----------------------------------------------------------------------------
+/// 'editor_tree': one tree at a fixed place, planted with the terrain editor
+struct TObjTreeInstance
+{
+    float       x = 0.f;
+    float       z = 0.f;
+    float       yaw = 0.f;      //!< Degrees
+    float       scale = 1.f;
+    std::string mesh;
+    std::string collision_mesh; //!< Empty: no collision
+};
+
+// -----------------------------------------------------------------------------
 struct TObjDocument
 {
     TObjDocument():
@@ -139,6 +151,7 @@ struct TObjDocument
     bool                          grid_enabled;
     bool                          rot_yxz;
     std::vector<TObjTree>         trees;
+    std::vector<TObjTreeInstance> tree_instances;
     std::vector<TObjGrass>        grass;
     std::vector<TObjVehicle>      vehicles;
     std::vector<TObjEntry>        objects;
@@ -162,6 +175,7 @@ private:
     void                       ProcessProceduralLine();
     void                       ProcessGridLine();
     void                       ProcessTreesLine();
+    void                       ProcessTreeInstanceLine();
     void                       ProcessGrassLine();
     void                       ProcessActorObject(const TObjEntry& object);
     void                       ProcessRoadObject(const TObjEntry& object);

@@ -28,9 +28,11 @@
 
 #include <Ogre.h>
 #include <Terrain/OgreTerrain.h>
+#include <Terrain/OgreTerrainLayerBlendMap.h>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -100,7 +102,51 @@ static std::string SetConfigValues(std::string const& text, std::vector<std::pai
     return result;
 }
 
-bool RoR::WriteTerrainHeights(std::string const& resource_group)
+/// Writes the blend map as a grayscale image, channel 'R'
+static void WriteBlendMap(Ogre::Terrain* page, int layer, std::string const& filename, std::string const& resource_group)
+{
+    const int size = page->getLayerBlendMapSize();
+    float const* values = page->getLayerBlendMap(static_cast<uint8>(layer))->getBlendPointer();
+    std::vector<uchar> pixels(static_cast<size_t>(size) * size * 3);
+    for (size_t i = 0; i < pixels.size(); i++)
+    {
+        pixels[i] = static_cast<uchar>(Ogre::Math::Clamp(values[i / 3], 0.f, 1.f) * 255.f + 0.5f);
+    }
+    Ogre::Image image;
+    image.loadDynamicImage(pixels.data(), size, size, 1, Ogre::PF_BYTE_RGB);
+    const std::string encoded = image.encode("png")->getAsString();
+    WriteFile(filename, resource_group, encoded.data(), encoded.size());
+}
+
+/// Points the layer lines of an .otc page file at the new blend maps
+static void SetBlendMapFiles(std::vector<std::string>& lines, std::map<int, std::string> const& files)
+{
+    int layer = -1;
+    for (size_t i = 2; i < lines.size(); i++) // After the heightmap and the layer count
+    {
+        std::string line = lines[i];
+        Ogre::StringUtil::trim(line);
+        if (line.empty() || line[0] == ';' || line[0] == '/')
+            continue;
+
+        layer++;
+        auto found = files.find(layer);
+        if (found == files.end())
+            continue;
+
+        Ogre::StringVector args = Ogre::StringUtil::split(line, ",");
+        for (std::string& arg : args)
+        {
+            Ogre::StringUtil::trim(arg);
+        }
+        args.resize(6);
+        // The image already contains the layer's alpha
+        lines[i] = fmt::format("{}, {}, {}, {}, R, 1.0\n", args[0], args[1], args[2], found->second);
+    }
+}
+
+bool RoR::WriteTerrainData(std::string const& resource_group, bool write_heights,
+    std::set<TerrainPainter::MapKey> const& painted_maps)
 {
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
     TerrainGeometryManager* geometry = terrain->getGeometryManager();
@@ -130,11 +176,13 @@ bool RoR::WriteTerrainHeights(std::string const& resource_group)
 
     try
     {
-        std::vector<std::pair<std::string, std::string>> master_values = {
-            {"disableCaching", "1"},
-            {"Flat", "0"},
-            {"WorldSizeY", TOSTRING(world_size_y)},
-        };
+        // The terrain cache would hide the changes
+        std::vector<std::pair<std::string, std::string>> master_values = { {"disableCaching", "1"} };
+        if (write_heights)
+        {
+            master_values.push_back({"Flat", "0"});
+            master_values.push_back({"WorldSizeY", TOSTRING(world_size_y)});
+        }
 
         for (OTCPage& page : spec->pages)
         {
@@ -142,44 +190,65 @@ bool RoR::WriteTerrainHeights(std::string const& resource_group)
             if (!instance)
                 continue;
 
-            // The image's top row is the terrain's last row
-            const int size = instance->getSize();
-            float const* heights = instance->getHeightData();
-            std::vector<uint16_t> raw(static_cast<size_t>(size) * size);
-            for (int row = 0; row < size; row++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    const float height = heights[(size - 1 - row) * size + x] / world_size_y;
-                    raw[row * size + x] = static_cast<uint16_t>(Ogre::Math::Clamp(height, 0.f, 1.f) * 65535.f + 0.5f);
-                }
-            }
-
-            const std::string raw_filename = fmt::format("{}-editor-{}-{}.raw", spec->cache_filename_base, page.pos_x, page.pos_z);
-            WriteFile(raw_filename, resource_group, raw.data(), raw.size() * sizeof(uint16_t));
-
-            // First line of the page file is the heightmap
             std::vector<std::string> lines = SplitLines(ReadTextFile(page.pageconf_filename, resource_group));
             if (lines.empty())
             {
-                lines.push_back("\n0\n");
+                lines.push_back("\n");
+                lines.push_back("0\n");
             }
-            const size_t eol = lines[0].find_first_of("\r\n");
-            lines[0] = raw_filename + ((eol == std::string::npos) ? "\n" : lines[0].substr(eol));
+
+            if (write_heights)
+            {
+                // The image's top row is the terrain's last row
+                const int size = instance->getSize();
+                float const* heights = instance->getHeightData();
+                std::vector<uint16_t> raw(static_cast<size_t>(size) * size);
+                for (int row = 0; row < size; row++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        const float height = heights[(size - 1 - row) * size + x] / world_size_y;
+                        raw[row * size + x] = static_cast<uint16_t>(Ogre::Math::Clamp(height, 0.f, 1.f) * 65535.f + 0.5f);
+                    }
+                }
+
+                const std::string raw_filename = fmt::format("{}-editor-{}-{}.raw", spec->cache_filename_base, page.pos_x, page.pos_z);
+                WriteFile(raw_filename, resource_group, raw.data(), raw.size() * sizeof(uint16_t));
+
+                // First line of the page file is the heightmap
+                const size_t eol = lines[0].find_first_of("\r\n");
+                lines[0] = raw_filename + ((eol == std::string::npos) ? "\n" : lines[0].substr(eol));
+
+                const std::string base = fmt::format("Heightmap.{}.{}", page.pos_x, page.pos_z);
+                master_values.push_back({base + ".raw.size", TOSTRING(size)});
+                master_values.push_back({base + ".raw.bpp", "2"});
+                master_values.push_back({base + ".flipX", "0"});
+                master_values.push_back({base + ".flipY", "0"});
+                page.heightmap_filename = raw_filename;
+            }
+
+            // All layers of a painted page are written: the terrain loader stops at a layer without a blend map
+            const bool painted = std::any_of(painted_maps.begin(), painted_maps.end(),
+                [instance](TerrainPainter::MapKey const& key) { return key.first == instance; });
+            if (painted)
+            {
+                std::map<int, std::string> blend_files;
+                for (int layer = 1; layer < instance->getLayerCount(); layer++)
+                {
+                    const std::string filename = fmt::format("{}-editor-blend-{}-{}-{}.png",
+                        spec->cache_filename_base, page.pos_x, page.pos_z, layer);
+                    WriteBlendMap(instance, layer, filename, resource_group);
+                    blend_files[layer] = filename;
+                }
+                SetBlendMapFiles(lines, blend_files);
+            }
+
             std::string page_config;
             for (std::string const& line : lines)
             {
                 page_config += line;
             }
             WriteFile(page.pageconf_filename, resource_group, page_config.data(), page_config.size());
-
-            const std::string base = fmt::format("Heightmap.{}.{}", page.pos_x, page.pos_z);
-            master_values.push_back({base + ".raw.size", TOSTRING(size)});
-            master_values.push_back({base + ".raw.bpp", "2"});
-            master_values.push_back({base + ".flipX", "0"});
-            master_values.push_back({base + ".flipY", "0"});
-
-            page.heightmap_filename = raw_filename;
         }
 
         const std::string master_filename = terrain->GetDef()->ogre_ter_conf_filename;
@@ -231,6 +300,46 @@ bool RoR::RenameTerrainProject(std::string const& resource_group, std::string co
     catch (...)
     {
         RoR::HandleGenericException("Creating terrain project", HANDLEGENERICEXCEPTION_CONSOLE);
+        return false;
+    }
+    return true;
+}
+
+bool RoR::RegisterTObjFile(std::string const& resource_group, std::string const& terrn2_filename, std::string const& tobj_filename)
+{
+    try
+    {
+        std::vector<std::string> lines = SplitLines(ReadTextFile(terrn2_filename, resource_group));
+        std::string terrn2;
+        bool found = false;
+        size_t insert_at = std::string::npos;
+        for (std::string const& line : lines)
+        {
+            found |= (LineKey(line) == tobj_filename);
+            terrn2 += line;
+            std::string trimmed = line;
+            Ogre::StringUtil::trim(trimmed);
+            if (trimmed == "[Objects]")
+            {
+                insert_at = terrn2.size();
+            }
+        }
+        if (found)
+            return true;
+
+        if (insert_at == std::string::npos)
+        {
+            terrn2 += "\n[Objects]\n" + tobj_filename + "=\n";
+        }
+        else
+        {
+            terrn2.insert(insert_at, tobj_filename + "=\n");
+        }
+        WriteFile(terrn2_filename, resource_group, terrn2.data(), terrn2.size());
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Saving terrain project", HANDLEGENERICEXCEPTION_CONSOLE);
         return false;
     }
     return true;

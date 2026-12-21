@@ -1,0 +1,77 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/// @file
+/// @brief Painting the ground textures (blend maps of the terrain layers) with a brush (terrain editor).
+
+#pragma once
+
+#include "TerrainEditorTool.h"
+
+#include <Terrain/OgreTerrain.h>
+
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace RoR {
+
+/// @addtogroup Terrain
+/// @{
+
+class TerrainPainter: public TerrainTool
+{
+public:
+    using TerrainTool::TerrainTool;
+
+    int  layer = 1;              //!< Which texture to apply
+    bool erase = false;          //!< Also Shift
+    bool picking = false;        //!< Eyedropper: the next click selects the texture under the cursor
+
+    void Update(TerrainEditorInput const& input, float dt) override;
+    void EndStroke() override;
+
+    /// Texture names of the terrain, empty if the terrain has a custom material
+    std::vector<std::string> GetLayerNames() const;
+
+    typedef std::pair<Ogre::Terrain*, int> MapKey; //!< Page and layer (1 and up)
+    std::set<MapKey> const& GetUnsavedMaps() const { return m_unsaved; }
+    void MarkSaved() { m_unsaved.clear(); }
+
+private:
+    struct MapEdit
+    {
+        MapKey             key;
+        std::vector<float> before;
+        std::vector<float> after;
+    };
+    struct PaintCommand;
+
+    void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
+    void PickLayer(Ogre::Vector3 const& position);
+    void WriteMap(MapKey const& key, std::vector<float> const& values);
+
+    std::map<MapKey, std::vector<float>> m_stroke_maps; //!< Blend maps as they were when the stroke began
+    std::set<MapKey>                     m_unsaved;
+    bool                                 m_stroke_active = false;
+};
+
+/// @} // addtogroup Terrain
+
+} // namespace RoR

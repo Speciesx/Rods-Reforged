@@ -130,6 +130,7 @@ set(SOURCE_FILES
         gui/panels/GUI_FrictionSettings.{h,cpp}
         gui/panels/GUI_SkySettings.{h,cpp}
         gui/panels/GUI_TerrainEditor.{h,cpp}
+        gui/panels/GUI_TerrainEditorThumbnails.{h,cpp}
         gui/panels/GUI_WaterSettings.{h,cpp}
         gui/panels/GUI_TopMenubar.{h,cpp}
         gui/panels/GUI_TextureToolWindow.{h,cpp}
@@ -217,6 +218,11 @@ set(SOURCE_FILES
         terrain/TerrainEditor.{h,cpp}
         terrain/TerrainHeightWriter.{h,cpp}
         terrain/TerrainSculptor.{h,cpp}
+        terrain/TerrainEditorTool.{h,cpp}
+        terrain/TerrainPainter.{h,cpp}
+        terrain/TerrainObjectPlacer.{h,cpp}
+        terrain/TerrainTreePainter.{h,cpp}
+        terrain/TerrainRoadBuilder.{h,cpp}
         terrain/TerrainGeometryManager.{h,cpp}
         terrain/Terrain.{h,cpp}
         terrain/TerrainObjectManager.{h,cpp}

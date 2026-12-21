@@ -20,12 +20,8 @@
 
 #include "Actor.h"
 #include "ActorManager.h"
-#include "CameraManager.h"
 #include "GameContext.h"
-#include "InputEngine.h"
-#include "OgreImGui.h"
 #include "Terrain.h"
-#include "TerrainEditor.h"
 #include "TerrainGeometryManager.h"
 #include "TerrainObjectManager.h"
 
@@ -35,12 +31,8 @@
 using namespace RoR;
 using namespace Ogre;
 
-const float TerrainSculptor::RADIUS_MIN = 2.f;
-const float TerrainSculptor::RADIUS_MAX = 200.f;
-
 static const float  RAISE_SPEED = 15.f;       //!< m/s at full strength
 static const float  BLEND_SPEED = 10.f;       //!< Smooth/flatten: share of the difference applied per second at full strength
-static const size_t UNDO_STEPS_MAX = 64;
 
 /// Position of a page's vertex grid in the world (`Ogre::Terrain::ALIGN_X_Z`: rows run towards -Z)
 struct PageGrid
@@ -58,100 +50,51 @@ struct PageGrid
     float VertexY(float world_z) const { return (bottom - world_z) / spacing; }
     bool  Contains(float vx, float vy) const { return vx >= 0.f && vy >= 0.f && vx <= size - 1 && vy <= size - 1; }
 
-    /// Bilinear sample of a copy of the page's heights
-    float Sample(float const* heights, float vx, float vy) const
-    {
-        const int x0 = std::min(static_cast<int>(vx), size - 2);
-        const int y0 = std::min(static_cast<int>(vy), size - 2);
-        const float fx = vx - x0;
-        const float fy = vy - y0;
-        const float bottom_row = heights[y0 * size + x0] * (1.f - fx) + heights[y0 * size + x0 + 1] * fx;
-        const float top_row = heights[(y0 + 1) * size + x0] * (1.f - fx) + heights[(y0 + 1) * size + x0 + 1] * fx;
-        return bottom_row * (1.f - fy) + top_row * fy;
-    }
-
     int   size;
     float spacing, left, bottom;
 };
 
-static float LatticeValue(int x, int z)
+struct TerrainSculptor::HeightCommand: public TerrainEditCommand
 {
-    uint32_t h = static_cast<uint32_t>(x) * 73856093u ^ static_cast<uint32_t>(z) * 19349663u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return (h & 0xFFFF) / 65535.f;
-}
+    HeightCommand(TerrainSculptor& sculptor, std::vector<PageEdit> page_edits, bool with_objects):
+        owner(sculptor), pages(std::move(page_edits)), moved_objects(with_objects) {}
 
-static float ValueNoise(float x, float z)
-{
-    const int x0 = static_cast<int>(std::floor(x));
-    const int z0 = static_cast<int>(std::floor(z));
-    const float fx = x - x0;
-    const float fz = z - z0;
-    const float a = LatticeValue(x0, z0) * (1.f - fx) + LatticeValue(x0 + 1, z0) * fx;
-    const float b = LatticeValue(x0, z0 + 1) * (1.f - fx) + LatticeValue(x0 + 1, z0 + 1) * fx;
-    return a * (1.f - fz) + b * fz;
-}
+    void Undo() override { this->Apply(true); }
+    void Redo() override { this->Apply(false); }
 
-/// How strongly the brush acts at the given offset from its center, 0 - 1
-static float BrushWeight(TerrainBrush const& brush, float dx, float dz, float world_x, float world_z)
-{
-    const float distance = (brush.shape == TerrainBrushShape::SQUARE)
-        ? std::max(std::abs(dx), std::abs(dz)) / brush.radius
-        : std::sqrt(dx * dx + dz * dz) / brush.radius;
-    if (distance >= 1.f)
-        return 0.f;
-
-    float weight = 1.f;
-    const float inner = 1.f - brush.softness;
-    if (distance > inner)
+    void Apply(bool undo)
     {
-        const float t = (1.f - distance) / (1.f - inner);
-        weight = t * t * (3.f - 2.f * t);
-    }
-
-    if (brush.shape == TerrainBrushShape::NOISE)
-    {
-        const float cell = std::max(brush.radius * 0.25f, 1.f);
-        weight *= ValueNoise(world_x / cell, world_z / cell);
-    }
-    return weight;
-}
-
-void TerrainSculptor::Update(float dt)
-{
-    TerrainGeometryManager* geometry = App::GetGameContext()->GetTerrain()->getGeometryManager();
-    ImGuiIO& io = ImGui::GetIO();
-
-    m_cursor_valid = false;
-    if (!io.WantCaptureMouse && !App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Right))
-    {
-        const ImVec2 mouse = io.MousePos / io.DisplaySize;
-        const Ogre::Ray ray = App::GetCameraManager()->GetCamera()->getCameraToViewportRay(mouse.x, mouse.y);
-        const Ogre::TerrainGroup::RayResult result = geometry->getTerrainGroup()->rayIntersects(ray);
-        if (result.hit)
+        for (PageEdit const& edit : pages)
         {
-            m_cursor = result.position;
-            m_cursor_valid = true;
+            owner.WritePage(edit, undo ? edit.before : edit.after);
+        }
+        TerrainSculptor::LiftActorsAboveGround(pages, undo);
+        if (moved_objects)
+        {
+            TerrainSculptor::MoveObjectsWithGround(pages, undo);
         }
     }
 
-    // A stroke must begin over the terrain, not on a window
-    const bool mouse_down = ImGui::IsMouseDown(0);
-    if (mouse_down && !m_mouse_was_down && m_cursor_valid)
+    TerrainSculptor&      owner;
+    std::vector<PageEdit> pages;
+    bool                  moved_objects;
+};
+
+void TerrainSculptor::Update(TerrainEditorInput const& input, float dt)
+{
+    if (input.pressed)
     {
         m_stroke_active = true;
-        m_flatten_height = m_cursor.y;
+        m_flatten_height = input.cursor.y;
     }
-    m_mouse_was_down = mouse_down;
 
-    if (!mouse_down)
+    if (!input.held)
     {
         this->EndStroke();
     }
-    else if (m_stroke_active && m_cursor_valid)
+    else if (m_stroke_active && input.cursor_valid)
     {
-        const bool invert = App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) || App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT);
-        this->ApplyBrush(m_cursor, invert, std::min(dt, 0.1f));
+        this->ApplyBrush(input.cursor, input.shift, std::min(dt, 0.1f));
     }
 }
 
@@ -160,13 +103,12 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
     TerrainGeometryManager* geometry = App::GetGameContext()->GetTerrain()->getGeometryManager();
     Ogre::TerrainGroup* group = geometry->getTerrainGroup();
 
-    TerrainBrushTool tool = brush.tool;
-    if (invert && tool == TerrainBrushTool::RAISE)
-        tool = TerrainBrushTool::LOWER;
-    else if (invert && tool == TerrainBrushTool::LOWER)
-        tool = TerrainBrushTool::RAISE;
+    TerrainSculptMode tool = mode;
+    if (invert && tool == TerrainSculptMode::RAISE)
+        tool = TerrainSculptMode::LOWER;
+    else if (invert && tool == TerrainSculptMode::LOWER)
+        tool = TerrainSculptMode::RAISE;
 
-    struct Change { Ogre::Terrain* page; int x, y; float height; };
     std::vector<Change> changes;
 
     // First compute all new heights from the unchanged terrain, then write them (matters for smoothing)
@@ -178,10 +120,10 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
             continue;
 
         const PageGrid grid(page);
-        const int x0 = std::max(0, static_cast<int>(std::ceil(grid.VertexX(center.x - brush.radius))));
-        const int x1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexX(center.x + brush.radius))));
-        const int y0 = std::max(0, static_cast<int>(std::ceil(grid.VertexY(center.z + brush.radius))));
-        const int y1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexY(center.z - brush.radius))));
+        const int x0 = std::max(0, static_cast<int>(std::ceil(grid.VertexX(center.x - m_brush.radius))));
+        const int x1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexX(center.x + m_brush.radius))));
+        const int y0 = std::max(0, static_cast<int>(std::ceil(grid.VertexY(center.z + m_brush.radius))));
+        const int y1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexY(center.z - m_brush.radius))));
 
         for (int y = y0; y <= y1; y++)
         {
@@ -189,7 +131,7 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
             {
                 const float wx = grid.WorldX(x);
                 const float wz = grid.WorldZ(y);
-                const float weight = BrushWeight(brush, wx - center.x, wz - center.z, wx, wz);
+                const float weight = m_brush.GetWeight(center, wx, wz);
                 if (weight <= 0.f)
                     continue;
 
@@ -197,16 +139,16 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
                 float result = height;
                 switch (tool)
                 {
-                case TerrainBrushTool::RAISE:
-                    result = height + weight * brush.strength * RAISE_SPEED * dt;
+                case TerrainSculptMode::RAISE:
+                    result = height + weight * m_brush.strength * RAISE_SPEED * dt;
                     break;
-                case TerrainBrushTool::LOWER:
-                    result = height - weight * brush.strength * RAISE_SPEED * dt;
+                case TerrainSculptMode::LOWER:
+                    result = height - weight * m_brush.strength * RAISE_SPEED * dt;
                     break;
-                case TerrainBrushTool::FLATTEN:
-                    result = height + (m_flatten_height - height) * std::min(1.f, weight * brush.strength * BLEND_SPEED * dt);
+                case TerrainSculptMode::FLATTEN:
+                    result = height + (m_flatten_height - height) * std::min(1.f, weight * m_brush.strength * BLEND_SPEED * dt);
                     break;
-                case TerrainBrushTool::SMOOTH:
+                case TerrainSculptMode::SMOOTH:
                 {
                     float sum = 0.f;
                     for (int dy = -1; dy <= 1; dy++)
@@ -219,7 +161,7 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
                                 : group->getHeightAtWorldPosition(grid.WorldX(nx), 0.f, grid.WorldZ(ny));
                         }
                     }
-                    result = height + (sum / 9.f - height) * std::min(1.f, weight * brush.strength * BLEND_SPEED * dt);
+                    result = height + (sum / 9.f - height) * std::min(1.f, weight * m_brush.strength * BLEND_SPEED * dt);
                     break;
                 }
                 }
@@ -233,9 +175,15 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
         }
     }
 
+    this->ApplyChanges(changes);
+}
+
+void TerrainSculptor::ApplyChanges(std::vector<Change> const& changes)
+{
     if (changes.empty())
         return;
 
+    m_ground_changed = m_unsaved_heights = true;
     for (Change const& change : changes)
     {
         const Ogre::Rect vertex(change.x, change.y, change.x + 1, change.y + 1);
@@ -244,7 +192,6 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
             float const* data = change.page->getHeightData();
             const size_t count = static_cast<size_t>(change.page->getSize()) * change.page->getSize();
             m_stroke_heights[change.page].assign(data, data + count);
-            m_saved_heights.insert(std::make_pair(change.page, m_stroke_heights[change.page])); // Keeps an existing copy
             m_stroke_rects[change.page] = vertex;
         }
         else
@@ -258,7 +205,7 @@ void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
     {
         pair.first->updateGeometry();
     }
-    geometry->NotifyHeightsEdited();
+    App::GetGameContext()->GetTerrain()->getGeometryManager()->NotifyHeightsEdited();
 }
 
 void TerrainSculptor::EndStroke()
@@ -267,7 +214,7 @@ void TerrainSculptor::EndStroke()
         return;
     m_stroke_active = false;
 
-    Stroke stroke;
+    std::vector<PageEdit> edits;
     for (auto& pair : m_stroke_rects)
     {
         PageEdit edit;
@@ -282,33 +229,80 @@ void TerrainSculptor::EndStroke()
             edit.after.insert(edit.after.end(), current + y * size + edit.rect.left, current + y * size + edit.rect.right);
         }
         edit.page->update(); // Normals, light map and composite map
-        stroke.pages.push_back(std::move(edit));
+        edits.push_back(std::move(edit));
     }
     m_stroke_rects.clear();
     m_stroke_heights.clear();
 
-    if (stroke.pages.empty())
+    if (edits.empty())
         return;
 
-    this->LiftActorsAboveGround(stroke, /*undone:*/false);
-
-    stroke.id = m_next_id++;
-    m_redo.clear();
-    m_undo.push_back(std::move(stroke));
-    if (m_undo.size() > UNDO_STEPS_MAX)
+    LiftActorsAboveGround(edits, /*undone:*/false);
+    if (move_objects)
     {
-        m_base_id = m_undo.front().id;
-        m_undo.erase(m_undo.begin());
+        MoveObjectsWithGround(edits, /*undone:*/false);
     }
+    m_history.Push(std::make_unique<HeightCommand>(*this, std::move(edits), move_objects));
+}
+
+void TerrainSculptor::FlattenAlong(std::vector<Vector3> const& path, float half_width, float shoulder)
+{
+    this->EndStroke();
+    if (path.size() < 2)
+        return;
+
+    Ogre::TerrainGroup* group = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
+    const float reach = half_width + shoulder;
+    std::vector<Change> changes;
+    Ogre::TerrainGroup::TerrainIterator itor = group->getTerrainIterator();
+    while (itor.hasMoreElements())
+    {
+        Ogre::Terrain* page = itor.getNext()->instance;
+        if (!page || !page->isLoaded())
+            continue;
+
+        const PageGrid grid(page);
+        for (int y = 0; y < grid.size; y++)
+        {
+            const float wz = grid.WorldZ(y);
+            for (int x = 0; x < grid.size; x++)
+            {
+                const float wx = grid.WorldX(x);
+                float nearest = reach;
+                float target = 0.f;
+                for (size_t i = 1; i < path.size(); i++)
+                {
+                    const Ogre::Vector2 a(path[i - 1].x, path[i - 1].z);
+                    const Ogre::Vector2 ab(path[i].x - a.x, path[i].z - a.y);
+                    const float t = Ogre::Math::Clamp((Ogre::Vector2(wx, wz) - a).dotProduct(ab) / std::max(ab.squaredLength(), 0.01f), 0.f, 1.f);
+                    const float distance = (a + ab * t - Ogre::Vector2(wx, wz)).length();
+                    if (distance < nearest)
+                    {
+                        nearest = distance;
+                        target = path[i - 1].y + (path[i].y - path[i - 1].y) * t;
+                    }
+                }
+                if (nearest >= reach)
+                    continue;
+
+                const float weight = (nearest <= half_width) ? 1.f : (reach - nearest) / shoulder;
+                const float height = page->getHeightAtPoint(x, y);
+                const float result = std::max(0.f, height + (target - height) * weight);
+                if (result != height)
+                {
+                    changes.push_back({page, x, y, result});
+                }
+            }
+        }
+    }
+
+    m_stroke_active = true;
+    this->ApplyChanges(changes);
+    this->EndStroke();
 }
 
 void TerrainSculptor::WritePage(PageEdit const& edit, std::vector<float> const& heights)
 {
-    // Keep what's on disk, also when the change comes from undo/redo after saving
-    float const* data = edit.page->getHeightData();
-    const size_t count = static_cast<size_t>(edit.page->getSize()) * edit.page->getSize();
-    m_saved_heights.insert(std::make_pair(edit.page, std::vector<float>(data, data + count))); // Keeps an existing copy
-
     size_t i = 0;
     for (int y = edit.rect.top; y < edit.rect.bottom; y++)
     {
@@ -317,72 +311,12 @@ void TerrainSculptor::WritePage(PageEdit const& edit, std::vector<float> const& 
             edit.page->setHeightAtPoint(x, y, heights[i++]);
         }
     }
+    m_ground_changed = m_unsaved_heights = true;
     edit.page->update();
     App::GetGameContext()->GetTerrain()->getGeometryManager()->NotifyHeightsEdited();
 }
 
-void TerrainSculptor::Undo()
-{
-    this->EndStroke();
-    if (m_undo.empty())
-        return;
-
-    for (PageEdit const& edit : m_undo.back().pages)
-    {
-        this->WritePage(edit, edit.before);
-    }
-    this->LiftActorsAboveGround(m_undo.back(), /*undone:*/true);
-    m_redo.push_back(std::move(m_undo.back()));
-    m_undo.pop_back();
-}
-
-void TerrainSculptor::Redo()
-{
-    this->EndStroke();
-    if (m_redo.empty())
-        return;
-
-    for (PageEdit const& edit : m_redo.back().pages)
-    {
-        this->WritePage(edit, edit.after);
-    }
-    this->LiftActorsAboveGround(m_redo.back(), /*undone:*/false);
-    m_undo.push_back(std::move(m_redo.back()));
-    m_redo.pop_back();
-}
-
-void TerrainSculptor::RevertToSaved()
-{
-    this->EndStroke();
-
-    Stroke revert; // Not an undo step, only tells which ground moved
-    for (auto& pair : m_saved_heights)
-    {
-        PageEdit edit;
-        edit.page = pair.first;
-        const int size = edit.page->getSize();
-        edit.rect = Ogre::Rect(0, 0, size, size);
-        float const* current = edit.page->getHeightData();
-        edit.before.assign(current, current + static_cast<size_t>(size) * size);
-        edit.after = pair.second;
-        this->WritePage(edit, edit.after);
-        revert.pages.push_back(std::move(edit));
-    }
-    this->LiftActorsAboveGround(revert, /*undone:*/false);
-
-    m_undo.clear();
-    m_redo.clear();
-    m_base_id = m_saved_id;
-    m_saved_heights.clear();
-}
-
-void TerrainSculptor::MarkSaved()
-{
-    m_saved_id = this->GetStateId();
-    m_saved_heights.clear();
-}
-
-void TerrainSculptor::LiftActorsAboveGround(Stroke const& stroke, bool undone)
+void TerrainSculptor::LiftActorsAboveGround(std::vector<PageEdit> const& edits, bool undone)
 {
     ActorManager* actor_manager = App::GetGameContext()->GetActorManager();
     actor_manager->SyncWithSimThread();
@@ -396,7 +330,7 @@ void TerrainSculptor::LiftActorsAboveGround(Stroke const& stroke, bool undone)
                 continue;
 
             const Ogre::Vector3 pos = actor->ar_nodes[i].AbsPosition;
-            for (PageEdit const& edit : stroke.pages)
+            for (PageEdit const& edit : edits)
             {
                 const PageGrid grid(edit.page);
                 const int x = static_cast<int>(std::floor(grid.VertexX(pos.x) + 0.5f));
@@ -422,35 +356,42 @@ void TerrainSculptor::LiftActorsAboveGround(Stroke const& stroke, bool undone)
     }
 }
 
-void TerrainSculptor::MoveObjectsWithGround()
+void TerrainSculptor::MoveObjectsWithGround(std::vector<PageEdit> const& edits, bool undone)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     for (TerrainEditorObjectPtr& object : objects->GetEditorObjects())
     {
-        if (object->tobj_cache_id < 0)
+        if (object->tobj_cache_id < 0 || !object->static_object_node)
             continue;
 
         const Ogre::Vector3 pos = object->getPosition();
-        for (auto& pair : m_saved_heights)
+        for (PageEdit const& edit : edits)
         {
-            const PageGrid grid(pair.first);
+            const PageGrid grid(edit.page);
             const float vx = grid.VertexX(pos.x);
             const float vy = grid.VertexY(pos.z);
             if (!grid.Contains(vx, vy))
                 continue;
 
-            const float change = grid.Sample(pair.first->getHeightData(), vx, vy) - grid.Sample(pair.second.data(), vx, vy);
+            // Bilinear sample of the height change, which is zero outside the edited rectangle
+            auto change_at = [&edit, undone](int x, int y)
+            {
+                if (x < edit.rect.left || x >= edit.rect.right || y < edit.rect.top || y >= edit.rect.bottom)
+                    return 0.f;
+                const size_t i = static_cast<size_t>((y - edit.rect.top) * (edit.rect.right - edit.rect.left) + (x - edit.rect.left));
+                return undone ? edit.before[i] - edit.after[i] : edit.after[i] - edit.before[i];
+            };
+            const int x0 = static_cast<int>(vx);
+            const int y0 = static_cast<int>(vy);
+            const float fx = vx - x0;
+            const float fy = vy - y0;
+            const float change = (change_at(x0, y0) * (1.f - fx) + change_at(x0 + 1, y0) * fx) * (1.f - fy)
+                + (change_at(x0, y0 + 1) * (1.f - fx) + change_at(x0 + 1, y0 + 1) * fx) * fy;
             if (std::abs(change) > 0.01f)
             {
                 object->setPosition(pos + Ogre::Vector3(0.f, change, 0.f));
+                break;
             }
-            break;
         }
     }
-}
-
-bool TerrainSculptor::GetCursor(Vector3& out_position) const
-{
-    out_position = m_cursor;
-    return m_cursor_valid;
 }
