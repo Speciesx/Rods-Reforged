@@ -117,8 +117,8 @@ bool TerrainEditor::GetCursor(Ogre::Vector3& out_position) const
 bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
 {
     TerrainTool* tool = this->GetActiveTool();
-    if (!tool || mouse.buttonDown(OIS::MB_Right))
-        return false;
+    if (!tool || mouse.buttonDown(OIS::MB_Right) || App::GetGuiManager()->TerrainEditorWindow.IsHovered())
+        return false; // The wheel scrolls the windows
 
     if (mouse.Z.rel != 0)
     {
@@ -766,6 +766,19 @@ void TerrainEditor::RotateSelectedObject(Ogre::Quaternion const& world_delta, Og
     }
 }
 
+void TerrainEditor::MoveSelectedObject(Ogre::Vector3 const& position)
+{
+    if (m_selected_object_id == TERRAINEDITOROBJECTID_INVALID)
+    {
+        return;
+    }
+    this->FetchSelectedObject()->setPosition(position);
+    if (m_object_tracking)
+    {
+        App::GetGameContext()->GetPlayerCharacter()->setPosition(position);
+    }
+}
+
 void TerrainEditor::ClearSelectedObject()
 {
     this->SetSelectedObjectByID(TERRAINEDITOROBJECTID_INVALID);
@@ -997,6 +1010,8 @@ std::string TerrainEditor::CreateFlatMap()
 
     // The project is created by copying a template folder, like importing a zipped terrain does
     const std::string folder = PathCombine(App::sys_cache_dir->getStr(), "flat_map_template");
+    std::error_code ignored;
+    std::filesystem::remove_all(std::filesystem::u8path(folder), ignored); // Files of an earlier map must not be copied along
     CreateFolder(folder);
     auto path = [&folder](std::string const& file) { return PathCombine(folder, file); };
 

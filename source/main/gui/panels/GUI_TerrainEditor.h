@@ -71,6 +71,10 @@ private:
     float                   m_gizmo_angle = 0.f;        //!< Mouse angle on the ring plane in the last frame
     float                   m_gizmo_total = 0.f;        //!< Turned since the drag began, radians
     Ogre::Vector3           m_gizmo_start_rotation = Ogre::Vector3::ZERO;
+    Ogre::Vector3           m_gizmo_offset = Ogre::Vector3::ZERO;
+    int                     m_gizmo_move = 0;           //!< 0 = rotating, 1 = moving along an axis, 2 = moving on the ground
+    Ogre::Vector3           m_gizmo_start_position = Ogre::Vector3::ZERO;
+    float                   m_gizmo_start_param = 0.f;  //!< Position along the axis where the drag took hold
     bool                    m_is_hovered = false;
     bool                    m_save_prompt = false;
 };

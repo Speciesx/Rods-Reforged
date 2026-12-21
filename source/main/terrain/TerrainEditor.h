@@ -107,6 +107,7 @@ public:
     static bool ConsumeOpenAfterLoad(); //!< True once after CreateFlatMap(): the editor opens when the map has loaded.
     /// Turns the selected object about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
     void RotateSelectedObject(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
+    void MoveSelectedObject(Ogre::Vector3 const& position); //!< The player character follows, like with the keys
     void ClearSelectedObject();
     void SetSelectedObjectByID(TerrainEditorObjectID_t id);
     TerrainEditorObjectID_t GetSelectedObjectID() const;

@@ -401,7 +401,7 @@ bool TerrainEditorPanel::Card(std::string const& id, std::string const& label, O
 
 void TerrainEditorPanel::DrawObjectBrowser()
 {
-    static const int COLUMNS = 4, ROWS = 3;
+    static const int COLUMNS = 4, ROWS = 3; // Rows in view
     TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
     const float em = ImGui::GetFontSize();
     std::vector<std::string> const& names = placer.GetObjectNames();
@@ -447,32 +447,35 @@ void TerrainEditorPanel::DrawObjectBrowser()
                 shown.push_back(&name);
             }
         }
-        const int pages = std::max(1, (static_cast<int>(shown.size()) + COLUMNS * ROWS - 1) / (COLUMNS * ROWS));
-        m_page = std::max(0, std::min(m_page, pages - 1));
-
-        const float width = ColumnWidth(COLUMNS);
-        for (int i = 0; i < COLUMNS * ROWS; i++)
+        // A scrolling grid; previews are made only for the rows in view
+        const float width = ColumnWidth(COLUMNS) - ImGui::GetStyle().ScrollbarSize / COLUMNS;
+        const float card_height = em * 6.f;
+        const float row_height = card_height + em * 1.4f + ImGui::GetStyle().ItemSpacing.y;
+        const int rows = (static_cast<int>(shown.size()) + COLUMNS - 1) / COLUMNS;
+        ImGui::BeginChild("##object_grid", ImVec2(0.f, row_height * ROWS), false);
+        ImGuiListClipper clipper(rows, row_height);
+        while (clipper.Step())
         {
-            const size_t index = static_cast<size_t>(m_page * COLUMNS * ROWS + i);
-            if (index >= shown.size())
-                break;
-            if (i % COLUMNS != 0)
-                ImGui::SameLine();
-            std::string const& name = *shown[index];
-            if (this->Card(name, name, m_thumbnails.Get(name), placer.object_name == name, width, em * 6.f))
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
             {
-                placer.object_name = (placer.object_name == name) ? std::string() : name; // Again: put it away
+                for (int column = 0; column < COLUMNS; column++)
+                {
+                    const size_t index = static_cast<size_t>(row * COLUMNS + column);
+                    if (index >= shown.size())
+                        break;
+                    if (column != 0)
+                        ImGui::SameLine();
+                    std::string const& name = *shown[index];
+                    if (this->Card(name, name, m_thumbnails.Get(name), placer.object_name == name, width, card_height))
+                    {
+                        placer.object_name = (placer.object_name == name) ? std::string() : name; // Again: put it away
+                    }
+                }
             }
         }
-
-        if (ImGui::ArrowButton("##previous", ImGuiDir_Left))
-            m_page--;
-        ImGui::SameLine();
-        if (ImGui::ArrowButton("##next", ImGuiDir_Right))
-            m_page++;
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s %d / %d", _LC("TerrainEditor", "Page"), m_page + 1, pages);
+        clipper.End();
+        m_is_hovered |= ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+        ImGui::EndChild();
     }
     this->EndWindow();
 }
@@ -665,7 +668,7 @@ void TerrainEditorPanel::DrawSelectWindow()
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - em * 20.f, em * 3.3f), ImGuiCond_FirstUseEver);
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
     ImGui::TextUnformatted(_LC("TerrainEditor", "Middle mouse: select an object"));
-    ImGui::TextUnformatted(_LC("TerrainEditor", "Drag a ring to rotate it (Shift: 15 degree steps)"));
+    ImGui::TextUnformatted(_LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
     TerrainEditorObjectPtr const& object = editor->FetchSelectedObject();
     if (object)
     {
@@ -820,6 +823,7 @@ void TerrainEditorPanel::DrawHintBar()
         break;
     default:
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "select"), true);
+        Hint(_LC("TerrainEditor", "Drag arrow"), _LC("TerrainEditor", "move"), true);
         Hint(_LC("TerrainEditor", "Drag ring"), _LC("TerrainEditor", "rotate"), true);
         break;
     }
@@ -911,18 +915,106 @@ void TerrainEditorPanel::DrawRotationGizmo()
         }
     }
 
-    const bool dragging = (m_gizmo_axis != -1);
-    if (!dragging && hovered != -1 && !m_is_hovered && ImGui::IsMouseClicked(0) && mouse_angle(hovered, m_gizmo_angle))
+    // Arrows to move along an axis, and a square in the middle to move over the ground
+    const float arrow_length = radius * 1.4f;
+    ImVec2 arrow_end[3];
+    bool arrow_visible[3];
+    ImVec2 middle;
+    const bool middle_visible = project(center, middle);
+    int hovered_arrow = -1;
+    float best_arrow = 8.f;
+    for (int axis = 0; axis < 3; axis++)
     {
-        m_gizmo_axis = hovered;
-        m_gizmo_total = 0.f;
-        m_gizmo_start_rotation = object->getRotation();
+        arrow_visible[axis] = middle_visible && project(center + normals[axis] * arrow_length, arrow_end[axis]);
+        if (!arrow_visible[axis])
+            continue;
+        const ImVec2 ab(arrow_end[axis].x - middle.x, arrow_end[axis].y - middle.y);
+        const float length2 = std::max(ab.x * ab.x + ab.y * ab.y, 0.0001f);
+        const float u = ImClamp(((mouse.x - middle.x) * ab.x + (mouse.y - middle.y) * ab.y) / length2, 0.f, 1.f);
+        const float dx = mouse.x - (middle.x + ab.x * u);
+        const float dy = mouse.y - (middle.y + ab.y * u);
+        const float d = std::sqrt(dx * dx + dy * dy);
+        if (d < best_arrow && u > 0.25f)
+        {
+            best_arrow = d;
+            hovered_arrow = axis;
+        }
+    }
+    const bool hovered_middle = middle_visible && std::abs(mouse.x - middle.x) < 9.f && std::abs(mouse.y - middle.y) < 9.f;
+
+    // The ray under the mouse
+    const Ogre::Ray mouse_ray = camera->getCameraToViewportRay(mouse.x / screen_size.x, mouse.y / screen_size.y);
+    // Where on the line `center + t * normal` the mouse points to
+    auto axis_param = [&](int axis, float& out_t)
+    {
+        const Ogre::Vector3 w0 = m_gizmo_start_position - mouse_ray.getOrigin();
+        const float b = normals[axis].dotProduct(mouse_ray.getDirection());
+        const float d0 = normals[axis].dotProduct(w0);
+        const float e = mouse_ray.getDirection().dotProduct(w0);
+        const float denominator = 1.f - b * b;
+        if (denominator < 0.0001f)
+            return false;
+        out_t = (b * e - d0) / denominator;
+        return true;
+    };
+
+    const bool dragging = (m_gizmo_axis != -1 || m_gizmo_move == 2);
+    if (!dragging && !m_is_hovered && ImGui::IsMouseClicked(0))
+    {
+        m_gizmo_start_position = object->getPosition();
+        if (hovered_middle)
+        {
+            m_gizmo_move = 2;
+            m_gizmo_axis = 3;
+            const std::pair<bool, Ogre::Real> hit = mouse_ray.intersects(Ogre::Plane(Ogre::Vector3::UNIT_Y, m_gizmo_start_position));
+            m_gizmo_offset = hit.first ? m_gizmo_start_position - mouse_ray.getPoint(hit.second) : Ogre::Vector3::ZERO;
+        }
+        else if (hovered_arrow != -1 && axis_param(hovered_arrow, m_gizmo_start_param))
+        {
+            m_gizmo_move = 1;
+            m_gizmo_axis = hovered_arrow;
+        }
+        else if (hovered != -1 && mouse_angle(hovered, m_gizmo_angle))
+        {
+            m_gizmo_move = 0;
+            m_gizmo_axis = hovered;
+            m_gizmo_total = 0.f;
+            m_gizmo_start_rotation = object->getRotation();
+        }
     }
     if (m_gizmo_axis != -1)
     {
         if (!ImGui::IsMouseDown(0))
         {
             m_gizmo_axis = -1;
+            m_gizmo_move = 0;
+        }
+        else if (m_gizmo_move == 2)
+        {
+            const std::pair<bool, Ogre::Real> hit = mouse_ray.intersects(Ogre::Plane(Ogre::Vector3::UNIT_Y, m_gizmo_start_position));
+            if (hit.first)
+            {
+                Ogre::Vector3 target = mouse_ray.getPoint(hit.second) + m_gizmo_offset;
+                if (ImGui::GetIO().KeyShift)
+                {
+                    target.x = std::round(target.x);
+                    target.z = std::round(target.z);
+                }
+                editor->MoveSelectedObject(target);
+            }
+        }
+        else if (m_gizmo_move == 1)
+        {
+            float t;
+            if (axis_param(m_gizmo_axis, t))
+            {
+                float distance = t - m_gizmo_start_param;
+                if (ImGui::GetIO().KeyShift)
+                {
+                    distance = std::round(distance);
+                }
+                editor->MoveSelectedObject(m_gizmo_start_position + normals[m_gizmo_axis] * distance);
+            }
         }
         else
         {
@@ -948,7 +1040,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
     ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainGizmo");
     for (int axis = 0; axis < 3; axis++)
     {
-        const bool active = (m_gizmo_axis == axis) || (m_gizmo_axis == -1 && hovered == axis);
+        const bool active = (m_gizmo_move == 0 && m_gizmo_axis == axis) || (m_gizmo_axis == -1 && hovered == axis && hovered_arrow == -1 && !hovered_middle);
         const ImU32 color = active ? IM_COL32(255, 220, 70, 255) : colors[axis];
         for (int i = 1; i <= SEGMENTS; i++)
         {
@@ -958,7 +1050,28 @@ void TerrainEditorPanel::DrawRotationGizmo()
             }
         }
     }
-    if (m_gizmo_axis != -1)
+    for (int axis = 0; axis < 3; axis++)
+    {
+        if (!arrow_visible[axis])
+            continue;
+        const bool active = (m_gizmo_move == 1 && m_gizmo_axis == axis) || (m_gizmo_axis == -1 && hovered_arrow == axis && !hovered_middle);
+        const ImU32 color = active ? IM_COL32(255, 220, 70, 255) : colors[axis];
+        drawlist->AddLine(middle, arrow_end[axis], color, active ? 4.f : 2.5f);
+        const ImVec2 direction(arrow_end[axis].x - middle.x, arrow_end[axis].y - middle.y);
+        const float length = std::max(std::sqrt(direction.x * direction.x + direction.y * direction.y), 1.f);
+        const ImVec2 forward(direction.x / length, direction.y / length);
+        const ImVec2 side(-forward.y, forward.x);
+        drawlist->AddTriangleFilled(arrow_end[axis],
+            ImVec2(arrow_end[axis].x - forward.x * 14.f + side.x * 6.f, arrow_end[axis].y - forward.y * 14.f + side.y * 6.f),
+            ImVec2(arrow_end[axis].x - forward.x * 14.f - side.x * 6.f, arrow_end[axis].y - forward.y * 14.f - side.y * 6.f), color);
+    }
+    if (middle_visible)
+    {
+        const bool active = (m_gizmo_move == 2) || (m_gizmo_axis == -1 && hovered_middle);
+        drawlist->AddRectFilled(ImVec2(middle.x - 6.f, middle.y - 6.f), ImVec2(middle.x + 6.f, middle.y + 6.f),
+            active ? IM_COL32(255, 220, 70, 255) : IM_COL32(230, 230, 230, 255));
+    }
+    if (m_gizmo_axis != -1 && m_gizmo_move == 0)
     {
         const float degrees = Ogre::Math::RadiansToDegrees(m_gizmo_total);
         const std::string text = fmt::format("{:+.0f}\xC2\xB0", degrees); // degree sign in UTF-8
@@ -974,6 +1087,9 @@ void TerrainEditorPanel::DrawCursorOutline()
         return;
 
     const TerrainEditorMode mode = editor->GetMode();
+    // An object tool shows the object itself instead of a ring
+    if ((mode == TerrainEditorMode::OBJECTS && !editor->GetPlacer().object_name.empty()) || mode == TerrainEditorMode::RAILS)
+        return;
     const bool uses_brush = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::TREES;
     const float radius = uses_brush ? editor->GetBrush().radius : 2.f;
     const bool square = uses_brush && editor->GetBrush().shape == TerrainBrushShape::SQUARE;

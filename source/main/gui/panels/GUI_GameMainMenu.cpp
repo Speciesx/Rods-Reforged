@@ -149,12 +149,8 @@ void GameMainMenu::DrawMenuPanel()
 
             if (HighlightButton(_LC("MainMenu", "Terrain editor"), btn_size, button_index++))
             {
-                const std::string terrn2 = TerrainEditor::CreateFlatMap();
-                if (!terrn2.empty())
-                {
-                    this->SetVisible(false);
-                    App::GetGameContext()->PushMessage(Message(MSG_SIM_LOAD_TERRN_REQUESTED, terrn2));
-                }
+                this->SetVisible(false);
+                App::GetGameContext()->PushMessage(Message(MSG_EDI_NEW_FLAT_MAP_REQUESTED));
             }
 
             if (HighlightButton(_LC("MainMenu", "Repository"), btn_size, button_index++))

@@ -24,8 +24,12 @@
 #include "ODefFileFormat.h"
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
+#include "PlatformUtils.h"
+#include "Utils.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 
@@ -112,6 +116,44 @@ std::vector<std::string> const& TerrainObjectPlacer::GetRailNames()
     return names;
 }
 
+/// Own objects: a folder next to 'projects' with .odef files, meshes, materials and textures
+static std::string EnsureEditorContentGroup()
+{
+    static const char* GROUP = "TerrainEditorContent";
+    Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+    if (resources.resourceGroupExists(GROUP))
+    {
+        return GROUP;
+    }
+    try
+    {
+        std::string user_dir = App::sys_projects_dir->getStr(); // '...\Rigs of Rods\projects' -> '...\Rigs of Rods'
+        while (!user_dir.empty() && (user_dir.back() == '/' || user_dir.back() == '\\'))
+        {
+            user_dir.pop_back();
+        }
+        user_dir.erase(user_dir.find_last_of("/\\") + 1);
+        const std::string folder = PathCombine(user_dir, "editor_content");
+        if (!FolderExists(folder))
+        {
+            CreateFolder(folder);
+            const std::string readme = "Objects for the terrain editor.\r\n\r\n"
+                "Put .odef files here, with their meshes, materials and textures.\r\n"
+                "They show up in the object browser of the editor under 'All'.\r\n";
+            std::ofstream(std::filesystem::u8path(PathCombine(folder, "README.txt")), std::ios::binary) << readme;
+        }
+        resources.createResourceGroup(GROUP, /*inGlobalPool:*/true);
+        resources.addResourceLocation(folder, "FileSystem", GROUP, /*recursive:*/true);
+        resources.initialiseResourceGroup(GROUP);
+        return GROUP;
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Terrain editor content folder");
+    }
+    return "";
+}
+
 std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
 {
     if (m_object_names.empty())
@@ -124,6 +166,12 @@ std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
             groups.push_back(resources.findGroupContainingResource("rail1t10mstrt.odef"));
         }
         catch (Ogre::Exception const&) {}
+
+        const std::string own_group = EnsureEditorContentGroup();
+        if (!own_group.empty())
+        {
+            groups.push_back(own_group);
+        }
 
         std::set<std::string> names;
         for (std::string const& group : groups)
@@ -317,7 +365,7 @@ void TerrainObjectPlacer::UpdateGhost(Placement const& placement)
         {
             try
             {
-                m_ghost_entity = scene->createEntity(odef->header.mesh_name, App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup());
+                m_ghost_entity = scene->createEntity("TerrainEditorGhost", odef->header.mesh_name, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME);
                 m_ghost_entity->setCastShadows(false);
                 m_ghost_node = scene->getRootSceneNode()->createChildSceneNode();
                 m_ghost_node->setScale(odef->header.scale);

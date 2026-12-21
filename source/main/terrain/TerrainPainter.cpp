@@ -145,13 +145,14 @@ void TerrainPainter::ApplyBrush(Ogre::Vector3 const& center, bool invert, float 
             }
 
             const float goal = (is_target && !invert) ? 1.f : 0.f;
+            const float rate = is_target ? 1.f : 2.f; // Layers above must give way quickly, or they keep covering the painted one
             for (int y = y0; y <= y1; y++)
             {
                 for (int x = x0; x <= x1; x++)
                 {
                     const float weight = m_brush.GetWeight(center, left + (x + 0.5f) * texel, top + (y + 0.5f) * texel);
                     float& value = values[static_cast<size_t>(y) * size + x];
-                    value += (goal - value) * std::min(1.f, weight * m_brush.strength * PAINT_SPEED * dt);
+                    value += (goal - value) * std::min(1.f, weight * m_brush.strength * PAINT_SPEED * rate * dt);
                 }
             }
             map->dirtyRect(Ogre::Rect(x0, y0, x1 + 1, y1 + 1));

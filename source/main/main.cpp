@@ -58,6 +58,7 @@
 #include "SoundScriptManager.h"
 #include "Terrain.h"
 #include "TerrainEditor.h"
+#include "TerrainObjectPlacer.h"
 #include "Utils.h"
 #include <Overlay/OgreOverlaySystem.h>
 #include <ctime>
@@ -1878,6 +1879,7 @@ int main(int argc, char *argv[])
                                 actor->muteAllSounds(); // Physics stands still while editing
                             }
                             App::sim_state->setVal((int)SimState::EDITOR_MODE);
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->GetPlacer().GetObjectNames(); // Also creates the content folder
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
                                                           _L("Entered terrain editing mode"));
 
@@ -2134,6 +2136,29 @@ int main(int argc, char *argv[])
                         HandleMsgQueueException(m.type);
                     }
                     delete request;
+                    break;
+                }
+
+                case MSG_EDI_NEW_FLAT_MAP_REQUESTED:
+                {
+                    try
+                    {
+                        // Not from the menu itself: creating the project renders frames
+                        const std::string terrn2 = TerrainEditor::CreateFlatMap();
+                        if (terrn2.empty())
+                        {
+                            App::GetGuiManager()->GameMainMenu.SetVisible(true);
+                            failed_m = true;
+                        }
+                        else
+                        {
+                            App::GetGameContext()->PushMessage(Message(MSG_SIM_LOAD_TERRN_REQUESTED, terrn2));
+                        }
+                    }
+                    catch (...)
+                    {
+                        HandleMsgQueueException(m.type);
+                    }
                     break;
                 }
 
