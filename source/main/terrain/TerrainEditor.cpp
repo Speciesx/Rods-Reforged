@@ -23,6 +23,7 @@
 
 #include "AppContext.h"
 #include "Actor.h"
+#include "CacheSystem.h"
 #include "CameraManager.h"
 #include "Console.h"
 #include "ContentManager.h"
@@ -32,10 +33,14 @@
 #include "InputEngine.h"
 #include "OgreImGui.h"
 #include "Terrain.h"
+#include "TerrainHeightWriter.h"
 #include "TerrainObjectManager.h"
 #include "TerrainSculptor.h"
 #include "TObjFileFormat.h"
 #include "PlatformUtils.h"
+#include "Utils.h"
+
+#include <algorithm>
 
 using namespace RoR;
 using namespace Ogre;
@@ -382,7 +387,113 @@ void TerrainEditor::WriteSeparateOutputFile()
     }
 }
 
-void TerrainEditor::WriteEditsToTobjFiles()
+static const char* SAVE_RESOURCE_GROUP = "TerrainEditorSaveRG";
+
+void TerrainEditor::SaveChanges()
+{
+    if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED)
+        return;
+
+    m_sculptor->EndStroke();
+
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    const bool saved = (terrain->getCacheEntry()->resource_bundle_type == "FileSystem")
+        ? this->SaveIntoResourceGroup(terrain->getTerrainFileResourceGroup())
+        : this->SaveAsProject();
+
+    if (saved)
+    {
+        const std::string message = m_project_name.empty()
+            ? _L("Terrain files have been updated")
+            : fmt::format(fmt::runtime(_L("Saved as project '{}', load it from the terrain selector")), m_project_name);
+        App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE, message);
+    }
+}
+
+bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group)
+{
+    if (m_sculptor->HasUnsavedChanges())
+    {
+        if (!WriteTerrainHeights(resource_group))
+            return false;
+
+        if (m_is_moving_objects_with_ground)
+        {
+            m_sculptor->MoveObjectsWithGround();
+        }
+        m_sculptor->MarkSaved();
+    }
+
+    this->WriteEditsToTobjFiles(resource_group);
+    return true;
+}
+
+bool TerrainEditor::SaveAsProject()
+{
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    CacheEntryPtr project;
+    const bool is_new = m_project_name.empty();
+    std::string name = m_project_name;
+    if (is_new)
+    {
+        // Same naming as 'terrain_project_importer.as'
+        std::string base = terrain->getTerrainName() + " [project";
+        std::replace_if(base.begin(), base.end(),
+            [](char c) { return std::string("\"\\/:%*<>|? ").find(c) != std::string::npos; }, '_');
+        name = base + "]";
+        for (int number = 2; FolderExists(PathCombine(App::sys_projects_dir->getStr(), name)); number++)
+        {
+            name = fmt::format("{}{}]", base, number);
+        }
+
+        CreateProjectRequest request;
+        request.cpr_type = CreateProjectRequestType::DEFAULT;
+        request.cpr_name = name;
+        request.cpr_source_entry = terrain->getCacheEntry();
+        project = App::GetCacheSystem()->CreateProject(&request);
+    }
+    else
+    {
+        project = App::GetCacheSystem()->FindEntryByFilename(LT_Terrain, /*partial:*/false, name + ".terrn2");
+    }
+
+    if (!project)
+    {
+        App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_TERRN, Console::CONSOLE_SYSTEM_ERROR,
+            fmt::format(fmt::runtime(_L("Could not create the terrain project '{}'")), name));
+        return false;
+    }
+
+    // The loaded terrain keeps its own resource group. Unload the project's, so loading it later reads the new files.
+    const std::string project_path = project->resource_bundle_path;
+    App::GetCacheSystem()->UnLoadResource(project);
+
+    bool saved = false;
+    Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+    try
+    {
+        resources.createResourceGroup(SAVE_RESOURCE_GROUP, /*inGlobalPool:*/false);
+        resources.addResourceLocation(project_path, "FileSystem", SAVE_RESOURCE_GROUP, /*recursive:*/false, /*readOnly:*/false);
+
+        if (!is_new || RenameTerrainProject(SAVE_RESOURCE_GROUP, name))
+        {
+            m_project_name = name;
+            saved = this->SaveIntoResourceGroup(SAVE_RESOURCE_GROUP);
+        }
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Saving terrain project", HANDLEGENERICEXCEPTION_CONSOLE);
+    }
+
+    if (resources.resourceGroupExists(SAVE_RESOURCE_GROUP))
+    {
+        resources.destroyResourceGroup(SAVE_RESOURCE_GROUP);
+    }
+    return saved;
+}
+
+void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
 {
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
 
@@ -390,14 +501,6 @@ void TerrainEditor::WriteEditsToTobjFiles()
     ROR_ASSERT(terrain);
     if (!terrain)
     {
-        return;
-    }
-
-    // If not a project (unzipped), do nothing
-    if (terrain->getCacheEntry()->resource_bundle_type != "FileSystem")
-    {
-        App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_TERRN, Console::CONSOLE_SYSTEM_WARNING,
-            fmt::format("Cannot export terrain editor changes - terrain is not a project"));
         return;
     }
 
@@ -442,14 +545,14 @@ void TerrainEditor::WriteEditsToTobjFiles()
         {
             Ogre::DataStreamPtr stream
                 = Ogre::ResourceGroupManager::getSingleton().createResource(
-                    tobj->document_name, terrain->getTerrainFileResourceGroup(), /*overwrite=*/true);
+                    tobj->document_name, resource_group, /*overwrite=*/true);
             TObj::WriteToStream(tobj, stream);
         }
         catch (...)
         {
             RoR::HandleGenericException(
                 fmt::format("Error saving file '{}' to resource group '{}'",
-                    tobj->document_name, terrain->getTerrainFileResourceGroup()), HANDLEGENERICEXCEPTION_CONSOLE);
+                    tobj->document_name, resource_group), HANDLEGENERICEXCEPTION_CONSOLE);
         }
     }
 }

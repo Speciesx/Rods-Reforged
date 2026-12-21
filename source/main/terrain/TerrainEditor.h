@@ -81,7 +81,7 @@ public:
 /// * Select object by middle mouse button or Enter key (closest to avatar)
 /// * Rotate/move selected object with keys
 /// * Select/edit also preloaded actors - this resets the actor (added 2024 by Petr Ohlidal)
-/// Upon exit, the original *.tobj files are updated in place (only if terrain is unzipped in directory)
+/// Saving updates the project files in place; a zipped terrain is saved as a project (a copy of it).
 class TerrainEditor
 {
 public:
@@ -90,7 +90,10 @@ public:
 
     void UpdateInputEvents(float dt);
     void WriteSeparateOutputFile(); //!< Writes 'editor_out.log' to 'config' directory - original solution, still used for zipped terrains.
-    void WriteEditsToTobjFiles(); //!< Updates existing TOBJ files - new solution, only for projects (unzipped terrains).
+    void WriteEditsToTobjFiles(std::string const& resource_group); //!< Updates the TOBJ files of a terrain project.
+    void SaveChanges(); //!< Writes heights and objects; a zipped terrain goes into a new project.
+    bool IsMovingObjectsWithGround() const { return m_is_moving_objects_with_ground; }
+    void SetMoveObjectsWithGround(bool value) { m_is_moving_objects_with_ground = value; }
     void ClearSelectedObject();
     void SetSelectedObjectByID(TerrainEditorObjectID_t id);
     TerrainEditorObjectID_t GetSelectedObjectID() const;
@@ -114,6 +117,11 @@ public:
 private:
 
     void UpdateSculptMode(float dt);
+    bool SaveIntoResourceGroup(std::string const& resource_group);
+    bool SaveAsProject();
+
+    bool                m_is_moving_objects_with_ground = true;
+    std::string         m_project_name;          //!< Project created from this zipped terrain, empty before the first save
 
     std::unique_ptr<TerrainSculptor> m_sculptor;
     bool                m_is_sculpt_mode = true;

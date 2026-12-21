@@ -59,7 +59,10 @@ void TerrainEditorPanel::Draw()
         this->DrawBrushControls();
         ImGui::Separator();
     }
-    this->DrawSaveControls();
+    if (App::mp_state->getEnum<MpState>() != MpState::CONNECTED)
+    {
+        this->DrawSaveControls();
+    }
 
     m_is_hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
     ImGui::End();
@@ -129,6 +132,47 @@ void TerrainEditorPanel::DrawSaveControls()
     if (sculptor.HasUnsavedChanges())
     {
         ImGui::TextColored(ImVec4(1.f, 0.7f, 0.2f, 1.f), "%s", _LC("TerrainEditor", "Unsaved terrain changes"));
+    }
+
+    if (!m_save_prompt)
+    {
+        if (ImGui::Button(_LC("TerrainEditor", "Save map ...")))
+        {
+            m_save_prompt = true;
+        }
+        return;
+    }
+
+    if (App::GetGameContext()->GetTerrain()->getCacheEntry()->resource_bundle_type == "FileSystem")
+    {
+        ImGui::Text("%s", _LC("TerrainEditor", "The project files will be updated."));
+    }
+    else
+    {
+        ImGui::Text("%s", _LC("TerrainEditor", "The original map stays unchanged,"));
+        ImGui::Text("%s", _LC("TerrainEditor", "it is saved as a project (a copy)."));
+    }
+    bool move_objects = editor->IsMovingObjectsWithGround();
+    if (ImGui::Checkbox(_LC("TerrainEditor", "Move objects with the ground"), &move_objects))
+    {
+        editor->SetMoveObjectsWithGround(move_objects);
+    }
+
+    if (ImGui::Button(_LC("TerrainEditor", "Save")))
+    {
+        App::GetGameContext()->PushMessage(Message(MSG_EDI_SAVE_TERRN_CHANGES_REQUESTED));
+        m_save_prompt = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(_LC("TerrainEditor", "Discard changes")))
+    {
+        editor->RequestRevert();
+        m_save_prompt = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(_LC("TerrainEditor", "Cancel")))
+    {
+        m_save_prompt = false;
     }
 }
 

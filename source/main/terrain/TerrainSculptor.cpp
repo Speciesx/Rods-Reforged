@@ -304,6 +304,11 @@ void TerrainSculptor::EndStroke()
 
 void TerrainSculptor::WritePage(PageEdit const& edit, std::vector<float> const& heights)
 {
+    // Keep what's on disk, also when the change comes from undo/redo after saving
+    float const* data = edit.page->getHeightData();
+    const size_t count = static_cast<size_t>(edit.page->getSize()) * edit.page->getSize();
+    m_saved_heights.insert(std::make_pair(edit.page, std::vector<float>(data, data + count))); // Keeps an existing copy
+
     size_t i = 0;
     for (int y = edit.rect.top; y < edit.rect.bottom; y++)
     {
@@ -368,6 +373,7 @@ void TerrainSculptor::RevertToSaved()
     m_undo.clear();
     m_redo.clear();
     m_base_id = m_saved_id;
+    m_saved_heights.clear();
 }
 
 void TerrainSculptor::MarkSaved()

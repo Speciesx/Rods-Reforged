@@ -1925,13 +1925,9 @@ int main(int argc, char *argv[])
                 {
                     try
                     {
-                        if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE
-                            && App::GetGameContext()->GetTerrain()->getCacheEntry()->resource_bundle_type == "FileSystem")
+                        if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
                         {
-                            // This is a project (unzipped mod) - update TOBJ files in place
-                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->WriteEditsToTobjFiles();
-                            App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
-                                _L("Terrain files have been updated"));
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->SaveChanges();
                         }
                     }
                     catch (...)

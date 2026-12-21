@@ -215,6 +215,7 @@ set(SOURCE_FILES
         terrain/ProceduralRoad.{h,cpp}
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}
+        terrain/TerrainHeightWriter.{h,cpp}
         terrain/TerrainSculptor.{h,cpp}
         terrain/TerrainGeometryManager.{h,cpp}
         terrain/Terrain.{h,cpp}
