@@ -1318,6 +1318,8 @@ inline void PadBoundingBox(Ogre::AxisAlignedBox& box) // Internal helper
 
 void Actor::UpdateBoundingBoxes()
 {
+    ar_nodes_moved_count++; // Node positions changed - see `GfxActor::HaveNodesMoved()`
+
     // Reset
     ar_bounding_box = AxisAlignedBox::BOX_NULL;
     ar_predicted_bounding_box = AxisAlignedBox::BOX_NULL;
@@ -1513,6 +1515,9 @@ void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot)
         ar_nodes[i].AbsPosition = spawnpos + spawnrot * (ar_nodes[i].AbsPosition - spawnpos);
         ar_nodes[i].RelPosition = ar_nodes[i].AbsPosition - ar_origin;
     };
+
+    this->UpdateBoundingBoxes();
+    this->calculateAveragePosition();
 }
 
 void Actor::mouseMove(NodeNum_t node, Vector3 pos, float force)

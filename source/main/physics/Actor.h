@@ -424,6 +424,7 @@ public:
     bool                 ar_minimass_skip_loaded_nodes = false;
     int                  ar_nodes_name_top_length = 0; //!< For nicely formatted diagnostic output
     int                  ar_num_nodes = 0;
+    unsigned int         ar_nodes_moved_count = 0;     //!< Incremented by `UpdateBoundingBoxes()`, which every change of node positions ends with (physics step, reset, respawn, savegame, replay); lets the visuals follow actors moved while not simulated.
 
     // Beam data (split to layers)
     beam_t*              ar_beams = nullptr;

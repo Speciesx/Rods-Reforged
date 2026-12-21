@@ -2126,6 +2126,17 @@ bool RoR::GfxActor::IsActorLive() const
     return (m_actor->ar_state < ActorState::LOCAL_SLEEPING);
 }
 
+bool RoR::GfxActor::HaveNodesMoved() const
+{
+    return !m_nodes_seen || m_nodes_seen_count != m_actor->ar_nodes_moved_count;
+}
+
+void RoR::GfxActor::MarkNodesSeen()
+{
+    m_nodes_seen_count = m_actor->ar_nodes_moved_count;
+    m_nodes_seen = true;
+}
+
 void RoR::GfxActor::UpdateCabMesh()
 {
     if ((m_cab_entity != nullptr) && (m_cab_mesh != nullptr))
