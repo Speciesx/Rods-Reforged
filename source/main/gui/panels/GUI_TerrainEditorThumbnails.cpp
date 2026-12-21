@@ -32,9 +32,9 @@ using namespace RoR::GUI;
 
 static const Ogre::Vector3 STUDIO_POSITION(0.f, -20000.f, 0.f); //!< Away from everything in the scene
 
-Ogre::TexturePtr TerrainEditorThumbnails::Get(std::string const& odef_name)
+Ogre::TexturePtr TerrainEditorThumbnails::Cached(std::string const& key, Maker const& make)
 {
-    auto found = m_textures.find(odef_name);
+    auto found = m_textures.find(key);
     if (found != m_textures.end())
         return found->second;
 
@@ -42,17 +42,67 @@ Ogre::TexturePtr TerrainEditorThumbnails::Get(std::string const& odef_name)
         return Ogre::TexturePtr();
     m_can_render = false;
 
-    Ogre::TexturePtr texture = this->Render(odef_name);
-    m_textures[odef_name] = texture;
+    Ogre::TexturePtr texture = make();
+    m_textures[key] = texture;
     return texture;
 }
 
-Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& odef_name)
+Ogre::TexturePtr TerrainEditorThumbnails::Get(std::string const& odef_name)
 {
-    ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(odef_name);
-    if (!odef || odef->header.mesh_name == "none")
-        return Ogre::TexturePtr();
+    return this->Cached("odef:" + odef_name, [this, &odef_name]
+    {
+        ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(odef_name);
+        if (!odef || odef->header.mesh_name == "none")
+            return Ogre::TexturePtr();
 
+        return this->Render(odef->header.mesh_name, App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup(),
+            odef->header.scale, -90.f); // Pitched as terrain objects are placed
+    });
+}
+
+Ogre::TexturePtr TerrainEditorThumbnails::GetMesh(std::string const& mesh_name)
+{
+    return this->Cached("mesh:" + mesh_name, [this, &mesh_name]
+    {
+        return this->Render(mesh_name, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME, Ogre::Vector3::UNIT_SCALE, 0.f);
+    });
+}
+
+Ogre::TexturePtr TerrainEditorThumbnails::GetSwatch(std::string const& texture_name)
+{
+    return this->Cached("swatch:" + texture_name, [this, &texture_name] { return this->LoadSwatch(texture_name); });
+}
+
+static std::string NextTextureName()
+{
+    static int counter = 0;
+    return fmt::format("TerrainEditorThumbnail{}", counter++);
+}
+
+Ogre::TexturePtr TerrainEditorThumbnails::LoadSwatch(std::string const& texture_name)
+{
+    Ogre::TexturePtr texture;
+    try
+    {
+        Ogre::Image image;
+        image.load(texture_name, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME);
+        image.resize(SIZE / 2, SIZE / 2);
+        // Without an alpha channel: terrain textures keep specularity there
+        texture = Ogre::TextureManager::getSingleton().createManual(NextTextureName(),
+            Ogre::ResourceGroupManager::INTERNAL_RESOURCE_GROUP_NAME, Ogre::TEX_TYPE_2D, SIZE / 2, SIZE / 2, 0, Ogre::PF_R8G8B8);
+        texture->getBuffer()->blitFromMemory(image.getPixelBox());
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException(fmt::format("Preview of texture '{}'", texture_name));
+        texture.reset();
+    }
+    return texture;
+}
+
+Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& mesh_name, std::string const& resource_group,
+    Ogre::Vector3 const& scale, float pitch)
+{
     Ogre::SceneManager* scene = App::GetGfxScene()->GetSceneManager();
     Ogre::Entity* entity = nullptr;
     Ogre::SceneNode* node = nullptr;
@@ -69,11 +119,11 @@ Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& odef_name)
         camera_node = scene->getRootSceneNode()->createChildSceneNode();
         camera_node->attachObject(camera);
 
-        entity = scene->createEntity(odef->header.mesh_name, App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup());
+        entity = scene->createEntity(mesh_name, resource_group);
         node = scene->getRootSceneNode()->createChildSceneNode();
         node->setPosition(STUDIO_POSITION);
-        node->setScale(odef->header.scale);
-        node->pitch(Ogre::Degree(-90)); // As terrain objects are placed
+        node->setScale(scale);
+        node->pitch(Ogre::Degree(pitch));
         node->attachObject(entity);
         node->_update(true, true);
 
@@ -85,9 +135,8 @@ Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& odef_name)
         camera->setNearClipDistance(std::max(0.05f, distance - radius * 1.5f));
         camera->setFarClipDistance(distance + radius * 1.5f);
 
-        static int counter = 0;
         texture = Ogre::TextureManager::getSingleton().createManual(
-            fmt::format("TerrainEditorThumbnail{}", counter++), Ogre::ResourceGroupManager::INTERNAL_RESOURCE_GROUP_NAME,
+            NextTextureName(), Ogre::ResourceGroupManager::INTERNAL_RESOURCE_GROUP_NAME,
             Ogre::TEX_TYPE_2D, SIZE, SIZE, 0, Ogre::PF_R8G8B8, Ogre::TU_RENDERTARGET);
         Ogre::RenderTarget* target = texture->getBuffer()->getRenderTarget();
         target->setAutoUpdated(false);
@@ -101,7 +150,7 @@ Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& odef_name)
     }
     catch (...)
     {
-        RoR::HandleGenericException(fmt::format("Preview of object '{}'", odef_name));
+        RoR::HandleGenericException(fmt::format("Preview of mesh '{}'", mesh_name));
     }
 
     if (camera_node)

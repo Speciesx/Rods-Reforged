@@ -107,6 +107,25 @@ bool TerrainEditHistory::Redo()
     return true;
 }
 
+int TerrainEditHistory::GetUnsavedCount() const
+{
+    if (!this->HasUnsavedChanges())
+        return 0;
+
+    // The saved state is either behind us (undo stack) or ahead of us (redo stack)
+    for (size_t i = 0; i < m_redo.size(); i++)
+    {
+        if (m_redo[m_redo.size() - 1 - i]->id == m_saved_id)
+            return static_cast<int>(i) + 1;
+    }
+    int count = 0;
+    for (auto it = m_undo.rbegin(); it != m_undo.rend() && (*it)->id != m_saved_id; ++it)
+    {
+        count++;
+    }
+    return std::max(count, 1);
+}
+
 void TerrainEditHistory::RevertToSaved()
 {
     const bool saved_is_ahead = std::any_of(m_redo.begin(), m_redo.end(),

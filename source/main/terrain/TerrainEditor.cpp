@@ -120,10 +120,14 @@ bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
 
     if (mouse.Z.rel != 0)
     {
-        if (!App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) && !App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL))
+        const float direction = mouse.Z.rel > 0 ? 1.f : -1.f;
+        const bool ctrl = App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) || App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL);
+        if (this->GetMode() == TerrainEditorMode::OBJECTS)
+            tool->OnWheel(direction); // Rotates, zoom with the right mouse button held
+        else if (ctrl)
+            tool->OnWheel(direction);
+        else
             return false; // Camera zoom
-
-        tool->OnWheel(mouse.Z.rel > 0 ? 1.f : -1.f);
     }
     return true;
 }
@@ -143,9 +147,15 @@ void TerrainEditor::UpdateToolMode(float dt)
         m_is_redo_requested |= App::GetInputEngine()->isKeyDownValueBounce(redo_key);
     }
 
+    if (this->GetMode() == TerrainEditorMode::PAINT && ImGui::GetIO().KeyAlt)
+    {
+        m_painter->picking = true; // Alt+click picks the texture
+    }
+
     TerrainEditorInput input;
     ImGuiIO& io = ImGui::GetIO();
-    if (!io.WantCaptureMouse && !App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Right))
+    const bool save_prompt = App::GetGuiManager()->TerrainEditorWindow.IsSavePromptOpen();
+    if (!save_prompt && !io.WantCaptureMouse && !App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Right))
     {
         const ImVec2 mouse = io.MousePos / io.DisplaySize;
         const Ogre::Ray ray = App::GetCameraManager()->GetCamera()->getCameraToViewportRay(mouse.x, mouse.y);
@@ -169,11 +179,23 @@ void TerrainEditor::UpdateToolMode(float dt)
     input.shift = App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) || App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT);
 
     this->GetActiveTool()->Update(input, dt);
+
+    const bool placing = this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::RAILS;
+    if (placing && !save_prompt && !io.WantCaptureKeyboard)
+    {
+        if (ImGui::IsKeyPressed(OIS::KC_DELETE, false) && input.cursor_valid)
+            m_placer->DeleteNearest(input.cursor);
+        if (ImGui::IsKeyPressed(OIS::KC_PGUP))
+            m_placer->height_offset += 0.25f;
+        if (ImGui::IsKeyPressed(OIS::KC_PGDOWN))
+            m_placer->height_offset -= 0.25f;
+    }
 }
 
 void TerrainEditor::HandleRequests()
 {
-    if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested || m_is_flatten_requested)
+    if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested || m_is_flatten_requested
+        || m_is_finish_road_requested)
     {
         if (TerrainTool* tool = this->GetActiveTool())
         {
@@ -199,7 +221,10 @@ void TerrainEditor::HandleRequests()
         }
         m_sculptor->FlattenAlong(path, half_width, 6.f);
     }
+    if (m_is_finish_road_requested)
+        m_road_builder->FinishRoad();
     m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = m_is_flatten_requested = false;
+    m_is_finish_road_requested = false;
 }
 
 void TerrainEditor::UpdateInputEvents(float dt)
@@ -551,13 +576,14 @@ bool TerrainEditor::SaveAsProject()
     if (is_new)
     {
         // Same naming as 'terrain_project_importer.as'
-        std::string base = terrain->getTerrainName() + " [project";
+        const bool named = !m_new_project_name.empty();
+        std::string base = named ? m_new_project_name : terrain->getTerrainName() + " [project";
         std::replace_if(base.begin(), base.end(),
             [](char c) { return std::string("\"\\/:%*<>|? ").find(c) != std::string::npos; }, '_');
-        name = base + "]";
+        name = named ? base : base + "]";
         for (int number = 2; FolderExists(PathCombine(App::sys_projects_dir->getStr(), name)); number++)
         {
-            name = fmt::format("{}{}]", base, number);
+            name = named ? fmt::format("{}_{}", base, number) : fmt::format("{}{}]", base, number);
         }
 
         CreateProjectRequest request;

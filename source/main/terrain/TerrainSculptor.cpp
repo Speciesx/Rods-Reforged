@@ -98,6 +98,8 @@ void TerrainSculptor::Update(TerrainEditorInput const& input, float dt)
     }
 }
 
+float TerrainSculptor::GetRaiseSpeed() { return RAISE_SPEED; }
+
 void TerrainSculptor::ApplyBrush(Vector3 const& center, bool invert, float dt)
 {
     TerrainGeometryManager* geometry = App::GetGameContext()->GetTerrain()->getGeometryManager();

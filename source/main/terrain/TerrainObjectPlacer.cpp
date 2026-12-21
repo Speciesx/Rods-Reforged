@@ -132,6 +132,10 @@ std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
             for (std::string const& file : *files)
             {
                 names.insert(file.substr(0, file.size() - 5));
+                if (groups.size() > 1 && group == groups.front() && group != groups.back())
+                {
+                    m_map_objects.insert(file.substr(0, file.size() - 5));
+                }
             }
         }
         m_object_names.assign(names.begin(), names.end());
@@ -149,23 +153,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         this->DestroyGhost();
         if (input.pressed)
         {
-            float nearest = DELETE_DISTANCE;
-            TerrainEditorObjectID_t found = TERRAINEDITOROBJECTID_INVALID;
-            TerrainEditorObjectPtrVec const& list = objects->GetEditorObjects();
-            for (int i = 0; i < static_cast<int>(list.size()); i++)
-            {
-                const Vector3 pos = list[i]->getPosition();
-                const float distance = Ogre::Vector2(pos.x - input.cursor.x, pos.z - input.cursor.z).length();
-                if (list[i]->static_object_node && distance < nearest)
-                {
-                    nearest = distance;
-                    found = i;
-                }
-            }
-            if (found != TERRAINEDITOROBJECTID_INVALID)
-            {
-                this->Delete(found);
-            }
+            this->DeleteNearest(input.cursor);
         }
         return;
     }
@@ -177,7 +165,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     }
 
     Placement placement;
-    if (rails)
+    if (rails && IsRail(name))
     {
         placement = this->SnapRail(input.cursor);
     }
@@ -185,7 +173,25 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     {
         placement.odef = name;
         placement.position = input.cursor;
+        if (!keep_on_ground && m_has_level)
+        {
+            placement.position.y = m_level;
+        }
+        placement.position.y += height_offset;
         placement.rotation = Vector3(0.f, yaw, 0.f);
+        if (tilt_to_slope && !rails)
+        {
+            TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+            const float x = input.cursor.x, z = input.cursor.z;
+            const Vector3 normal = Vector3(terrain->getHeightAt(x - 1.f, z) - terrain->getHeightAt(x + 1.f, z), 2.f,
+                terrain->getHeightAt(x, z - 1.f) - terrain->getHeightAt(x, z + 1.f)).normalisedCopy();
+            // Same order as `TerrainObjectManager::LoadTerrainObject()`: X, then Y, then Z
+            Ogre::Matrix3 matrix;
+            (Vector3::UNIT_Y.getRotationTo(normal) * YawRotation(yaw)).ToRotationMatrix(matrix);
+            Ogre::Radian rx, ry, rz;
+            matrix.ToEulerAnglesXYZ(rx, ry, rz);
+            placement.rotation = Vector3(rx.valueDegrees(), ry.valueDegrees(), rz.valueDegrees());
+        }
     }
     this->UpdateGhost(placement);
 
@@ -205,6 +211,9 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         if (objects->GetEditorObjects().size() > count)
         {
             m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
+            m_placed.push_back(placement.instance_name);
+            m_level = placement.position.y - height_offset;
+            m_has_level = true;
         }
     }
 }
@@ -346,4 +355,64 @@ void TerrainObjectPlacer::DestroyGhost()
         m_ghost_entity = nullptr;
     }
     m_ghost_name.clear();
+}
+
+void TerrainObjectPlacer::DeleteNearest(Vector3 const& position)
+{
+    float nearest = DELETE_DISTANCE;
+    TerrainEditorObjectID_t found = TERRAINEDITOROBJECTID_INVALID;
+    TerrainEditorObjectPtrVec const& list = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
+    for (int i = 0; i < static_cast<int>(list.size()); i++)
+    {
+        const Vector3 pos = list[i]->getPosition();
+        const float distance = Ogre::Vector2(pos.x - position.x, pos.z - position.z).length();
+        if (list[i]->static_object_node && distance < nearest)
+        {
+            nearest = distance;
+            found = i;
+        }
+    }
+    if (found != TERRAINEDITOROBJECTID_INVALID)
+    {
+        this->Delete(found);
+    }
+}
+
+void TerrainObjectPlacer::RemoveLast()
+{
+    TerrainEditorObjectPtrVec const& list = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
+    while (!m_placed.empty())
+    {
+        const std::string name = m_placed.back();
+        m_placed.pop_back();
+        for (int i = 0; i < static_cast<int>(list.size()); i++)
+        {
+            if (list[i]->instance_name == name) // Else it's gone already (undo)
+            {
+                this->Delete(i);
+                return;
+            }
+        }
+    }
+}
+
+void TerrainObjectPlacer::MirrorRail()
+{
+    if (rail_name == "rail1tPnt190r634dL")
+        rail_name = "rail1tPnt190r634dR";
+    else if (rail_name == "rail1tPnt190r634dR")
+        rail_name = "rail1tPnt190r634dL";
+    else
+        rail_end = (rail_end + 1) % 2;
+}
+
+bool TerrainObjectPlacer::IsMapObject(std::string const& name)
+{
+    this->GetObjectNames();
+    return m_map_objects.count(name) > 0;
+}
+
+bool TerrainObjectPlacer::IsRail(std::string const& name)
+{
+    return GetRailTable().count(name) > 0;
 }

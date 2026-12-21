@@ -53,6 +53,7 @@ public:
     ProceduralObjectPtr const& GetCurrentRoad() const { return m_road; }
     void FinishRoad(); //!< The next click starts a new one
     void DeleteRoad();
+    void DeleteLastPoint();
     void ApplySettings(); //!< To all points of the current road
     void OnWheel(float) override {}
 

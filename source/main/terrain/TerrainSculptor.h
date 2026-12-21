@@ -50,6 +50,8 @@ public:
     /// Sets the ground along the segments to the heights of their ends, as one undo step (used for roads)
     void FlattenAlong(std::vector<Ogre::Vector3> const& path, float half_width, float shoulder);
 
+    static float GetRaiseSpeed(); //!< Meters per second at full strength
+
     bool move_objects = true; //!< Objects from .tobj files follow the ground
 
     void MarkSaved() { m_unsaved_heights = false; }

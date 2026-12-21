@@ -23,6 +23,7 @@
 
 #include <Ogre.h>
 
+#include <functional>
 #include <map>
 #include <string>
 
@@ -36,11 +37,16 @@ public:
 
     /// Renders at most one preview per frame; returns null until it's ready or if the object has no mesh
     Ogre::TexturePtr Get(std::string const& odef_name);
+    Ogre::TexturePtr GetMesh(std::string const& mesh_name);        //!< An upright mesh, like the trees
+    Ogre::TexturePtr GetSwatch(std::string const& texture_name);   //!< Small copy without alpha, for the texture layers
     void NewFrame() { m_can_render = true; }
     void Clear();
 
 private:
-    Ogre::TexturePtr Render(std::string const& odef_name);
+    typedef std::function<Ogre::TexturePtr()> Maker;
+    Ogre::TexturePtr Cached(std::string const& key, Maker const& make);
+    Ogre::TexturePtr Render(std::string const& mesh_name, std::string const& resource_group, Ogre::Vector3 const& scale, float pitch);
+    Ogre::TexturePtr LoadSwatch(std::string const& texture_name);
 
     std::map<std::string, Ogre::TexturePtr> m_textures;
     bool m_can_render = true;

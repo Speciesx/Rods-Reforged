@@ -140,10 +140,10 @@ void TerrainTreePainter::Plant(Vector3 const& center)
         TObjTreeInstance tree;
         tree.x = x;
         tree.z = z;
-        tree.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
+        tree.yaw = random_yaw ? Ogre::Math::RangeRandom(0.f, 360.f) : 0.f;
         tree.scale = Ogre::Math::RangeRandom(scale_min, std::max(scale_min, scale_max));
         tree.mesh = type.mesh;
-        tree.collision_mesh = type.collision_mesh;
+        tree.collision_mesh = trunk_collision ? type.collision_mesh : std::string();
         m_stroke_trees.push_back({objects->AddPaintedTree(tree), tree});
     }
 }
@@ -174,7 +174,7 @@ bool TerrainTreePainter::CanGrowAt(float x, float z) const
         return false;
 
     const float height = terrain->getHeightAt(x, z);
-    if (terrain->getWater() && height < terrain->getWaterHeight())
+    if (avoid_water && terrain->getWater() && height < terrain->getWaterHeight())
         return false;
 
     const float dx = terrain->getHeightAt(x + 1.f, z) - terrain->getHeightAt(x - 1.f, z);
@@ -184,7 +184,7 @@ bool TerrainTreePainter::CanGrowAt(float x, float z) const
 
     // Not on roads
     ProceduralManagerPtr roads = terrain->getProceduralManager();
-    for (int i = 0; i < roads->getNumObjects(); i++)
+    for (int i = 0; avoid_roads && i < roads->getNumObjects(); i++)
     {
         std::vector<ProceduralPointPtr> const& points = roads->getObject(i)->points;
         for (size_t p = 1; p < points.size(); p++)

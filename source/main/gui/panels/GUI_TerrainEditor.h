@@ -17,7 +17,7 @@
 */
 
 /// @file
-/// @brief Window of the terrain editor: tools, undo and saving.
+/// @brief Windows of the terrain editor: toolbar, tool settings, map box, save dialog and key hints.
 
 #pragma once
 
@@ -33,25 +33,39 @@ class TerrainEditorPanel
 {
 public:
     bool IsHovered() const { return m_is_hovered; }
+    bool IsSavePromptOpen() const { return m_save_prompt; } //!< The tools rest meanwhile
     void Draw();
-    /// Forgets the hover state when the window isn't drawn
+    /// Forgets the hover state when the windows aren't drawn
     void Hide() { m_is_hovered = false; m_save_prompt = false; }
 
 private:
-    void DrawBrushControls();
-    void DrawShapeControls();
-    void DrawPaintControls();
-    void DrawObjectControls();
-    void DrawRailControls();
-    void DrawTreeControls();
-    void DrawRoadControls();
-    void DrawSaveControls();
+    void DrawToolbar();
+    void DrawShapeWindow();
+    void DrawPaintWindow();
+    void DrawObjectBrowser();
+    void DrawPlacementWindow();
+    void DrawRoadWindow();
+    void DrawRailWindow();
+    void DrawTreeWindow();
+    void DrawSelectWindow();
+    void DrawMapWindow();
+    void DrawSaveDialog();
+    void DrawHintBar();
     void DrawCursorOutline();
+
+    bool BeginToolWindow(const char* title, float x_em, float width_em, bool from_right);
+    void EndWindow();
+    void DrawBrushSettings(const char* strength_label);
+    bool Card(std::string const& id, std::string const& label, Ogre::TexturePtr const& preview, bool selected, float width, float height);
 
     TerrainEditorThumbnails m_thumbnails;
     std::string             m_thumbnails_terrain; //!< Resource group the previews were made from
     char                    m_search[100] = {};
+    char                    m_project_name[100] = {};
     int                     m_category = 0;
+    int                     m_page = 0;
+    bool                    m_flatten_under_road = true;
+    float                   m_stroke_start_height = 0.f;
     bool                    m_is_hovered = false;
     bool                    m_save_prompt = false;
 };

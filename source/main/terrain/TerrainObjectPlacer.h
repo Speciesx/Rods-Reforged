@@ -24,6 +24,7 @@
 #include "Application.h"
 #include "TerrainEditorTool.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,9 @@ public:
     float       yaw = 0.f;          //!< Degrees
     std::string rail_name = "rail1t10mstrt";
     int         rail_end = 0;       //!< Which end of the new piece attaches
+    bool        keep_on_ground = true; //!< Else new objects stay at the height of the previous one
+    bool        tilt_to_slope = false;
+    float       height_offset = 0.f;   //!< Meters above the ground
 
     void Update(TerrainEditorInput const& input, float dt) override;
     void Deactivate() override { this->DestroyGhost(); }
@@ -49,8 +53,14 @@ public:
     void OnWheel(float direction) override
     {
         if (rails) { rail_end += (direction > 0) ? 1 : 2; rail_end %= 3; }
-        else { yaw = std::fmod(yaw + (direction > 0 ? 15.f : 345.f), 360.f); }
+        else { this->Rotate(direction > 0 ? 15.f : -15.f); }
     }
+    void Rotate(float degrees) { yaw = std::fmod(yaw + degrees + 360.f, 360.f); }
+    void MirrorRail();   //!< Left turnout <-> right turnout, curves attach with the other end
+    void RemoveLast();   //!< The piece placed last
+    void DeleteNearest(Ogre::Vector3 const& position);
+    bool IsMapObject(std::string const& name); //!< The .odef comes with the terrain
+    static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
 
     void Delete(TerrainEditorObjectID_t id); //!< Undoable
 
@@ -83,6 +93,10 @@ private:
     Ogre::Entity*            m_ghost_entity = nullptr;
     std::string              m_ghost_name;
     int                      m_next_instance = 1;
+    std::set<std::string>    m_map_objects;
+    std::vector<std::string> m_placed; //!< Instance names, newest last
+    float                    m_level = 0.f; //!< Height of the previous object
+    bool                     m_has_level = false;
 };
 
 /// @} // addtogroup Terrain

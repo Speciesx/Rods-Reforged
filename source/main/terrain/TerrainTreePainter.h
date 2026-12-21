@@ -50,6 +50,10 @@ public:
     float scale_max = 1.1f;
     float max_slope = 35.f; //!< Degrees
     bool  erase = false;    //!< Also Shift
+    bool  random_yaw = true;
+    bool  avoid_roads = true;
+    bool  avoid_water = true;
+    bool  trunk_collision = true; //!< Only for tree types with a collision mesh
 
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;

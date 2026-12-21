@@ -236,3 +236,16 @@ void TerrainRoadBuilder::ApplySettings()
     Refresh(m_road);
     this->Commit(before);
 }
+
+void TerrainRoadBuilder::DeleteLastPoint()
+{
+    this->EndStroke();
+    if (!m_road || m_road->getNumPoints() == 0)
+        return;
+
+    const PointList before = CopyPoints(m_road);
+    m_road->deletePoint(m_road->getNumPoints() - 1);
+    AlignPoints(m_road);
+    Refresh(m_road);
+    this->Commit(before);
+}

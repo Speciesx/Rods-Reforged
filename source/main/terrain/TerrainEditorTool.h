@@ -79,6 +79,7 @@ public:
     bool CanRedo() const { return !m_redo.empty(); }
     bool HasUnsavedChanges() const { return this->GetStateId() != m_saved_id; }
     void MarkSaved() { m_saved_id = this->GetStateId(); }
+    int GetUnsavedCount() const; //!< Undo steps between now and the saved state
 
 private:
     int GetStateId() const { return m_undo.empty() ? m_base_id : m_undo.back()->id; }

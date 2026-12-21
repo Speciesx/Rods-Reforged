@@ -18,6 +18,7 @@
 
 #include "GUI_TerrainEditor.h"
 
+#include "CacheSystem.h"
 #include "CameraManager.h"
 #include "GameContext.h"
 #include "GUIManager.h"
@@ -34,22 +35,123 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 using namespace RoR;
 using namespace RoR::GUI;
+
+// Note: `_LC()` points into a temporary string. Pass it directly to a function, never store the pointer.
+
+static const ImVec4 COLOR_ACTIVE(0.12f, 0.45f, 0.70f, 1.f);
+static const ImVec4 COLOR_SELECTION(1.f, 0.82f, 0.24f, 1.f);
+static const ImVec4 COLOR_GOOD(0.49f, 0.88f, 0.49f, 1.f);
+static const ImVec4 COLOR_UNSAVED(1.f, 0.81f, 0.35f, 1.f);
 
 static TerrainEditor* GetEditor()
 {
     return App::GetGameContext()->GetTerrain()->GetTerrainEditor();
 }
 
-static void PercentSlider(const char* label, float& value, float min_percent)
+/// A button which stays highlighted while its choice is active
+static bool Toggle(const char* label, bool active, ImVec2 const& size = ImVec2(0.f, 0.f))
+{
+    if (active)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Button, COLOR_ACTIVE);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, COLOR_ACTIVE);
+    }
+    const bool clicked = ImGui::Button(label, size);
+    if (active)
+    {
+        ImGui::PopStyleColor(2);
+    }
+    return clicked;
+}
+
+/// Width of one of `columns` buttons sharing the line
+static float ColumnWidth(int columns)
+{
+    return (ImGui::GetContentRegionAvailWidth() - ImGui::GetStyle().ItemSpacing.x * (columns - 1)) / columns;
+}
+
+/// A slider across the window with its name above; true once the user lets go after a change
+static bool Slider(const char* label, const char* id, float& value, float min, float max, const char* format, float power = 1.f)
+{
+    ImGui::TextUnformatted(label);
+    ImGui::PushItemWidth(-1.f);
+    ImGui::SliderFloat(id, &value, min, max, format, power);
+    ImGui::PopItemWidth();
+    return ImGui::IsItemDeactivatedAfterEdit();
+}
+
+static void PercentSlider(const char* label, const char* id, float& value, float min_percent)
 {
     float percent = value * 100.f;
-    if (ImGui::SliderFloat(label, &percent, min_percent, 100.f, "%.0f %%"))
+    Slider(label, id, percent, min_percent, 100.f, "%.0f %%");
+    value = percent / 100.f;
+}
+
+/// A key in a frame, followed by what it does
+static void Hint(const char* key, const char* action, bool first = false)
+{
+    if (!first)
     {
-        value = percent / 100.f;
+        ImGui::SameLine(0.f, ImGui::GetFontSize());
     }
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const ImVec2 text = ImGui::CalcTextSize(key);
+    const float pad = ImGui::GetFontSize() * 0.35f;
+    ImDrawList* drawlist = ImGui::GetWindowDrawList();
+    drawlist->AddRectFilled(pos, ImVec2(pos.x + text.x + pad * 2.f, pos.y + text.y), IM_COL32(51, 51, 51, 255), 3.f);
+    drawlist->AddRect(pos, ImVec2(pos.x + text.x + pad * 2.f, pos.y + text.y), IM_COL32(110, 110, 110, 255), 3.f);
+    ImGui::SetCursorScreenPos(ImVec2(pos.x + pad, pos.y));
+    ImGui::TextUnformatted(key);
+    ImGui::SameLine(0.f, pad * 2.f);
+    ImGui::TextUnformatted(action);
+}
+
+/// The file name without folder and extension, and without the usual suffix of terrain textures
+static std::string LayerName(std::string const& texture)
+{
+    std::string name = texture.substr(0, texture.find_last_of('.'));
+    for (const char* suffix : { "_diffusespecular", "_diffuse", "_specular" })
+    {
+        const size_t pos = name.rfind(suffix);
+        if (pos != std::string::npos)
+            name.erase(pos);
+    }
+    return name;
+}
+
+enum ObjectCategory { CATEGORY_ALL, CATEGORY_AIRPORT, CATEGORY_SIGNS, CATEGORY_RAIL, CATEGORY_ROAD,
+                      CATEGORY_HARBOUR, CATEGORY_SERVICE, CATEGORY_MAP, CATEGORY_COUNT };
+
+/// Guessed from the file name; objects of no group are only listed under 'All'
+static bool IsInCategory(TerrainObjectPlacer& placer, std::string const& name, int category)
+{
+    auto has = [&name](std::initializer_list<const char*> words)
+    {
+        return std::any_of(words.begin(), words.end(), [&name](const char* w) { return name.find(w) != std::string::npos; });
+    };
+    switch (category)
+    {
+    case CATEGORY_AIRPORT: return has({"hangar", "runway", "taxiway", "tower", "airport", "apron", "windsock", "papi"});
+    case CATEGORY_SIGNS:   return has({"sign"});
+    case CATEGORY_RAIL:    return name.compare(0, 4, "rail") == 0;
+    case CATEGORY_ROAD:    return !has({"sign", "rail", "runway"}) && (has({"road", "bridge"}) || (!name.empty() && std::isdigit(static_cast<unsigned char>(name[0]))));
+    case CATEGORY_HARBOUR: return has({"dock", "marina", "crane", "buoy", "pier", "harbo"});
+    case CATEGORY_SERVICE: return has({"shop", "station", "garage", "fuel", "repair", "spawn", "load"});
+    case CATEGORY_MAP:     return placer.IsMapObject(name);
+    default:               return true;
+    }
+}
+
+/// Characters which can't be part of a folder name become '_'
+static std::string SanitizeProjectName(std::string name)
+{
+    std::replace_if(name.begin(), name.end(),
+        [](char c) { return std::string("\"\\/:%*<>|?").find(c) != std::string::npos; }, '_');
+    return name;
 }
 
 void TerrainEditorPanel::Draw()
@@ -63,367 +165,664 @@ void TerrainEditorPanel::Draw()
         m_thumbnails_terrain = terrain_group;
     }
 
-    const float em = ImGui::GetFontSize();
-    ImGui::SetNextWindowPos(ImVec2(em, em * 5.f), ImGuiCond_FirstUseEver);
-    ImGui::Begin(_LC("TerrainEditor", "Terrain editor"), nullptr,
-        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-
-    if (App::mp_state->getEnum<MpState>() != MpState::CONNECTED)
+    m_is_hovered = false;
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.06f, 0.06f, 0.93f));
+    const bool multiplayer = App::mp_state->getEnum<MpState>() == MpState::CONNECTED;
+    if (!multiplayer)
     {
-        // `_LC()` points into a temporary, keep copies
-        const std::pair<TerrainEditorMode, std::string> modes[] = {
-            {TerrainEditorMode::SHAPE,   _LC("TerrainEditor", "Shape")},
-            {TerrainEditorMode::PAINT,   _LC("TerrainEditor", "Paint")},
-            {TerrainEditorMode::OBJECTS, _LC("TerrainEditor", "Objects")},
-            {TerrainEditorMode::TREES,   _LC("TerrainEditor", "Trees")},
-            {TerrainEditorMode::ROADS,   _LC("TerrainEditor", "Roads")},
-            {TerrainEditorMode::RAILS,   _LC("TerrainEditor", "Rails")},
-            {TerrainEditorMode::SELECT,  _LC("TerrainEditor", "Select")},
-        };
-        int column = 0;
-        for (auto const& mode : modes)
-        {
-            if (column++ % 4 != 0)
-            {
-                ImGui::SameLine();
-            }
-            if (ImGui::RadioButton(mode.second.c_str(), editor->GetMode() == mode.first))
-            {
-                editor->SetMode(mode.first);
-            }
-        }
-        ImGui::Separator();
+        this->DrawToolbar();
     }
 
     switch (editor->GetMode())
     {
-    case TerrainEditorMode::SHAPE:   this->DrawShapeControls(); break;
-    case TerrainEditorMode::PAINT:   this->DrawPaintControls(); break;
-    case TerrainEditorMode::OBJECTS: this->DrawObjectControls(); break;
-    case TerrainEditorMode::RAILS:   this->DrawRailControls(); break;
-    case TerrainEditorMode::TREES:   this->DrawTreeControls(); break;
-    case TerrainEditorMode::ROADS:   this->DrawRoadControls(); break;
-    default:
-        ImGui::TextDisabled("%s", _LC("TerrainEditor", "Middle mouse: select an object"));
-        break;
+    case TerrainEditorMode::SHAPE:   this->DrawShapeWindow(); break;
+    case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
+    case TerrainEditorMode::OBJECTS: this->DrawObjectBrowser(); this->DrawPlacementWindow(); break;
+    case TerrainEditorMode::RAILS:
+    case TerrainEditorMode::ROADS:   this->DrawRoadWindow(); this->DrawRailWindow(); break;
+    case TerrainEditorMode::TREES:   this->DrawTreeWindow(); break;
+    default:                         this->DrawSelectWindow(); break;
     }
 
-    if (App::mp_state->getEnum<MpState>() != MpState::CONNECTED)
+    if (!multiplayer)
     {
-        ImGui::Separator();
-        this->DrawSaveControls();
+        this->DrawMapWindow();
+        this->DrawHintBar();
     }
-
-    m_is_hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
-    ImGui::End();
-
     this->DrawCursorOutline();
+    if (m_save_prompt)
+    {
+        this->DrawSaveDialog();
+    }
+    ImGui::PopStyleColor();
 }
 
-void TerrainEditorPanel::DrawBrushControls()
+/// Windows are placed like in the concept, the user may move them
+bool TerrainEditorPanel::BeginToolWindow(const char* title, float x_em, float width_em, bool from_right)
+{
+    const float em = ImGui::GetFontSize();
+    const float x = from_right ? ImGui::GetIO().DisplaySize.x - em * (x_em + width_em) : em * x_em;
+    ImGui::SetNextWindowPos(ImVec2(x, em * 3.3f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(em * width_em, 0.f), ImVec2(em * width_em, ImGui::GetIO().DisplaySize.y - em * 6.f));
+    bool open = true;
+    ImGui::Begin(title, &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+    if (!open)
+    {
+        GetEditor()->SetMode(TerrainEditorMode::SELECT); // The '×' puts the tool away
+    }
+    return open;
+}
+
+void TerrainEditorPanel::EndWindow()
+{
+    m_is_hovered |= ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+    ImGui::End();
+}
+
+void TerrainEditorPanel::DrawToolbar()
+{
+    TerrainEditor* editor = GetEditor();
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(em * 0.85f, em * 3.3f), ImGuiCond_FirstUseEver);
+    ImGui::Begin("##terrain_editor_toolbar", nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
+    const ImVec2 size(em * 10.f, em * 2.f);
+    const TerrainEditorMode mode = editor->GetMode();
+
+    if (Toggle(_LC("TerrainEditor", "Shape"), mode == TerrainEditorMode::SHAPE, size))
+        editor->SetMode(TerrainEditorMode::SHAPE);
+    if (Toggle(_LC("TerrainEditor", "Paint"), mode == TerrainEditorMode::PAINT, size))
+        editor->SetMode(TerrainEditorMode::PAINT);
+    if (Toggle(_LC("TerrainEditor", "Objects"), mode == TerrainEditorMode::OBJECTS, size))
+        editor->SetMode(TerrainEditorMode::OBJECTS);
+    const bool roads_or_rails = mode == TerrainEditorMode::ROADS || mode == TerrainEditorMode::RAILS;
+    if (Toggle(_LC("TerrainEditor", "Roads & rails"), roads_or_rails, size) && !roads_or_rails)
+        editor->SetMode(TerrainEditorMode::ROADS);
+    if (Toggle(_LC("TerrainEditor", "Trees"), mode == TerrainEditorMode::TREES, size))
+        editor->SetMode(TerrainEditorMode::TREES);
+    if (Toggle(_LC("TerrainEditor", "Select"), mode == TerrainEditorMode::SELECT, size))
+        editor->SetMode(TerrainEditorMode::SELECT);
+
+    ImGui::PopStyleVar();
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawBrushSettings(const char* strength_label)
 {
     TerrainBrush& brush = GetEditor()->GetBrush();
-
-    int shape = static_cast<int>(brush.shape);
-    ImGui::RadioButton(_LC("TerrainEditor", "Circle"), &shape, static_cast<int>(TerrainBrushShape::CIRCLE));
-    ImGui::SameLine();
-    ImGui::RadioButton(_LC("TerrainEditor", "Square"), &shape, static_cast<int>(TerrainBrushShape::SQUARE));
-    ImGui::SameLine();
-    ImGui::RadioButton(_LC("TerrainEditor", "Noise"), &shape, static_cast<int>(TerrainBrushShape::NOISE));
-    brush.shape = static_cast<TerrainBrushShape>(shape);
-
-    ImGui::SliderFloat(_LC("TerrainEditor", "Size"), &brush.radius, TerrainBrush::RADIUS_MIN, TerrainBrush::RADIUS_MAX, "%.0f m", 2.f);
-    PercentSlider(_LC("TerrainEditor", "Strength"), brush.strength, 1.f);
-    PercentSlider(_LC("TerrainEditor", "Soft edge"), brush.softness, 0.f);
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Right mouse: camera    Ctrl+wheel: size"));
+    Slider(_LC("TerrainEditor", "Size"), "##size", brush.radius, TerrainBrush::RADIUS_MIN, TerrainBrush::RADIUS_MAX, "%.0f m", 2.f);
+    if (strength_label)
+    {
+        PercentSlider(strength_label, "##strength", brush.strength, 1.f);
+        PercentSlider(_LC("TerrainEditor", "Soft edge"), "##softness", brush.softness, 0.f);
+    }
 }
 
-void TerrainEditorPanel::DrawShapeControls()
+void TerrainEditorPanel::DrawShapeWindow()
 {
     TerrainSculptor& sculptor = GetEditor()->GetSculptor();
+    TerrainBrush& brush = GetEditor()->GetBrush();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Brush: shape terrain"), 1.f, 19.f, /*from_right:*/true))
+    {
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        if (Toggle(_LC("TerrainEditor", "Raise"), sculptor.mode == TerrainSculptMode::RAISE, half))
+            sculptor.mode = TerrainSculptMode::RAISE;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Lower"), sculptor.mode == TerrainSculptMode::LOWER, half))
+            sculptor.mode = TerrainSculptMode::LOWER;
+        if (Toggle(_LC("TerrainEditor", "Smooth"), sculptor.mode == TerrainSculptMode::SMOOTH, half))
+            sculptor.mode = TerrainSculptMode::SMOOTH;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Flatten"), sculptor.mode == TerrainSculptMode::FLATTEN, half))
+            sculptor.mode = TerrainSculptMode::FLATTEN;
 
-    int mode = static_cast<int>(sculptor.mode);
-    ImGui::RadioButton(_LC("TerrainEditor", "Raise"), &mode, static_cast<int>(TerrainSculptMode::RAISE));
-    ImGui::SameLine();
-    ImGui::RadioButton(_LC("TerrainEditor", "Lower"), &mode, static_cast<int>(TerrainSculptMode::LOWER));
-    ImGui::SameLine();
-    ImGui::RadioButton(_LC("TerrainEditor", "Smooth"), &mode, static_cast<int>(TerrainSculptMode::SMOOTH));
-    ImGui::SameLine();
-    ImGui::RadioButton(_LC("TerrainEditor", "Flatten"), &mode, static_cast<int>(TerrainSculptMode::FLATTEN));
-    sculptor.mode = static_cast<TerrainSculptMode>(mode);
+        Slider(_LC("TerrainEditor", "Size"), "##size", brush.radius, TerrainBrush::RADIUS_MIN, TerrainBrush::RADIUS_MAX, "%.0f m", 2.f);
+        float speed = brush.strength * TerrainSculptor::GetRaiseSpeed();
+        Slider(_LC("TerrainEditor", "Strength"), "##strength", speed,
+            0.01f * TerrainSculptor::GetRaiseSpeed(), TerrainSculptor::GetRaiseSpeed(), "%.1f m/s");
+        brush.strength = speed / TerrainSculptor::GetRaiseSpeed();
+        PercentSlider(_LC("TerrainEditor", "Soft edge"), "##softness", brush.softness, 0.f);
 
-    this->DrawBrushControls();
-    ImGui::Checkbox(_LC("TerrainEditor", "Move objects with the ground"), &sculptor.move_objects);
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Left mouse: apply    Shift: raise <-> lower"));
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Shape"));
+        if (Toggle(_LC("TerrainEditor", "Circle"), brush.shape == TerrainBrushShape::CIRCLE))
+            brush.shape = TerrainBrushShape::CIRCLE;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Square"), brush.shape == TerrainBrushShape::SQUARE))
+            brush.shape = TerrainBrushShape::SQUARE;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Noise"), brush.shape == TerrainBrushShape::NOISE))
+            brush.shape = TerrainBrushShape::NOISE;
+
+        ImGui::TextDisabled("%s", _LC("TerrainEditor", "Target height (flatten): from the first click"));
+        ImGui::Checkbox(_LC("TerrainEditor", "Move objects with the ground"), &sculptor.move_objects);
+    }
+    this->EndWindow();
 }
 
-void TerrainEditorPanel::DrawPaintControls()
+void TerrainEditorPanel::DrawPaintWindow()
 {
     TerrainPainter& painter = GetEditor()->GetPainter();
-    const std::vector<std::string> layers = painter.GetLayerNames();
-    if (layers.size() < 2)
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Brush: paint texture"), 1.f, 20.f, /*from_right:*/true))
     {
-        ImGui::Text("%s", _LC("TerrainEditor", "This terrain has no texture layers to paint."));
-        return;
-    }
-
-    for (int i = 0; i < static_cast<int>(layers.size()); i++)
-    {
-        const std::string label = fmt::format("{}: {}", i, layers[i]);
-        if (ImGui::Selectable(label.c_str(), painter.layer == i))
+        const std::vector<std::string> layers = painter.GetLayerNames();
+        if (layers.size() < 2)
         {
-            painter.layer = i;
-        }
-    }
-    ImGui::Checkbox(_LC("TerrainEditor", "Erase"), &painter.erase);
-    ImGui::SameLine();
-    ImGui::Checkbox(_LC("TerrainEditor", "Pick texture from terrain"), &painter.picking);
-
-    this->DrawBrushControls();
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Left mouse: paint    Shift: erase"));
-}
-
-static int GetObjectCategory(std::string const& name)
-{
-    auto starts_with = [&name](const char* prefix) { return name.compare(0, strlen(prefix), prefix) == 0; };
-    if (starts_with("sign") || starts_with("bigsign"))
-        return 1;
-    if (starts_with("road") || starts_with("taxiway") || std::isdigit(static_cast<unsigned char>(name[0])))
-        return 2;
-    if (starts_with("rail"))
-        return 3;
-    if (name.find("dock") != std::string::npos || name.find("hangar") != std::string::npos
-        || name.find("marina") != std::string::npos || name.find("shop") != std::string::npos)
-        return 4;
-    return 5;
-}
-
-void TerrainEditorPanel::DrawObjectControls()
-{
-    TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
-
-    // `_LC()` points into a temporary, keep copies
-    const std::string category_names[] = {
-        _LC("TerrainEditor", "All"), _LC("TerrainEditor", "Signs"), _LC("TerrainEditor", "Roads and runways"),
-        _LC("TerrainEditor", "Rails"), _LC("TerrainEditor", "Buildings and docks"), _LC("TerrainEditor", "Other") };
-    const char* categories[IM_ARRAYSIZE(category_names)];
-    for (int i = 0; i < IM_ARRAYSIZE(category_names); i++)
-    {
-        categories[i] = category_names[i].c_str();
-    }
-    ImGui::InputText(_LC("TerrainEditor", "Search"), m_search, sizeof(m_search));
-    ImGui::Combo(_LC("TerrainEditor", "Category"), &m_category, categories, IM_ARRAYSIZE(categories));
-
-    std::vector<std::string const*> shown;
-    for (std::string const& name : placer.GetObjectNames())
-    {
-        if ((m_category == 0 || GetObjectCategory(name) == m_category)
-            && (m_search[0] == '\0' || name.find(m_search) != std::string::npos))
-        {
-            shown.push_back(&name);
-        }
-    }
-
-    const ImVec2 tile(TerrainEditorThumbnails::SIZE, TerrainEditorThumbnails::SIZE);
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float tile_width = tile.x + style.FramePadding.x * 2.f + style.ItemSpacing.x;
-    ImGui::BeginChild("objects", ImVec2(tile_width * 3.f + style.ScrollbarSize, tile_width * 3.f), true);
-    for (size_t i = 0; i < shown.size(); i++)
-    {
-        std::string const& name = *shown[i];
-        if (i % 3 != 0)
-        {
-            ImGui::SameLine();
-        }
-        ImGui::PushID(name.c_str());
-        const bool selected = placer.object_name == name;
-        if (selected)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1.f, 0.7f, 0.2f, 1.f));
-        }
-        bool clicked = false;
-        Ogre::TexturePtr texture;
-        if (ImGui::IsRectVisible(tile)) // Previews are only made for what's on screen
-        {
-            texture = m_thumbnails.Get(name);
-        }
-        if (texture)
-        {
-            clicked = ImGui::ImageButton(reinterpret_cast<ImTextureID>(texture->getHandle()), tile);
+            ImGui::TextWrapped("%s", _LC("TerrainEditor", "This terrain has no texture layers to paint."));
         }
         else
         {
-            clicked = ImGui::Button(name.substr(0, 14).c_str(),
-                ImVec2(tile.x + style.FramePadding.x * 2.f, tile.y + style.FramePadding.y * 2.f));
+            ImGui::TextUnformatted(_LC("TerrainEditor", "Layers of this map"));
+            const float em = ImGui::GetFontSize();
+            const float swatch = em * 3.f;
+            for (int i = 0; i < static_cast<int>(layers.size()); i++)
+            {
+                ImGui::PushID(i);
+                const bool selected = painter.layer == i;
+                const ImVec2 pos = ImGui::GetCursorScreenPos();
+                if (Toggle("##layer", selected, ImVec2(ImGui::GetContentRegionAvailWidth(), swatch + em * 0.6f)))
+                {
+                    painter.layer = i;
+                }
+                ImDrawList* drawlist = ImGui::GetWindowDrawList();
+                const ImVec2 min(pos.x + em * 0.3f, pos.y + em * 0.3f);
+                const ImVec2 max(min.x + swatch, min.y + swatch);
+                Ogre::TexturePtr texture = m_thumbnails.GetSwatch(layers[i]);
+                if (texture)
+                    drawlist->AddImage(reinterpret_cast<ImTextureID>(texture->getHandle()), min, max);
+                drawlist->AddRect(min, max, IM_COL32(120, 120, 120, 255));
+                const ImU32 white = ImGui::GetColorU32(ImGuiCol_Text);
+                drawlist->AddText(ImVec2(max.x + em * 0.7f, min.y + em * 0.4f), white, LayerName(layers[i]).c_str());
+                const std::string note = (i == 0) ? std::string(_LC("TerrainEditor", "base layer"))
+                    : selected ? std::string(_LC("TerrainEditor", "selected")) : std::string();
+                drawlist->AddText(ImVec2(max.x + em * 0.7f, min.y + em * 1.6f), ImGui::GetColorU32(ImGuiCol_TextDisabled), note.c_str());
+                ImGui::PopID();
+            }
         }
-        if (selected)
-        {
-            ImGui::PopStyleColor();
-        }
-        if (clicked)
-        {
-            placer.object_name = name;
-        }
-        if (ImGui::IsItemHovered())
-        {
-            ImGui::SetTooltip("%s", name.c_str());
-        }
-        ImGui::PopID();
-    }
-    ImGui::EndChild();
 
-    ImGui::Text("%s %s", _LC("TerrainEditor", "Selected:"), placer.object_name.c_str());
-    ImGui::SliderFloat(_LC("TerrainEditor", "Rotation"), &placer.yaw, 0.f, 360.f, "%.0f");
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Left mouse: place    Shift+click: delete"));
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Right mouse: camera    Ctrl+wheel: rotate"));
+        this->DrawBrushSettings(_LC("TerrainEditor", "Opacity"));
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        if (Toggle(_LC("TerrainEditor", "Paint"), !painter.erase, half))
+            painter.erase = false;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Erase"), painter.erase, half))
+            painter.erase = true;
+        if (Toggle(_LC("TerrainEditor", "Pick from terrain"), painter.picking, ImVec2(-1.f, 0.f)))
+            painter.picking = !painter.picking;
+    }
+    this->EndWindow();
 }
 
-void TerrainEditorPanel::DrawRailControls()
+/// A preview with its name below; returns true when clicked
+bool TerrainEditorPanel::Card(std::string const& id, std::string const& label, Ogre::TexturePtr const& preview,
+    bool selected, float width, float height)
+{
+    const float em = ImGui::GetFontSize();
+    ImGui::PushID(id.c_str());
+    ImGui::BeginGroup();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    if (selected)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Button, COLOR_ACTIVE);
+    }
+    const bool clicked = ImGui::Button("##card", ImVec2(width, height + em * 1.4f));
+    const bool hovered = ImGui::IsItemHovered();
+    if (selected)
+    {
+        ImGui::PopStyleColor();
+    }
+
+    ImDrawList* drawlist = ImGui::GetWindowDrawList();
+    const ImVec2 image_max(pos.x + width - 3.f, pos.y + height);
+    drawlist->AddRectFilled(ImVec2(pos.x + 3.f, pos.y + 3.f), image_max, IM_COL32(64, 69, 76, 255));
+    if (preview)
+    {
+        const float side = std::min(width - 6.f, height - 3.f);
+        const ImVec2 min(pos.x + (width - side) * 0.5f, pos.y + 3.f);
+        drawlist->AddImage(reinterpret_cast<ImTextureID>(preview->getHandle()), min, ImVec2(min.x + side, min.y + side));
+    }
+    const ImVec4 clip(pos.x + 3.f, pos.y, pos.x + width - 3.f, pos.y + height + em * 1.4f);
+    const float text_width = ImGui::CalcTextSize(label.c_str()).x;
+    const ImVec2 text_pos(pos.x + std::max(3.f, (width - text_width) * 0.5f), pos.y + height + em * 0.2f);
+    drawlist->AddText(ImGui::GetFont(), em, text_pos, ImGui::GetColorU32(ImGuiCol_Text), label.c_str(), nullptr, 0.f, &clip);
+    if (selected)
+    {
+        drawlist->AddRect(pos, ImVec2(pos.x + width, pos.y + height + em * 1.4f), ImGui::GetColorU32(COLOR_SELECTION), 2.f, ImDrawCornerFlags_All, 2.f);
+    }
+    ImGui::EndGroup();
+    if (hovered)
+    {
+        ImGui::SetTooltip("%s", id.c_str());
+    }
+    ImGui::PopID();
+    return clicked;
+}
+
+void TerrainEditorPanel::DrawObjectBrowser()
+{
+    static const int COLUMNS = 4, ROWS = 3;
+    TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
+    const float em = ImGui::GetFontSize();
+    std::vector<std::string> const& names = placer.GetObjectNames();
+
+    const std::string title = fmt::format("{} - {} {}###terrain_objects",
+        std::string(_LC("TerrainEditor", "Object browser")), names.size(), std::string(_LC("TerrainEditor", "objects")));
+    if (this->BeginToolWindow(title.c_str(), 12.6f, 38.f, /*from_right:*/false))
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Search"));
+        ImGui::SameLine();
+        ImGui::PushItemWidth(-1.f);
+        if (ImGui::InputText("##search", m_search, sizeof(m_search)))
+            m_page = 0;
+        ImGui::PopItemWidth();
+
+        const std::string categories[CATEGORY_COUNT] = {
+            _LC("TerrainEditor", "All"), _LC("TerrainEditor", "Airport"), _LC("TerrainEditor", "Signs"),
+            _LC("TerrainEditor", "Rail"), _LC("TerrainEditor", "Road"), _LC("TerrainEditor", "Harbour"),
+            _LC("TerrainEditor", "Service"), _LC("TerrainEditor", "From this map") };
+        const float right_edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvailWidth();
+        for (int c = 0; c < CATEGORY_COUNT; c++)
+        {
+            const int count = static_cast<int>(std::count_if(names.begin(), names.end(),
+                [&placer, c](std::string const& name) { return IsInCategory(placer, name, c); }));
+            const std::string label = fmt::format("{} {}", categories[c], count);
+            const float width = ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.f;
+            if (c > 0 && ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width < right_edge)
+                ImGui::SameLine();
+            if (Toggle(label.c_str(), m_category == c))
+            {
+                m_category = c;
+                m_page = 0;
+            }
+        }
+
+        std::vector<std::string const*> shown;
+        for (std::string const& name : names)
+        {
+            if (IsInCategory(placer, name, m_category)
+                && (m_search[0] == '\0' || name.find(m_search) != std::string::npos))
+            {
+                shown.push_back(&name);
+            }
+        }
+        const int pages = std::max(1, (static_cast<int>(shown.size()) + COLUMNS * ROWS - 1) / (COLUMNS * ROWS));
+        m_page = std::max(0, std::min(m_page, pages - 1));
+
+        const float width = ColumnWidth(COLUMNS);
+        for (int i = 0; i < COLUMNS * ROWS; i++)
+        {
+            const size_t index = static_cast<size_t>(m_page * COLUMNS * ROWS + i);
+            if (index >= shown.size())
+                break;
+            if (i % COLUMNS != 0)
+                ImGui::SameLine();
+            std::string const& name = *shown[index];
+            if (this->Card(name, name, m_thumbnails.Get(name), placer.object_name == name, width, em * 6.f))
+            {
+                placer.object_name = (placer.object_name == name) ? std::string() : name; // Again: put it away
+            }
+        }
+
+        if (ImGui::ArrowButton("##previous", ImGuiDir_Left))
+            m_page--;
+        ImGui::SameLine();
+        if (ImGui::ArrowButton("##next", ImGuiDir_Right))
+            m_page++;
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s %d / %d", _LC("TerrainEditor", "Page"), m_page + 1, pages);
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawPlacementWindow()
 {
     TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
-    for (std::string const& name : TerrainObjectPlacer::GetRailNames())
+    const std::string title = fmt::format("{}: {}###terrain_placement",
+        std::string(_LC("TerrainEditor", "Place")), placer.object_name);
+    if (this->BeginToolWindow(title.c_str(), 1.f, 19.f, /*from_right:*/true))
     {
-        if (ImGui::Selectable(name.c_str(), placer.rail_name == name))
-        {
-            placer.rail_name = name;
-        }
-    }
-    if (ImGui::Button(_LC("TerrainEditor", "Attach with the next end")))
-    {
-        placer.OnWheel(1.f);
-    }
-    ImGui::SliderFloat(_LC("TerrainEditor", "Rotation of a free piece"), &placer.yaw, 0.f, 360.f, "%.0f");
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Left mouse: place, near an open end it snaps"));
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Shift+click: delete    Ctrl+wheel: other end"));
-}
-
-void TerrainEditorPanel::DrawTreeControls()
-{
-    TerrainTreePainter& painter = GetEditor()->GetTreePainter();
-    if (App::gfx_vegetation_mode->getEnum<GfxVegetation>() == GfxVegetation::NONE)
-    {
-        ImGui::Text("%s", _LC("TerrainEditor", "Vegetation is switched off in the settings, trees are invisible."));
-    }
-    for (TerrainTreePainter::TreeType& type : painter.GetTreeTypes())
-    {
-        ImGui::Checkbox(type.mesh.c_str(), &type.selected);
-        if (!type.collision_mesh.empty())
-        {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", _LC("TerrainEditor", "(solid)"));
-        }
-    }
-    ImGui::SliderFloat(_LC("TerrainEditor", "Trees per 100 m2"), &painter.density, 0.1f, 10.f, "%.1f", 2.f);
-    ImGui::SliderFloat(_LC("TerrainEditor", "Smallest"), &painter.scale_min, 0.2f, 3.f, "%.2f");
-    ImGui::SliderFloat(_LC("TerrainEditor", "Largest"), &painter.scale_max, 0.2f, 3.f, "%.2f");
-    ImGui::SliderFloat(_LC("TerrainEditor", "Steepest slope"), &painter.max_slope, 5.f, 80.f, "%.0f");
-    ImGui::Checkbox(_LC("TerrainEditor", "Erase"), &painter.erase);
-
-    this->DrawBrushControls();
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Left mouse: plant    Shift: erase planted trees"));
-}
-
-void TerrainEditorPanel::DrawRoadControls()
-{
-    TerrainRoadBuilder& builder = GetEditor()->GetRoadBuilder();
-
-    const char* types[] = { "Auto", "Flat", "Left border", "Right border", "Both borders", "Bridge", "Monorail" };
-    int type = static_cast<int>(builder.type);
-    if (ImGui::Combo(_LC("TerrainEditor", "Type"), &type, types, IM_ARRAYSIZE(types)))
-    {
-        builder.type = static_cast<RoadType>(type);
-    }
-    ImGui::SliderFloat(_LC("TerrainEditor", "Width"), &builder.width, 2.f, 40.f, "%.1f m");
-    ImGui::SliderFloat(_LC("TerrainEditor", "Border width"), &builder.border_width, 0.f, 5.f, "%.1f m");
-    ImGui::SliderFloat(_LC("TerrainEditor", "Border height"), &builder.border_height, 0.f, 2.f, "%.2f m");
-    ImGui::SliderInt(_LC("TerrainEditor", "Smoothing"), &builder.smoothing, 0, 20);
-    ImGui::Checkbox(_LC("TerrainEditor", "Pillars"), &builder.pillars);
-    ImGui::SameLine();
-    ImGui::Checkbox(_LC("TerrainEditor", "Solid"), &builder.collision);
-
-    ProceduralObjectPtr road = builder.GetCurrentRoad();
-    ImGui::Text("%s %d", _LC("TerrainEditor", "Points of the current road:"), road ? road->getNumPoints() : 0);
-    if (ImGui::Button(_LC("TerrainEditor", "New road")))
-    {
-        builder.FinishRoad();
-    }
-    if (road)
-    {
+        ImGui::Text("%s: %.0f", _LC("TerrainEditor", "Rotation"), placer.yaw);
+        const ImVec2 third(ColumnWidth(3), 0.f);
+        if (ImGui::Button("-15", third))
+            placer.Rotate(-15.f);
         ImGui::SameLine();
-        if (ImGui::Button(_LC("TerrainEditor", "Apply settings")))
+        if (ImGui::Button("+15", third))
+            placer.Rotate(15.f);
+        ImGui::SameLine();
+        if (ImGui::Button(_LC("TerrainEditor", "Random"), third))
+            placer.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
+        ImGui::Checkbox(_LC("TerrainEditor", "Keep on the ground"), &placer.keep_on_ground);
+        ImGui::Checkbox(_LC("TerrainEditor", "Tilt with the slope"), &placer.tilt_to_slope);
+        ImGui::Text("%s: %.2f m", _LC("TerrainEditor", "Height offset"), placer.height_offset);
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawRoadWindow()
+{
+    TerrainEditor* editor = GetEditor();
+    TerrainRoadBuilder& builder = editor->GetRoadBuilder();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Road building"), 12.6f, 19.f, /*from_right:*/false))
+    {
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        if (Toggle(_LC("TerrainEditor", "Road"), editor->GetMode() == TerrainEditorMode::ROADS, half))
+            editor->SetMode(TerrainEditorMode::ROADS);
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Rail"), editor->GetMode() == TerrainEditorMode::RAILS, half))
+            editor->SetMode(TerrainEditorMode::RAILS);
+
+        ProceduralObjectPtr road = builder.GetCurrentRoad();
+        ImGui::Text("%s (%s %d)", _LC("TerrainEditor", "Type"), _LC("TerrainEditor", "points:"), road ? road->getNumPoints() : 0);
+        bool changed = false;
+        const std::pair<RoadType, std::string> types[] = {
+            {RoadType::ROAD_AUTOMATIC, _LC("TerrainEditor", "Automatic")}, {RoadType::ROAD_FLAT, _LC("TerrainEditor", "Flat")},
+            {RoadType::ROAD_LEFT, _LC("TerrainEditor", "Border left")}, {RoadType::ROAD_RIGHT, _LC("TerrainEditor", "Border right")},
+            {RoadType::ROAD_BOTH, _LC("TerrainEditor", "Both sides")}, {RoadType::ROAD_MONORAIL, _LC("TerrainEditor", "Monorail")},
+            {RoadType::ROAD_BRIDGE, _LC("TerrainEditor", "Bridge")} };
+        for (int i = 0; i < IM_ARRAYSIZE(types); i++)
+        {
+            if (i % 2 != 0)
+                ImGui::SameLine();
+            if (Toggle(types[i].second.c_str(), builder.type == types[i].first, half))
+            {
+                builder.type = types[i].first;
+                changed = true;
+            }
+        }
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "No pillars"), !builder.pillars, half))
+        {
+            builder.pillars = !builder.pillars;
+            changed = true;
+        }
+
+        changed |= Slider(_LC("TerrainEditor", "Width"), "##width", builder.width, 2.f, 40.f, "%.0f m");
+        float smoothing = static_cast<float>(builder.smoothing);
+        changed |= Slider(_LC("TerrainEditor", "Smoothing"), "##smoothing", smoothing, 0.f, 20.f, "%.0f");
+        builder.smoothing = static_cast<int>(smoothing + 0.5f);
+        changed |= ImGui::Checkbox(_LC("TerrainEditor", "Collision"), &builder.collision);
+        ImGui::Checkbox(_LC("TerrainEditor", "Flatten ground underneath"), &m_flatten_under_road);
+        if (changed && road)
         {
             builder.ApplySettings();
         }
+
+        if (ImGui::Button(_LC("TerrainEditor", "Delete point"), half))
+            builder.DeleteLastPoint();
         ImGui::SameLine();
-        if (ImGui::Button(_LC("TerrainEditor", "Delete road")))
-        {
-            builder.DeleteRoad();
-        }
-        if (ImGui::Button(_LC("TerrainEditor", "Flatten ground under road")))
-        {
-            GetEditor()->RequestFlattenRoad();
-        }
+        if (Toggle(_LC("TerrainEditor", "Done"), road != nullptr, half) && road)
+            editor->RequestFinishRoad(m_flatten_under_road);
     }
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Left mouse: add or drag a point    Shift+click: remove it"));
+    this->EndWindow();
 }
 
-void TerrainEditorPanel::DrawSaveControls()
+void TerrainEditorPanel::DrawRailWindow()
+{
+    TerrainEditor* editor = GetEditor();
+    TerrainObjectPlacer& placer = editor->GetPlacer();
+    const float em = ImGui::GetFontSize();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Rail kit"), 1.f, 20.f, /*from_right:*/true))
+    {
+        const std::pair<const char*, std::string> pieces[] = {
+            {"rail1t10mstrt", _LC("TerrainEditor", "Straight 10 m")},
+            {"rail1t150r10d", _LC("TerrainEditor", "Curve 150 m, 10")},
+            {"rail1tPnt190r634dL", _LC("TerrainEditor", "Switch left")},
+            {"rail1tPnt190r634dR", _LC("TerrainEditor", "Switch right")},
+            {"railplatform1t10m", _LC("TerrainEditor", "Platform")},
+            {"rail1t5mstrtbuffer", _LC("TerrainEditor", "Buffer stop")},
+            {"rail1t1mstrt", _LC("TerrainEditor", "Straight 1 m")},
+            {"rail1t5mstrt", _LC("TerrainEditor", "Straight 5 m")},
+            {"rail1t50mstrt", _LC("TerrainEditor", "Straight 50 m")},
+            {"rail1t100mstrt", _LC("TerrainEditor", "Straight 100 m")},
+            {"rail1t75r10d", _LC("TerrainEditor", "Curve 75 m, 10")},
+            {"rail1t75r45d", _LC("TerrainEditor", "Curve 75 m, 45")},
+            {"rail1t150r45d", _LC("TerrainEditor", "Curve 150 m, 45")},
+            {"rail1t500r10d", _LC("TerrainEditor", "Curve 500 m, 10")} };
+
+        ImGui::BeginChild("pieces", ImVec2(0.f, em * 18.f));
+        const float width = ColumnWidth(2);
+        const bool rails_active = editor->GetMode() == TerrainEditorMode::RAILS;
+        for (int i = 0; i < IM_ARRAYSIZE(pieces); i++)
+        {
+            if (i % 2 != 0)
+                ImGui::SameLine();
+            const std::string name = pieces[i].first;
+            Ogre::TexturePtr preview;
+            if (ImGui::IsRectVisible(ImVec2(width, em * 6.f)))
+                preview = m_thumbnails.Get(name);
+            if (this->Card(name, pieces[i].second, preview, rails_active && placer.rail_name == name, width, em * 4.5f))
+            {
+                placer.rail_name = name;
+                editor->SetMode(TerrainEditorMode::RAILS);
+            }
+        }
+        ImGui::EndChild();
+
+        ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Snaps to the end of a track"));
+        Slider(_LC("TerrainEditor", "Rotation of a free piece"), "##rail_yaw", placer.yaw, 0.f, 360.f, "%.0f");
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        if (ImGui::Button(_LC("TerrainEditor", "Mirror"), half))
+            placer.MirrorRail();
+        ImGui::SameLine();
+        if (ImGui::Button(_LC("TerrainEditor", "Remove last piece"), half))
+            placer.RemoveLast();
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawTreeWindow()
+{
+    TerrainTreePainter& painter = GetEditor()->GetTreePainter();
+    const float em = ImGui::GetFontSize();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Brush: trees"), 1.f, 20.f, /*from_right:*/true))
+    {
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        if (Toggle(_LC("TerrainEditor", "Plant"), !painter.erase, half))
+            painter.erase = false;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Remove"), painter.erase, half))
+            painter.erase = true;
+
+        if (App::gfx_vegetation_mode->getEnum<GfxVegetation>() == GfxVegetation::NONE)
+        {
+            ImGui::TextWrapped("%s", _LC("TerrainEditor", "Vegetation is switched off in the settings, trees are invisible."));
+        }
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Species (several possible)"));
+        std::vector<TerrainTreePainter::TreeType>& types = painter.GetTreeTypes();
+        const float width = ColumnWidth(3);
+        for (int i = 0; i < static_cast<int>(types.size()); i++)
+        {
+            if (i % 3 != 0)
+                ImGui::SameLine();
+            const std::string mesh = types[i].mesh;
+            if (this->Card(mesh, mesh.substr(0, mesh.find_last_of('.')), m_thumbnails.GetMesh(mesh), types[i].selected, width, em * 4.f))
+                types[i].selected = !types[i].selected;
+        }
+
+        this->DrawBrushSettings(nullptr);
+        Slider(_LC("TerrainEditor", "Density"), "##density", painter.density, 0.1f, 10.f, "%.1f / 100 m2", 2.f);
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Scale from - to"));
+        ImGui::PushItemWidth(-1.f);
+        ImGui::DragFloatRange2("##scale", &painter.scale_min, &painter.scale_max, 0.01f, 0.2f, 3.f, "%.2f", "%.2f");
+        ImGui::PopItemWidth();
+        Slider(_LC("TerrainEditor", "Only up to a slope of"), "##slope", painter.max_slope, 5.f, 80.f, "%.0f");
+        ImGui::Checkbox(_LC("TerrainEditor", "Rotate randomly"), &painter.random_yaw);
+        ImGui::Checkbox(_LC("TerrainEditor", "Not on roads"), &painter.avoid_roads);
+        ImGui::Checkbox(_LC("TerrainEditor", "Not under water"), &painter.avoid_water);
+        ImGui::Checkbox(_LC("TerrainEditor", "Trunk collision (where the map has it)"), &painter.trunk_collision);
+        ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Height always follows the ground"));
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawSelectWindow()
+{
+    TerrainEditor* editor = GetEditor();
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - em * 20.f, em * 3.3f), ImGuiCond_FirstUseEver);
+    ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+    ImGui::TextUnformatted(_LC("TerrainEditor", "Middle mouse: select an object"));
+    TerrainEditorObjectPtr const& object = editor->FetchSelectedObject();
+    if (object)
+    {
+        ImGui::Text("%s: %s", _LC("TerrainEditor", "Selected"), object->name.c_str());
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawMapWindow()
 {
     TerrainEditor* editor = GetEditor();
     TerrainEditHistory& history = editor->GetHistory();
+    const float em = ImGui::GetFontSize();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(screen.x - em * 0.85f, screen.y - em * 4.f), ImGuiCond_FirstUseEver, ImVec2(1.f, 1.f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(em * 19.f, 0.f), ImVec2(em * 19.f, screen.y));
+    ImGui::Begin(_LC("TerrainEditor", "Map"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
 
-    if (ImGui::Button(_LC("TerrainEditor", "Undo")) && history.CanUndo())
-    {
-        editor->RequestUndo();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button(_LC("TerrainEditor", "Redo")) && history.CanRedo())
-    {
-        editor->RequestRedo();
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "Ctrl+Z / Ctrl+Y"));
-
-    if (history.HasUnsavedChanges())
-    {
-        ImGui::TextColored(ImVec4(1.f, 0.7f, 0.2f, 1.f), "%s", _LC("TerrainEditor", "Unsaved changes"));
-    }
-
-    if (!m_save_prompt)
-    {
-        if (ImGui::Button(_LC("TerrainEditor", "Save map ...")))
-        {
-            m_save_prompt = true;
-        }
-        return;
-    }
-
-    if (App::GetGameContext()->GetTerrain()->getCacheEntry()->resource_bundle_type == "FileSystem")
-    {
-        ImGui::Text("%s", _LC("TerrainEditor", "The project files will be updated."));
-    }
+    const int unsaved = history.GetUnsavedCount();
+    if (unsaved > 0)
+        ImGui::TextColored(COLOR_UNSAVED, "* %d %s", unsaved, _LC("TerrainEditor", "unsaved changes"));
     else
+        ImGui::TextDisabled("%s", _LC("TerrainEditor", "No unsaved changes"));
+
+    const ImVec2 half(ColumnWidth(2), 0.f);
+    if (ImGui::Button(_LC("TerrainEditor", "Undo"), half) && history.CanUndo())
+        editor->RequestUndo();
+    ImGui::SameLine();
+    if (ImGui::Button(_LC("TerrainEditor", "Redo"), half) && history.CanRedo())
+        editor->RequestRedo();
+    if (Toggle(_LC("TerrainEditor", "Save map ..."), true, ImVec2(-1.f, 0.f)))
     {
-        ImGui::Text("%s", _LC("TerrainEditor", "The original map stays unchanged,"));
-        ImGui::Text("%s", _LC("TerrainEditor", "it is saved as a project (a copy)."));
+        m_save_prompt = true;
+        const std::string name = editor->GetProjectName().empty()
+            ? App::GetGameContext()->GetTerrain()->getTerrainName() + " (edited)" : editor->GetProjectName();
+        snprintf(m_project_name, sizeof(m_project_name), "%s", name.c_str());
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawSaveDialog()
+{
+    TerrainEditor* editor = GetEditor();
+    const float em = ImGui::GetFontSize();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    GetImDummyFullscreenWindow("RoR_TerrainSaveDim")->AddRectFilled(ImVec2(0.f, 0.f), screen, IM_COL32(0, 0, 0, 115));
+
+    ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.45f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(em * 42.f, 0.f), ImVec2(em * 42.f, screen.y));
+    ImGui::SetNextWindowFocus();
+    bool open = true;
+    ImGui::Begin(_LC("TerrainEditor", "Save map"), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    const bool is_project = terrain->getCacheEntry()->resource_bundle_type == "FileSystem";
+    ImGui::PushStyleColor(ImGuiCol_Text, COLOR_UNSAVED);
+    ImGui::TextWrapped("%s", is_project
+        ? _LC("TerrainEditor", "The files of this project will be updated.")
+        : _LC("TerrainEditor", "This map is a ZIP file and stays unchanged. Your changes are saved as a project of their own."));
+    ImGui::PopStyleColor();
+
+    if (!is_project)
+    {
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Name of the map"));
+        ImGui::PushItemWidth(-1.f);
+        const ImGuiInputTextFlags flags = editor->GetProjectName().empty() ? 0 : ImGuiInputTextFlags_ReadOnly;
+        ImGui::InputText("##project_name", m_project_name, sizeof(m_project_name), flags);
+        ImGui::PopItemWidth();
     }
 
-    if (ImGui::Button(_LC("TerrainEditor", "Save")))
-    {
-        App::GetGameContext()->PushMessage(Message(MSG_EDI_SAVE_TERRN_CHANGES_REQUESTED));
-        m_save_prompt = false;
-    }
-    ImGui::SameLine();
+    ImGui::Spacing();
+    ImGui::TextUnformatted(_LC("TerrainEditor", "Will be written"));
+    const std::string changed = _LC("TerrainEditor", "changed");
+    const std::string unchanged = _LC("TerrainEditor", "unchanged");
+    ImGui::Columns(2, "written", false);
+    ImGui::BulletText("%s", _LC("TerrainEditor", "Terrain heights"));
+    ImGui::NextColumn();
+    ImGui::TextDisabled("%s", editor->GetSculptor().HasUnsavedHeights() ? changed.c_str() : unchanged.c_str());
+    ImGui::NextColumn();
+    ImGui::BulletText("%s", _LC("TerrainEditor", "Texture layers (blend maps)"));
+    ImGui::NextColumn();
+    ImGui::TextDisabled("%s", !editor->GetPainter().GetUnsavedMaps().empty() ? changed.c_str() : unchanged.c_str());
+    ImGui::NextColumn();
+    ImGui::BulletText("%s", _LC("TerrainEditor", "Objects, rails, trees and roads (.tobj)"));
+    ImGui::NextColumn();
+    ImGui::TextDisabled("%d %s", editor->GetHistory().GetUnsavedCount(), _LC("TerrainEditor", "steps in total"));
+    ImGui::Columns(1);
+    ImGui::Spacing();
+
     if (ImGui::Button(_LC("TerrainEditor", "Discard changes")))
     {
         editor->RequestRevert();
         m_save_prompt = false;
     }
-    ImGui::SameLine();
-    if (ImGui::Button(_LC("TerrainEditor", "Cancel")))
+    ImGui::SameLine(ImGui::GetWindowWidth() - em * 15.f);
+    if (ImGui::Button(_LC("TerrainEditor", "Cancel"), ImVec2(em * 6.f, 0.f)) || !open)
     {
         m_save_prompt = false;
     }
+    ImGui::SameLine();
+    if (Toggle(_LC("TerrainEditor", "Save"), true, ImVec2(em * 7.f, 0.f)))
+    {
+        editor->SetNewProjectName(SanitizeProjectName(m_project_name));
+        App::GetGameContext()->PushMessage(Message(MSG_EDI_SAVE_TERRN_CHANGES_REQUESTED));
+        m_save_prompt = false;
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawHintBar()
+{
+    const float em = ImGui::GetFontSize();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y - em * 0.8f), ImGuiCond_Always, ImVec2(0.5f, 1.f));
+    ImGui::Begin("##terrain_editor_hints", nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings);
+
+    const std::string lmb = _LC("TerrainEditor", "Left mouse");
+    switch (GetEditor()->GetMode())
+    {
+    case TerrainEditorMode::SHAPE:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "apply"), true);
+        Hint("Shift", _LC("TerrainEditor", "invert"));
+        Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
+        break;
+    case TerrainEditorMode::PAINT:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "paint"), true);
+        Hint("Shift", _LC("TerrainEditor", "erase"));
+        Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
+        Hint("Alt + click", _LC("TerrainEditor", "pick layer"));
+        break;
+    case TerrainEditorMode::OBJECTS:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
+        Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
+        Hint("PgUp/PgDn", _LC("TerrainEditor", "height"));
+        Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
+        break;
+    case TerrainEditorMode::RAILS:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "set piece"), true);
+        Hint("Ctrl + wheel", _LC("TerrainEditor", "other end"));
+        Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
+        break;
+    case TerrainEditorMode::ROADS:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "set point"), true);
+        Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "move point"));
+        Hint("Shift + click", _LC("TerrainEditor", "remove point"));
+        break;
+    case TerrainEditorMode::TREES:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "plant"), true);
+        Hint("Shift", _LC("TerrainEditor", "remove"));
+        Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
+        break;
+    default:
+        Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "select"), true);
+        break;
+    }
+    Hint(_LC("TerrainEditor", "Right mouse"), _LC("TerrainEditor", "camera"));
+    Hint("Ctrl + Z", _LC("TerrainEditor", "undo"));
+    ImGui::End();
 }
 
 /// The brush, or a small ring marking the cursor for the other tools
@@ -446,6 +845,21 @@ void TerrainEditorPanel::DrawCursorOutline()
 
     ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainBrush");
     const int SEGMENTS = 64;
+    auto project = [&view_projection, screen_size](Ogre::Vector3 const& world, ImVec2& out)
+    {
+        const Ogre::Vector4 clip = view_projection * Ogre::Vector4(world.x, world.y, world.z, 1.f);
+        if (clip.w <= 0.1f)
+            return false;
+        out = ImVec2((clip.x / clip.w + 1.f) * 0.5f * screen_size.x, (1.f - clip.y / clip.w) * 0.5f * screen_size.y);
+        return true;
+    };
+
+    // The outer ring is the brush, the dashed inner one where the soft edge begins
+    const float inner = radius * (1.f - editor->GetBrush().softness);
+    const bool soft = uses_brush && mode != TerrainEditorMode::TREES && inner > 0.5f;
+    for (int ring = 0; ring < (soft ? 2 : 1); ring++)
+    {
+    const float ring_radius = (ring == 0) ? radius : inner;
     ImVec2 previous;
     bool previous_visible = false;
     for (int i = 0; i <= SEGMENTS; i++)
@@ -459,22 +873,34 @@ void TerrainEditorPanel::DrawCursorOutline()
             dx *= stretch;
             dz *= stretch;
         }
-        const float x = center.x + dx * radius;
-        const float z = center.z + dz * radius;
+        const float x = center.x + dx * ring_radius;
+        const float z = center.z + dz * ring_radius;
         const float y = terrain_group->getHeightAtWorldPosition(x, 0.f, z) + 0.2f;
 
-        const Ogre::Vector4 clip = view_projection * Ogre::Vector4(x, y, z, 1.f);
-        const bool visible = clip.w > 0.1f;
         ImVec2 point;
-        if (visible)
+        const bool visible = project(Ogre::Vector3(x, y, z), point);
+        if (visible && previous_visible && (ring == 0 || i % 2 == 0))
         {
-            point = ImVec2((clip.x / clip.w + 1.f) * 0.5f * screen_size.x, (1.f - clip.y / clip.w) * 0.5f * screen_size.y);
-        }
-        if (visible && previous_visible)
-        {
-            drawlist->AddLine(previous, point, IM_COL32(255, 200, 40, 230), 2.f);
+            drawlist->AddLine(previous, point, IM_COL32(255, 210, 60, ring == 0 ? 235 : 160), ring == 0 ? 3.f : 1.5f);
         }
         previous = point;
         previous_visible = visible;
+    }
+    }
+
+    // While shaping: the height under the mouse and how much it changed since the button went down
+    if (mode == TerrainEditorMode::SHAPE)
+    {
+        const float height = terrain_group->getHeightAtWorldPosition(center.x, 0.f, center.z);
+        if (ImGui::IsMouseClicked(0))
+            m_stroke_start_height = height;
+
+        std::string text = fmt::format("{} {:.1f} m", std::string(_LC("TerrainEditor", "Height")), height);
+        if (ImGui::IsMouseDown(0))
+            text += fmt::format("\n{:+.1f} m", height - m_stroke_start_height);
+        const ImVec2 pos(ImGui::GetIO().MousePos.x + ImGui::GetFontSize() * 2.f, ImGui::GetIO().MousePos.y);
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        drawlist->AddRectFilled(ImVec2(pos.x - 6.f, pos.y - 4.f), ImVec2(pos.x + size.x + 6.f, pos.y + size.y + 4.f), IM_COL32(15, 15, 15, 230));
+        drawlist->AddText(pos, IM_COL32(230, 230, 230, 255), text.c_str());
     }
 }
