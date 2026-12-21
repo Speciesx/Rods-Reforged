@@ -74,6 +74,29 @@ std::vector<std::string> TerrainPainter::GetLayerNames() const
     return names;
 }
 
+namespace
+{
+struct BlendMapAxes
+{
+    bool x_flipped = false; //!< Columns run towards -X
+    bool z_flipped = false; //!< Rows run towards -Z
+};
+} // anonymous namespace
+
+/// OGRE converts a world position to blend map coordinates; compare two nearby points to learn the direction
+static BlendMapAxes GetBlendMapAxes(Ogre::Terrain* page, Ogre::Vector3 const& position)
+{
+    BlendMapAxes axes;
+    Ogre::TerrainLayerBlendMap* map = page->getLayerBlendMap(1);
+    const float step = page->getWorldSize() / 8.f;
+    Ogre::Real ax, ay, bx, by;
+    map->convertWorldToUVSpace(Ogre::Vector3(position.x - step, 0.f, position.z - step), &ax, &ay);
+    map->convertWorldToUVSpace(Ogre::Vector3(position.x + step, 0.f, position.z + step), &bx, &by);
+    axes.x_flipped = bx < ax;
+    axes.z_flipped = by < ay;
+    return axes;
+}
+
 void TerrainPainter::Update(TerrainEditorInput const& input, float dt)
 {
     if (input.pressed && picking)
@@ -117,14 +140,19 @@ void TerrainPainter::ApplyBrush(Ogre::Vector3 const& center, bool invert, float 
         if (layer >= layers || layers < 2)
             continue;
 
-        // Image space is top-down: column 0 is the western edge, row 0 the northern one (-Z)
+        // Which way the image runs is up to OGRE: ask it, instead of assuming (column 0 = west, row 0 = north)
         const float texel = page->getWorldSize() / size;
-        const float left = origin.x - half;
-        const float top = origin.z - half;
-        const int x0 = std::max(0, static_cast<int>((center.x - m_brush.radius - left) / texel));
-        const int x1 = std::min(size - 1, static_cast<int>((center.x + m_brush.radius - left) / texel));
-        const int y0 = std::max(0, static_cast<int>((center.z - m_brush.radius - top) / texel));
-        const int y1 = std::min(size - 1, static_cast<int>((center.z + m_brush.radius - top) / texel));
+        const BlendMapAxes axes = GetBlendMapAxes(page, center);
+        const float left = axes.x_flipped ? origin.x + half : origin.x - half;
+        const float top = axes.z_flipped ? origin.z + half : origin.z - half;
+        const float x_sign = axes.x_flipped ? -1.f : 1.f;
+        const float z_sign = axes.z_flipped ? -1.f : 1.f;
+        auto to_column = [&](float world_x) { return static_cast<int>((world_x - left) * x_sign / texel); };
+        auto to_row = [&](float world_z) { return static_cast<int>((world_z - top) * z_sign / texel); };
+        const int x0 = std::max(0, std::min(to_column(center.x - m_brush.radius), to_column(center.x + m_brush.radius)));
+        const int x1 = std::min(size - 1, std::max(to_column(center.x - m_brush.radius), to_column(center.x + m_brush.radius)));
+        const int y0 = std::max(0, std::min(to_row(center.z - m_brush.radius), to_row(center.z + m_brush.radius)));
+        const int y1 = std::min(size - 1, std::max(to_row(center.z - m_brush.radius), to_row(center.z + m_brush.radius)));
         if (x0 > x1 || y0 > y1)
             continue;
 
@@ -150,7 +178,7 @@ void TerrainPainter::ApplyBrush(Ogre::Vector3 const& center, bool invert, float 
             {
                 for (int x = x0; x <= x1; x++)
                 {
-                    const float weight = m_brush.GetWeight(center, left + (x + 0.5f) * texel, top + (y + 0.5f) * texel);
+                    const float weight = m_brush.GetWeight(center, left + x_sign * (x + 0.5f) * texel, top + z_sign * (y + 0.5f) * texel);
                     float& value = values[static_cast<size_t>(y) * size + x];
                     value += (goal - value) * std::min(1.f, weight * m_brush.strength * PAINT_SPEED * rate * dt);
                 }
@@ -208,8 +236,11 @@ void TerrainPainter::PickLayer(Ogre::Vector3 const& position)
             continue;
 
         const float half = page->getWorldSize() * 0.5f;
-        const float u = (position.x - page->getPosition().x + half) / page->getWorldSize();
-        const float v = (position.z - page->getPosition().z + half) / page->getWorldSize();
+        const BlendMapAxes axes = GetBlendMapAxes(page, position);
+        float u = (position.x - page->getPosition().x + half) / page->getWorldSize();
+        float v = (position.z - page->getPosition().z + half) / page->getWorldSize();
+        if (axes.x_flipped) { u = 1.f - u; }
+        if (axes.z_flipped) { v = 1.f - v; }
         if (u < 0.f || v < 0.f || u >= 1.f || v >= 1.f)
             continue;
 

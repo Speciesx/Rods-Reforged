@@ -24,6 +24,7 @@
 
 #include "Application.h"
 #include "ErrorUtils.h"
+#include "TerrainObjectPlacer.h"
 #include "SoundScriptManager.h"
 #include "OgreScriptCompat.h"
 #include "SkinFileFormat.h"
@@ -237,6 +238,9 @@ void ContentManager::InitContentManager()
 
     // streams path, to be processed later by the cache system
     LOG("RoR|ContentManager: Loading filesystems");
+
+    // Own objects for the terrain editor, available to every map
+    TerrainObjectPlacer::EnsureContentGroup();
 
     // set default mipmap level (NB some APIs ignore this)
     if (TextureManager::getSingletonPtr())

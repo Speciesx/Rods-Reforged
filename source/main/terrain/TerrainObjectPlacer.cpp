@@ -117,7 +117,7 @@ std::vector<std::string> const& TerrainObjectPlacer::GetRailNames()
 }
 
 /// Own objects: a folder next to 'projects' with .odef files, meshes, materials and textures
-static std::string EnsureEditorContentGroup()
+std::string TerrainObjectPlacer::EnsureContentGroup()
 {
     static const char* GROUP = "TerrainEditorContent";
     Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
@@ -167,7 +167,7 @@ std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
         }
         catch (Ogre::Exception const&) {}
 
-        const std::string own_group = EnsureEditorContentGroup();
+        const std::string own_group = EnsureContentGroup();
         if (!own_group.empty())
         {
             groups.push_back(own_group);

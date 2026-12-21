@@ -61,6 +61,8 @@ public:
     void DeleteNearest(Ogre::Vector3 const& position);
     bool IsMapObject(std::string const& name); //!< The .odef comes with the terrain
     static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
+    /// Folder 'editor_content' next to 'projects': own .odef files with meshes, materials and textures. Created and loaded once; returns the resource group.
+    static std::string EnsureContentGroup();
 
     void Delete(TerrainEditorObjectID_t id); //!< Undoable
 
