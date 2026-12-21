@@ -26,6 +26,8 @@
 #include "TerrainObjectManager.h"
 
 #include <RTShaderSystem/OgreRTShaderSystem.h>
+#include <cstring>
+#include <stdexcept>
 
 using namespace RoR;
 using namespace RoR::GUI;
@@ -79,6 +81,72 @@ static std::string NextTextureName()
     return fmt::format("TerrainEditorThumbnail{}", counter++);
 }
 
+/// OGRE can't resize or unpack DXT images; this samples the top mip into a small RGB image.
+static Ogre::Image DecodeBlockCompressed(Ogre::Image const& src, size_t side)
+{
+    const Ogre::PixelFormat format = src.getFormat();
+    const bool is_dxt1 = (format == Ogre::PF_DXT1);
+    const bool is_dxt3 = (format == Ogre::PF_DXT3);
+    const bool is_dxt5 = (format == Ogre::PF_DXT5);
+    if (!is_dxt1 && !is_dxt3 && !is_dxt5)
+    {
+        throw std::runtime_error("unsupported compressed format");
+    }
+    const size_t block_bytes = is_dxt1 ? 8 : 16;
+    const size_t blocks_x = (src.getWidth() + 3) / 4;
+    const size_t blocks_y = (src.getHeight() + 3) / 4;
+    const uint8_t* data = src.getData();
+
+    std::vector<uint8_t> pixels(side * side * 3);
+    for (size_t y = 0; y < side; y++)
+    {
+        for (size_t x = 0; x < side; x++)
+        {
+            const size_t sx = x * src.getWidth() / side;
+            const size_t sy = y * src.getHeight() / side;
+            const uint8_t* block = data + ((sy / 4) * blocks_x + (sx / 4)) * block_bytes;
+            const uint8_t* color = block + (is_dxt1 ? 0 : 8);
+            const uint16_t c0 = color[0] | (color[1] << 8);
+            const uint16_t c1 = color[2] | (color[3] << 8);
+            auto expand = [](uint16_t c, int out[3])
+            {
+                out[0] = ((c >> 11) & 31) * 255 / 31;
+                out[1] = ((c >> 5) & 63) * 255 / 63;
+                out[2] = (c & 31) * 255 / 31;
+            };
+            int pal[4][3];
+            expand(c0, pal[0]);
+            expand(c1, pal[1]);
+            for (int i = 0; i < 3; i++)
+            {
+                if (c0 > c1 || !is_dxt1)
+                {
+                    pal[2][i] = (2 * pal[0][i] + pal[1][i]) / 3;
+                    pal[3][i] = (pal[0][i] + 2 * pal[1][i]) / 3;
+                }
+                else
+                {
+                    pal[2][i] = (pal[0][i] + pal[1][i]) / 2;
+                    pal[3][i] = 0;
+                }
+            }
+            const size_t bit = ((sy % 4) * 4 + (sx % 4)) * 2;
+            const uint32_t bits = color[4] | (color[5] << 8) | (color[6] << 16) | (static_cast<uint32_t>(color[7]) << 24);
+            const int index = (bits >> bit) & 3;
+            uint8_t* out = &pixels[(y * side + x) * 3];
+            out[0] = static_cast<uint8_t>(pal[index][0]);
+            out[1] = static_cast<uint8_t>(pal[index][1]);
+            out[2] = static_cast<uint8_t>(pal[index][2]);
+        }
+    }
+    Ogre::Image result;
+    // Own the memory: the image is created from a copy
+    uint8_t* copy = OGRE_ALLOC_T(uint8_t, pixels.size(), Ogre::MEMCATEGORY_GENERAL);
+    memcpy(copy, pixels.data(), pixels.size());
+    result.loadDynamicImage(copy, side, side, 1, Ogre::PF_R8G8B8, true);
+    return result;
+}
+
 Ogre::TexturePtr TerrainEditorThumbnails::LoadSwatch(std::string const& texture_name)
 {
     Ogre::TexturePtr texture;
@@ -86,7 +154,14 @@ Ogre::TexturePtr TerrainEditorThumbnails::LoadSwatch(std::string const& texture_
     {
         Ogre::Image image;
         image.load(texture_name, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME);
-        image.resize(SIZE / 2, SIZE / 2);
+        if (Ogre::PixelUtil::isCompressed(image.getFormat()))
+        {
+            image = DecodeBlockCompressed(image, SIZE / 2);
+        }
+        else
+        {
+            image.resize(SIZE / 2, SIZE / 2);
+        }
         // Without an alpha channel: terrain textures keep specularity there
         texture = Ogre::TextureManager::getSingleton().createManual(NextTextureName(),
             Ogre::ResourceGroupManager::INTERNAL_RESOURCE_GROUP_NAME, Ogre::TEX_TYPE_2D, SIZE / 2, SIZE / 2, 0, Ogre::PF_R8G8B8);
@@ -119,7 +194,7 @@ Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& mesh_name, s
         camera_node = scene->getRootSceneNode()->createChildSceneNode();
         camera_node->attachObject(camera);
 
-        entity = scene->createEntity(mesh_name, resource_group);
+        entity = scene->createEntity(NextTextureName(), mesh_name, resource_group);
         node = scene->getRootSceneNode()->createChildSceneNode();
         node->setPosition(STUDIO_POSITION);
         node->setScale(scale);
