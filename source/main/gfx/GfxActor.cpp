@@ -1698,8 +1698,10 @@ bool ReadRodTemplateFromMesh(RodTemplate& t)
     uint32_t shared_base = 0;
     for (Ogre::SubMesh* sub: mesh->getSubMeshes())
     {
-        if (sub->operationType != Ogre::RenderOperation::OT_TRIANGLE_LIST || !sub->indexData || sub->indexData->indexCount == 0)
+        if (sub->operationType != Ogre::RenderOperation::OT_TRIANGLE_LIST || sub->indexData == nullptr || sub->indexData->indexCount == 0)
+        {
             return false;
+        }
 
         Ogre::VertexData* vd = sub->useSharedVertices ? mesh->sharedVertexData : sub->vertexData;
         uint32_t base = (uint32_t)t.pos.size();
@@ -1712,8 +1714,12 @@ bool ReadRodTemplateFromMesh(RodTemplate& t)
             const Ogre::VertexElement* pe = vd->vertexDeclaration->findElementBySemantic(Ogre::VES_POSITION);
             const Ogre::VertexElement* ne = vd->vertexDeclaration->findElementBySemantic(Ogre::VES_NORMAL);
             const Ogre::VertexElement* te = vd->vertexDeclaration->findElementBySemantic(Ogre::VES_TEXTURE_COORDINATES, 0);
-            if (!pe || pe->getType() != Ogre::VET_FLOAT3 || (ne && ne->getType() != Ogre::VET_FLOAT3) || (te && te->getType() != Ogre::VET_FLOAT2))
+            if (pe == nullptr || pe->getType() != Ogre::VET_FLOAT3
+                || (ne != nullptr && ne->getType() != Ogre::VET_FLOAT3)
+                || (te != nullptr && te->getType() != Ogre::VET_FLOAT2))
+            {
                 return false;
+            }
 
             const Ogre::VertexElement* elems[3] = { pe, ne, te };
             t.pos.resize(base + vd->vertexCount, Ogre::Vector3::ZERO);
@@ -1721,8 +1727,10 @@ bool ReadRodTemplateFromMesh(RodTemplate& t)
             t.uv.resize(base + vd->vertexCount, Ogre::Vector2::ZERO);
             for (int e = 0; e < 3; e++)
             {
-                if (!elems[e])
+                if (elems[e] == nullptr)
+                {
                     continue;
+                }
                 Ogre::HardwareVertexBufferSharedPtr buf = vd->vertexBufferBinding->getBuffer(elems[e]->getSource());
                 Ogre::HardwareBufferLockGuard lock(buf.get(), Ogre::HardwareBuffer::HBL_READ_ONLY);
                 const size_t vsize = buf->getVertexSize();
@@ -1731,9 +1739,18 @@ bool ReadRodTemplateFromMesh(RodTemplate& t)
                 {
                     float* f = nullptr;
                     elems[e]->baseVertexPointerToElement(vptr, &f);
-                    if (e == 0)      t.pos[base + v] = Ogre::Vector3(f[0], f[1], f[2]);
-                    else if (e == 1) t.nrm[base + v] = Ogre::Vector3(f[0], f[1], f[2]);
-                    else             t.uv[base + v]  = Ogre::Vector2(f[0], f[1]);
+                    if (e == 0)
+                    {
+                        t.pos[base + v] = Ogre::Vector3(f[0], f[1], f[2]);
+                    }
+                    else if (e == 1)
+                    {
+                        t.nrm[base + v] = Ogre::Vector3(f[0], f[1], f[2]);
+                    }
+                    else
+                    {
+                        t.uv[base + v] = Ogre::Vector2(f[0], f[1]);
+                    }
                 }
             }
             if (sub->useSharedVertices)
@@ -1805,77 +1822,102 @@ const RodTemplate& GetRodTemplate()
 void RoR::GfxActor::UpdateRods()
 {
     if (m_rod_batches.empty())
+    {
         return;
+    }
 
     const RodTemplate& tpl = GetRodTemplate();
     const size_t num_verts = tpl.pos.size();
     NodeSB* nodes1 = this->GetSimNodeBuffer();
 
-    for (size_t b = 0; b < m_rod_batches.size(); b++)
+    // Pass 1: count the visible beams of each batch
+    for (RodBatch& batch: m_rod_batches)
     {
-        RodBatch& batch = m_rod_batches[b];
-
-        size_t count = 0;
-        for (const BeamGfx& rod: m_gfx_beams)
+        batch.rb_count = 0;
+        batch.rb_base = 0;
+        batch.rb_aabb.setNull();
+    }
+    for (const BeamGfx& rod: m_gfx_beams)
+    {
+        if (rod.rod_is_visible)
         {
-            if (rod.rod_batch == b && rod.rod_is_visible)
-                count++;
+            m_rod_batches[rod.rod_batch].rb_count++;
         }
-        if (count == 0)
+    }
+
+    // Open the batches that have something to draw (each batch is its own ManualObject, they can be filled side by side)
+    for (RodBatch& batch: m_rod_batches)
+    {
+        if (batch.rb_count == 0)
         {
             batch.rb_object->setVisible(false);
             continue;
         }
-
-        Ogre::ManualObject* mo = batch.rb_object;
-        if (mo->getNumSections() == 0)
-            mo->begin(batch.rb_material, Ogre::RenderOperation::OT_TRIANGLE_LIST);
-        else
-            mo->beginUpdate(0);
-        mo->estimateVertexCount(count * num_verts);
-        mo->estimateIndexCount(count * tpl.idx.size());
-
-        Ogre::AxisAlignedBox aabb;
-        uint32_t base = 0;
-        for (const BeamGfx& rod: m_gfx_beams)
+        if (batch.rb_object->getNumSections() == 0)
         {
-            if (rod.rod_batch != b || !rod.rod_is_visible)
-                continue;
-
-            const Ogre::Vector3 pos1 = nodes1[rod.rod_node1].AbsPosition;
-            NodeSB* nodes2 = rod.rod_target_actor->GetGfxActor()->GetSimNodeBuffer();
-            const Ogre::Vector3 pos2 = nodes2[rod.rod_node2].AbsPosition;
-
-            // Same transform as the former per-beam SceneNode: scale (diameter, length, diameter), rotate Y onto the beam, move to its middle
-            const float diameter = rod.rod_diameter;
-            const float length = pos1.distance(pos2);
-            if (length < 1e-4f || diameter <= 0.f)
-                continue;
-
-            Ogre::Matrix3 rot;
-            GfxScene::SpecialGetRotationTo(Ogre::Vector3::UNIT_Y, (pos1 - pos2)).ToRotationMatrix(rot);
-            const Ogre::Vector3 mid = pos1.midPoint(pos2);
-            const Ogre::Vector3 scale(diameter, length, diameter);
-            const Ogre::Vector3 inv_scale(1.f / diameter, 1.f / length, 1.f / diameter);
-
-            for (size_t v = 0; v < num_verts; v++)
-            {
-                const Ogre::Vector3 p = mid + rot * (tpl.pos[v] * scale);
-                mo->position(p);
-                mo->normal((rot * (tpl.nrm[v] * inv_scale)).normalisedCopy());
-                mo->textureCoord(tpl.uv[v]);
-                aabb.merge(p);
-            }
-            for (uint32_t i: tpl.idx)
-            {
-                mo->index(base + i);
-            }
-            base += (uint32_t)num_verts;
+            batch.rb_object->begin(batch.rb_material->getName(), Ogre::RenderOperation::OT_TRIANGLE_LIST, batch.rb_material->getGroup());
         }
-        mo->end();
+        else
+        {
+            batch.rb_object->beginUpdate(0);
+        }
+        batch.rb_object->estimateVertexCount(batch.rb_count * num_verts);
+        batch.rb_object->estimateIndexCount(batch.rb_count * tpl.idx.size());
+    }
 
-        mo->setBoundingBox(aabb); // the update doesn't shrink the old box
-        mo->setVisible(base > 0);
+    // Pass 2: write every visible beam into its batch
+    for (const BeamGfx& rod: m_gfx_beams)
+    {
+        if (!rod.rod_is_visible)
+        {
+            continue;
+        }
+
+        const Ogre::Vector3 pos1 = nodes1[rod.rod_node1].AbsPosition;
+        NodeSB* nodes2 = rod.rod_target_actor->GetGfxActor()->GetSimNodeBuffer();
+        const Ogre::Vector3 pos2 = nodes2[rod.rod_node2].AbsPosition;
+
+        // Same transform as a per-beam SceneNode: scale (diameter, length, diameter), rotate Y onto the beam, move to its middle
+        const float diameter = rod.rod_diameter;
+        const float length = pos1.distance(pos2);
+        if (length < 1e-4f || diameter <= 0.f)
+        {
+            continue;
+        }
+
+        Ogre::Matrix3 rot;
+        GfxScene::SpecialGetRotationTo(Ogre::Vector3::UNIT_Y, (pos1 - pos2)).ToRotationMatrix(rot);
+        const Ogre::Vector3 mid = pos1.midPoint(pos2);
+        const Ogre::Vector3 scale(diameter, length, diameter);
+        const Ogre::Vector3 inv_scale(1.f / diameter, 1.f / length, 1.f / diameter);
+
+        RodBatch& batch = m_rod_batches[rod.rod_batch];
+        Ogre::ManualObject* mo = batch.rb_object;
+        for (size_t v = 0; v < num_verts; v++)
+        {
+            const Ogre::Vector3 p = mid + rot * (tpl.pos[v] * scale);
+            mo->position(p);
+            mo->normal((rot * (tpl.nrm[v] * inv_scale)).normalisedCopy());
+            mo->textureCoord(tpl.uv[v]);
+            batch.rb_aabb.merge(p);
+        }
+        for (uint32_t i: tpl.idx)
+        {
+            mo->index(batch.rb_base + i);
+        }
+        batch.rb_base += (uint32_t)num_verts;
+    }
+
+    // Close the batches
+    for (RodBatch& batch: m_rod_batches)
+    {
+        if (batch.rb_count == 0)
+        {
+            continue;
+        }
+        batch.rb_object->end();
+        batch.rb_object->setBoundingBox(batch.rb_aabb); // the update doesn't shrink the old box
+        batch.rb_object->setVisible(batch.rb_base > 0);
     }
 }
 

@@ -171,6 +171,9 @@ private:
     {
         Ogre::MaterialPtr    rb_material;
         Ogre::ManualObject*  rb_object = nullptr;
+        size_t               rb_count = 0;      //!< Visible beams this frame (working data of `UpdateRods()`)
+        uint32_t             rb_base = 0;       //!< Vertices written this frame (working data of `UpdateRods()`)
+        Ogre::AxisAlignedBox rb_aabb;           //!< Bounds of this frame's beams (working data of `UpdateRods()`)
     };
     std::vector<RodBatch>       m_rod_batches;
 
