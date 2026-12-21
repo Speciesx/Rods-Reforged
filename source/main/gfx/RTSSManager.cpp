@@ -260,6 +260,11 @@ void RTSSManager::SetupRTSS()
         sm->setShadowTextureCountPerLightType(Ogre::Light::LT_DIRECTIONAL, preset.splits);
         sm->setShadowTextureSettings(preset.tex_size, preset.splits, PF_DEPTH16); // 16 bit depth: half the memory/bandwidth of 32 bit
         sm->setShadowTextureSelfShadow(true);
+        // Casters draw their front faces. OGRE's default draws the back faces (less self-shadowing acne), but then
+        // single-sided meshes - ground plates, roads, terrain object floors, very common in maps - cast nothing:
+        // the light passes through them and their objects' shadows land a second time on the terrain below.
+        // The caster depth bias below keeps the lit side free of acne.
+        sm->setShadowCasterRenderBackFaces(false);
 
         // Shared caster with depth bias; alpha tested materials (leaves) and invisible ones get their own
         sm->setShadowTextureCasterMaterial(GetSharedShadowCaster());
