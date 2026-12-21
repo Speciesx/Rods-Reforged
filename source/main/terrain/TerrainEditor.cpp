@@ -981,7 +981,7 @@ bool WriteGroundTexture(std::string const& path, int r, int g, int b)
         pixels[i * 4 + 0] = static_cast<uint8_t>(Ogre::Math::Clamp(r + grain, 0, 255));
         pixels[i * 4 + 1] = static_cast<uint8_t>(Ogre::Math::Clamp(g + grain, 0, 255));
         pixels[i * 4 + 2] = static_cast<uint8_t>(Ogre::Math::Clamp(b + grain, 0, 255));
-        pixels[i * 4 + 3] = 40; // Specularity
+        pixels[i * 4 + 3] = 12; // Specularity: the alpha channel is the specular map, a flat ground should hardly shine
     }
     Ogre::Image image;
     image.loadDynamicImage(pixels.data(), size, size, 1, Ogre::PF_BYTE_RGBA);
@@ -1060,7 +1060,7 @@ std::string TerrainEditor::CreateFlatMap()
     ok = ok && WriteTextFile(path(name + ".otc"), fmt::format(
         "WorldSizeX=1024\nWorldSizeY=200\nWorldSizeZ=1024\nPageSize={0}\nPagesX=0\nPagesZ=0\n"
         "PageFileFormat={1}-page-{{X}}-{{Z}}.otc\nHeightmap.0.0.raw.size={0}\nHeightmap.0.0.raw.bpp=2\n"
-        "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\n",
+        "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\nSpecularMappingEnabled=1\n",
         page_size, name));
 
     ok = ok && WriteTextFile(path(name + ".terrn2"), fmt::format(
