@@ -52,6 +52,9 @@ public:
     Ogre::Vector3 getMaxTerrainSize();
 
     bool isFlat() { return mIsFlat; };
+    RoR::OTCDocumentPtr getSpec() { return m_spec; }
+    /// The terrain editor changed heights in place: drops the 'flat terrain' shortcuts of `getHeightAt()`
+    void NotifyHeightsEdited();
 
     void UpdateMainLightPosition();
     /// Generates the materials of all terrain pages again (now, not on the next render)

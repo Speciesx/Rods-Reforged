@@ -137,6 +137,7 @@ bool GUIManager::AreStaticMenusAllowed() //!< i.e. top menubar / vehicle UI butt
             !this->GameControls.IsHovered() &&
             !this->FrictionSettings.IsHovered() &&
             !this->SkyControls.IsHovered() &&
+            !this->TerrainEditorWindow.IsHovered() &&
             !this->WaterControls.IsHovered() &&
             !this->TextureToolWindow.IsHovered() &&
             !this->NodeBeamUtils.IsHovered() &&
@@ -219,6 +220,16 @@ void GUIManager::DrawSimGuiBuffered(GfxActor* player_gfx_actor)
     if (this->FrictionSettings.IsVisible())
     {
         this->FrictionSettings.Draw();
+    }
+
+    if (App::app_state->getEnum<AppState>() == AppState::SIMULATION
+        && App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
+    {
+        this->TerrainEditorWindow.Draw();
+    }
+    else
+    {
+        this->TerrainEditorWindow.Hide();
     }
 
     if (this->SkyControls.IsVisible())

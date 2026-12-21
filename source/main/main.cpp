@@ -1868,13 +1868,20 @@ int main(int argc, char *argv[])
                     {
                         if (App::sim_state->getEnum<SimState>() != SimState::EDITOR_MODE)
                         {
+                            for (ActorPtr& actor: App::GetGameContext()->GetActorManager()->GetActors())
+                            {
+                                actor->muteAllSounds(); // Physics stands still while editing
+                            }
                             App::sim_state->setVal((int)SimState::EDITOR_MODE);
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
                                                           _L("Entered terrain editing mode"));
 
+                            const std::string hint = App::GetGameContext()->GetTerrain()->GetTerrainEditor()->IsSculptMode()
+                                ? _L("Choose 'Select objects' in the editor window to move objects")
+                                : fmt::format(fmt::runtime(_L("Press {} or middle mouse click to select an object")),
+                                    App::GetInputEngine()->getEventCommandTrimmed(EV_COMMON_ENTER_OR_EXIT_TRUCK));
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
-                                fmt::format(fmt::runtime(_L("Press {} or middle mouse click to select an object")),
-                                    App::GetInputEngine()->getEventCommandTrimmed(EV_COMMON_ENTER_OR_EXIT_TRUCK)), "lightbulb.png");
+                                hint, "lightbulb.png");
                             
                         }
                     }
@@ -1893,6 +1900,15 @@ int main(int argc, char *argv[])
                         {
                             App::GetGameContext()->GetTerrain()->GetTerrainEditor()->WriteSeparateOutputFile(); // Always write 'editor_out.log'
                             App::GetGameContext()->GetTerrain()->GetTerrainEditor()->ClearSelectedObject();
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->EndSculptStroke();
+                            for (ActorPtr& actor: App::GetGameContext()->GetActorManager()->GetActors())
+                            {
+                                if (!actor->ar_muted_by_peeropt)
+                                {
+                                    actor->unmuteAllSounds();
+                                }
+                            }
+                            App::GetGameContext()->GetActorManager()->WakeUpAllActors(); // The ground under them may have changed
                             App::sim_state->setVal((int)SimState::RUNNING);
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
                                                           _L("Left terrain editing mode"));

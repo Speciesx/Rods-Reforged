@@ -24,12 +24,15 @@
 #include "Application.h"
 #include "RefCountingObject.h"
 
+#include <memory>
 #include <string>
 
 namespace RoR {
 
 /// @addtogroup Terrain
 /// @{
+
+class TerrainSculptor; // Not included: it declares `Ogre::Terrain`, ambiguous with `RoR::Terrain` in many files
 
 /// Represents an instance of static terrain object (.ODEF file format)
 class TerrainEditorObject : public RefCountingObject<TerrainEditorObject>
@@ -73,6 +76,7 @@ public:
 };
 
 /// Minimalist editor mode; orig. code by Ulteq/2016
+/// * Shape the terrain with a brush, see `TerrainSculptor` and `GUI::TerrainEditorPanel`
 /// * Enter/Exit from/to simulation by Ctrl+Y (see EV_COMMON_TOGGLE_TERRAIN_EDITOR)
 /// * Select object by middle mouse button or Enter key (closest to avatar)
 /// * Rotate/move selected object with keys
@@ -81,6 +85,9 @@ public:
 class TerrainEditor
 {
 public:
+    TerrainEditor();
+    ~TerrainEditor();
+
     void UpdateInputEvents(float dt);
     void WriteSeparateOutputFile(); //!< Writes 'editor_out.log' to 'config' directory - original solution, still used for zipped terrains.
     void WriteEditsToTobjFiles(); //!< Updates existing TOBJ files - new solution, only for projects (unzipped terrains).
@@ -91,8 +98,28 @@ public:
 
     static const TerrainEditorObjectPtr TERRAINEDITOROBJECTPTR_NULL; // Dummy value to be returned as const reference.
 
+    /// @name Terrain shaping
+    /// @{
+    TerrainSculptor& GetSculptor() { return *m_sculptor; }
+    void EndSculptStroke();
+    bool IsSculptMode() const; //!< Brush instead of object selection; never in multiplayer
+    void SetSculptMode(bool value) { m_is_sculpt_mode = value; }
+    /// Camera movement is left to the right mouse button while the brush is out. Returns true to consume the event.
+    bool HandleMouseMoved(OIS::MouseState const& mouse);
+    void RequestUndo() { m_is_undo_requested = true; }
+    void RequestRedo() { m_is_redo_requested = true; }
+    void RequestRevert() { m_is_revert_requested = true; }
+    /// @}
+
 private:
 
+    void UpdateSculptMode(float dt);
+
+    std::unique_ptr<TerrainSculptor> m_sculptor;
+    bool                m_is_sculpt_mode = true;
+    bool                m_is_undo_requested = false;
+    bool                m_is_redo_requested = false;
+    bool                m_is_revert_requested = false;
     bool                m_object_tracking = true;
     int                 m_rotation_axis = 1;        //!< 0=X, 1=Y, 2=Z
     std::string         m_last_object_name;

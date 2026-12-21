@@ -28,10 +28,12 @@
 #include "ContentManager.h"
 #include "GameContext.h"
 #include "GfxScene.h"
+#include "GUIManager.h"
 #include "InputEngine.h"
 #include "OgreImGui.h"
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
+#include "TerrainSculptor.h"
 #include "TObjFileFormat.h"
 #include "PlatformUtils.h"
 
@@ -40,8 +42,81 @@ using namespace Ogre;
 
 const TerrainEditorObjectPtr TerrainEditor::TERRAINEDITOROBJECTPTR_NULL; // Dummy value to be returned as const reference.
 
+TerrainEditor::TerrainEditor():
+    m_sculptor(std::make_unique<TerrainSculptor>())
+{
+}
+
+TerrainEditor::~TerrainEditor() = default;
+
+void TerrainEditor::EndSculptStroke()
+{
+    m_sculptor->EndStroke();
+}
+
+bool TerrainEditor::IsSculptMode() const
+{
+    return m_is_sculpt_mode && App::mp_state->getEnum<MpState>() != MpState::CONNECTED;
+}
+
+bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
+{
+    if (!this->IsSculptMode() || mouse.buttonDown(OIS::MB_Right))
+        return false;
+
+    if (mouse.Z.rel != 0)
+    {
+        if (!App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) && !App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL))
+            return false; // Camera zoom
+
+        const float factor = (mouse.Z.rel > 0) ? 1.15f : (1.f / 1.15f);
+        m_sculptor->brush.radius = Ogre::Math::Clamp(m_sculptor->brush.radius * factor,
+            TerrainSculptor::RADIUS_MIN, TerrainSculptor::RADIUS_MAX);
+    }
+    return true;
+}
+
+void TerrainEditor::UpdateSculptMode(float dt)
+{
+    this->ClearSelectedObject();
+
+    // OIS key codes are physical positions; follow the keyboard layout, so Ctrl+Z is the key labelled 'Z'
+    const bool swapped_yz = App::GetInputEngine()->GetOisKeyboard()->getAsString(OIS::KC_Y) == "Z";
+    const OIS::KeyCode undo_key = swapped_yz ? OIS::KC_Y : OIS::KC_Z;
+    const OIS::KeyCode redo_key = swapped_yz ? OIS::KC_Z : OIS::KC_Y;
+    if (!ImGui::GetIO().WantCaptureKeyboard // Ctrl+Z in a text field
+        && (App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) || App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL)))
+    {
+        m_is_undo_requested |= App::GetInputEngine()->isKeyDownValueBounce(undo_key);
+        m_is_redo_requested |= App::GetInputEngine()->isKeyDownValueBounce(redo_key);
+    }
+
+    m_sculptor->Update(dt);
+}
+
 void TerrainEditor::UpdateInputEvents(float dt)
 {
+    // Requests from the GUI
+    if (m_is_undo_requested)
+        m_sculptor->Undo();
+    if (m_is_redo_requested)
+        m_sculptor->Redo();
+    if (m_is_revert_requested)
+        m_sculptor->RevertToSaved();
+    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = false;
+
+    if (this->IsSculptMode())
+    {
+        this->UpdateSculptMode(dt);
+        App::GetGameContext()->GetCharacterFactory()->Update(dt);
+        if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_TOGGLE_TERRAIN_EDITOR))
+        {
+            App::GetGameContext()->PushMessage(MSG_EDI_LEAVE_TERRN_EDITOR_REQUESTED);
+        }
+        return;
+    }
+    m_sculptor->EndStroke();
+
     auto& object_list = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
 
     if (ImGui::IsMouseClicked(2)) // Middle button

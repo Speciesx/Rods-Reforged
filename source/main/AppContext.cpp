@@ -42,6 +42,7 @@
 #include "RoRVersion.h"
 #include "SceneFog.h"
 #include "OverlayWrapper.h"
+#include "Terrain.h"
 
 #ifdef USE_ANGELSCRIPT
 #    include "ScriptEngine.h"
@@ -85,7 +86,11 @@ bool AppContext::mouseMoved(const OIS::MouseEvent& arg) // overrides OIS::MouseL
 
     if (!ImGui::GetIO().WantCaptureMouse) // true if mouse is over any window
     {
-        if (!App::GetOverlayWrapper() || !App::GetOverlayWrapper()->handleMouseMoved()) // update the old airplane / autopilot gui
+        const bool used_by_terrain_editor = App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE
+            && App::GetGameContext()->GetTerrain()->GetTerrainEditor()->HandleMouseMoved(App::GetInputEngine()->getMouseState());
+
+        if (!used_by_terrain_editor &&
+            (!App::GetOverlayWrapper() || !App::GetOverlayWrapper()->handleMouseMoved())) // update the old airplane / autopilot gui
         {
             if (!App::GetCameraManager()->handleMouseMoved())
             {

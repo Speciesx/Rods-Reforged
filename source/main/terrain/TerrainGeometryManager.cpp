@@ -21,6 +21,8 @@
 
 #include "TerrainGeometryManager.h"
 
+#include <algorithm>
+
 #include "Actor.h"
 #include "Application.h"
 #include "ContentManager.h"
@@ -370,6 +372,18 @@ bool TerrainGeometryManager::InitTerrain(std::string otc_filename)
 
     m_ogre_terrain_group->freeTemporaryResources();
     return true;
+}
+
+void TerrainGeometryManager::NotifyHeightsEdited()
+{
+    mIsFlat = false;
+    m_spec->is_flat = false;
+    if (mHeightData)
+    {
+        float const* data_end = mHeightData + static_cast<size_t>(mSize) * mSize;
+        mMaxHeight = *std::max_element(static_cast<float const*>(mHeightData), data_end);
+        mMinHeight = *std::min_element(static_cast<float const*>(mHeightData), data_end);
+    }
 }
 
 void TerrainGeometryManager::updateLightMap(bool synchronous)

@@ -35,6 +35,7 @@
 #include "GUI_FlexbodyDebug.h"
 #include "GUI_FrictionSettings.h"
 #include "GUI_SkySettings.h"
+#include "GUI_TerrainEditor.h"
 #include "GUI_WaterSettings.h"
 #include "GUI_RepositorySelector.h"
 #include "GUI_GameMainMenu.h"
@@ -131,6 +132,7 @@ public:
     GUI::MpClientList           MpClientList;
     GUI::FrictionSettings       FrictionSettings;
     GUI::SkyControlsPanel       SkyControls;
+    GUI::TerrainEditorPanel     TerrainEditorWindow;
     GUI::WaterControlsPanel     WaterControls;
     GUI::TextureToolWindow      TextureToolWindow;
     GUI::GameControls           GameControls;
