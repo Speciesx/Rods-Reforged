@@ -307,7 +307,18 @@ void RTSSManager::EnableRTSS(const MaterialPtr& mat)
 {
     Ogre::RTShader::ShaderGenerator* mShaderGenerator = Ogre::RTShader::ShaderGenerator::getSingletonPtr();
     mShaderGenerator->createShaderBasedTechnique(*mat, Ogre::MaterialManager::DEFAULT_SCHEME_NAME, Ogre::RTShader::ShaderGenerator::DEFAULT_SCHEME_NAME);
-}void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const Camera* cam, const Viewport* vp,
+}
+
+Ogre::Vector3 StableCSMShadowCameraSetup::SnapShadowDirection(const Ogre::Vector3& light_dir)
+{
+    const Ogre::Real STEP = Ogre::Degree(0.05f).valueRadians();
+    const Ogre::Vector3 d = light_dir.normalisedCopy();
+    const Ogre::Real azimuth = Ogre::Math::Floor(std::atan2(d.z, d.x) / STEP + 0.5f) * STEP;
+    const Ogre::Real elevation = Ogre::Math::Floor(std::asin(Ogre::Math::Clamp(d.y, -1.f, 1.f)) / STEP + 0.5f) * STEP;
+    return Ogre::Vector3(std::cos(elevation) * std::cos(azimuth), std::sin(elevation), std::cos(elevation) * std::sin(azimuth));
+}
+
+void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const Camera* cam, const Viewport* vp,
                                                  const Light* light, Camera* texCam, size_t iteration) const
 {
     // Ogre::PSSMShadowCameraSetup::getShadowCamera(), changed to fixed-size cascades snapped to whole texels
@@ -340,8 +351,11 @@ void RTSSManager::EnableRTSS(const MaterialPtr& mat)
 
     Vector3 center = cam->getDerivedPosition() + cam->getDerivedDirection() * z;
 
-    // Light space; the shadow camera looks along the light direction
-    const Vector3 dir = light->getDerivedDirection().normalisedCopy();
+    // Light space; the shadow camera looks along the light direction - snapped to a fine angular grid. Every
+    // change of the direction turns the shadow map's texel grid, which makes all shadow edges shimmer; the sun moves
+    // a little every frame (a lot with time acceleration). Snapped, the grid stays still and the shadows step by an
+    // invisible amount now and then (0.05 deg: 3 cm at the end of a 40 m long shadow).
+    const Vector3 dir = SnapShadowDirection(light->getDerivedDirection());
     const Vector3 up = (Math::Abs(dir.dotProduct(Vector3::UNIT_Y)) > 0.99f) ? Vector3::UNIT_Z : Vector3::UNIT_Y;
     const Matrix3 rot = Math::lookRotation(-dir, up);
 

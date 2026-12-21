@@ -46,6 +46,9 @@ class StableCSMShadowCameraSetup: public Ogre::PSSMShadowCameraSetup
 public:
     void getShadowCamera(const Ogre::SceneManager* sm, const Ogre::Camera* cam, const Ogre::Viewport* vp,
                          const Ogre::Light* light, Ogre::Camera* texCam, size_t iteration) const override;
+
+    /// The light direction on a fine angular grid, so the shadow maps don't shimmer while the sun moves
+    static Ogre::Vector3 SnapShadowDirection(const Ogre::Vector3& light_dir);
 };
 
 class RTSSManager
