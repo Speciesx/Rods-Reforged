@@ -188,6 +188,11 @@ void SGX_ComputeShadowFactor_PSSM3(in float32_t fDepth,
 #ifdef DEBUG_PSSM
 		oDiffuse.rgb = mix(oDiffuse.rgb, vec3(0.0, 0.0, 1.0), 0.8);
 #endif
+		// RoR: fade the shadows out over the last 20 % of the shadow distance instead of ending them with a hard edge.
+		// Projected depth is z = 1 - near/d (exact for an infinite far clip, close enough for a far one), so
+		// (1 - zEnd) / (1 - z) is the linear distance ratio d / dEnd - the same for every preset and split count.
+		float distanceRatio = (1.0 - vSplitPoints.w) / max(1.0 - fDepth, 1e-7);
+		oShadowFactor = mix(oShadowFactor, 1.0, smoothstep(0.8, 1.0, distanceRatio));
 	}
 	else
 	{

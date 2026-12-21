@@ -248,7 +248,7 @@ void RTSSManager::SetupRTSS()
         {
             { 1024, 2, 150.f, "pcf4"  }, // Low
             { 1024, 3, 250.f, "pcf4"  }, // Medium
-            { 2048, 3, 400.f, "pcf4"  }, // High (previous fixed setup: 2048, 3 splits)
+            { 2048, 4, 400.f, "pcf16" }, // High: 4 splits - with 3 the last one spread one map over 55..400 m
             { 4096, 4, 600.f, "pcf16" }, // Ultra
         };
         const int quality = Ogre::Math::Clamp(App::gfx_shadow_quality->getInt(), 0, 3);
@@ -270,10 +270,11 @@ void RTSSManager::SetupRTSS()
         sm->setShadowTextureCasterMaterial(GetSharedShadowCaster());
         InstallShadowCasterRules();
 
-        // Stable cascades (see StableCSMShadowCameraSetup). Split distances mostly logarithmic (lambda 0.9: more
-        // resolution near the camera), from 1 m - the camera's near clip would make the first cascade tiny.
+        // Stable cascades (see StableCSMShadowCameraSetup), from 1 m - the camera's near clip would make the first
+        // cascade tiny. Split distances 80 % logarithmic, 20 % uniform: with 0.9 the first cascade ended at 14 m and the
+        // middle distances (40..150 m, where most of the scene is seen) got the coarse last cascade.
         pssmSetup = new StableCSMShadowCameraSetup();
-        pssmSetup->calculateSplitPoints(preset.splits, 1.f, preset.far_dist, 0.9f);
+        pssmSetup->calculateSplitPoints(preset.splits, 1.f, preset.far_dist, 0.8f);
         pssmSetup->setSplitPadding(1.f);
 
         auto* mShaderGenerator = Ogre::RTShader::ShaderGenerator::getSingletonPtr();
