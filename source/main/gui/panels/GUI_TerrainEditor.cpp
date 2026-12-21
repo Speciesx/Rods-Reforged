@@ -70,7 +70,8 @@ void TerrainEditorPanel::Draw()
 
     if (App::mp_state->getEnum<MpState>() != MpState::CONNECTED)
     {
-        const std::pair<TerrainEditorMode, const char*> modes[] = {
+        // `_LC()` points into a temporary, keep copies
+        const std::pair<TerrainEditorMode, std::string> modes[] = {
             {TerrainEditorMode::SHAPE,   _LC("TerrainEditor", "Shape")},
             {TerrainEditorMode::PAINT,   _LC("TerrainEditor", "Paint")},
             {TerrainEditorMode::OBJECTS, _LC("TerrainEditor", "Objects")},
@@ -86,7 +87,7 @@ void TerrainEditorPanel::Draw()
             {
                 ImGui::SameLine();
             }
-            if (ImGui::RadioButton(mode.second, editor->GetMode() == mode.first))
+            if (ImGui::RadioButton(mode.second.c_str(), editor->GetMode() == mode.first))
             {
                 editor->SetMode(mode.first);
             }
@@ -201,9 +202,15 @@ void TerrainEditorPanel::DrawObjectControls()
 {
     TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
 
-    const char* categories[] = {
+    // `_LC()` points into a temporary, keep copies
+    const std::string category_names[] = {
         _LC("TerrainEditor", "All"), _LC("TerrainEditor", "Signs"), _LC("TerrainEditor", "Roads and runways"),
         _LC("TerrainEditor", "Rails"), _LC("TerrainEditor", "Buildings and docks"), _LC("TerrainEditor", "Other") };
+    const char* categories[IM_ARRAYSIZE(category_names)];
+    for (int i = 0; i < IM_ARRAYSIZE(category_names); i++)
+    {
+        categories[i] = category_names[i].c_str();
+    }
     ImGui::InputText(_LC("TerrainEditor", "Search"), m_search, sizeof(m_search));
     ImGui::Combo(_LC("TerrainEditor", "Category"), &m_category, categories, IM_ARRAYSIZE(categories));
 
