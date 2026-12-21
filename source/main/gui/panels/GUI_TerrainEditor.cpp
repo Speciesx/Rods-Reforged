@@ -190,6 +190,7 @@ void TerrainEditorPanel::Draw()
         this->DrawHintBar();
     }
     this->DrawCursorOutline();
+    this->DrawRotationGizmo();
     if (m_save_prompt)
     {
         this->DrawSaveDialog();
@@ -664,6 +665,7 @@ void TerrainEditorPanel::DrawSelectWindow()
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - em * 20.f, em * 3.3f), ImGuiCond_FirstUseEver);
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
     ImGui::TextUnformatted(_LC("TerrainEditor", "Middle mouse: select an object"));
+    ImGui::TextUnformatted(_LC("TerrainEditor", "Drag a ring to rotate it (Shift: 15 degree steps)"));
     TerrainEditorObjectPtr const& object = editor->FetchSelectedObject();
     if (object)
     {
@@ -818,6 +820,7 @@ void TerrainEditorPanel::DrawHintBar()
         break;
     default:
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "select"), true);
+        Hint(_LC("TerrainEditor", "Drag ring"), _LC("TerrainEditor", "rotate"), true);
         break;
     }
     Hint(_LC("TerrainEditor", "Right mouse"), _LC("TerrainEditor", "camera"));
@@ -826,6 +829,143 @@ void TerrainEditorPanel::DrawHintBar()
 }
 
 /// The brush, or a small ring marking the cursor for the other tools
+void TerrainEditorPanel::DrawRotationGizmo()
+{
+    TerrainEditor* editor = GetEditor();
+    if (editor->GetMode() != TerrainEditorMode::SELECT || editor->GetSelectedObjectID() == TERRAINEDITOROBJECTID_INVALID)
+    {
+        m_gizmo_axis = -1;
+        return;
+    }
+    TerrainEditorObjectPtr const& object = editor->FetchSelectedObject();
+    if (!object)
+    {
+        return;
+    }
+
+    Ogre::Camera* camera = App::GetCameraManager()->GetCamera();
+    const Ogre::Matrix4 view_projection = camera->getProjectionMatrix() * camera->getViewMatrix();
+    const ImVec2 screen_size = ImGui::GetIO().DisplaySize;
+    const Ogre::Vector3 center = object->getPosition();
+    auto project = [&view_projection, screen_size](Ogre::Vector3 const& world, ImVec2& out)
+    {
+        const Ogre::Vector4 clip = view_projection * Ogre::Vector4(world.x, world.y, world.z, 1.f);
+        if (clip.w <= 0.1f)
+            return false;
+        out = ImVec2((clip.x / clip.w + 1.f) * 0.5f * screen_size.x, (1.f - clip.y / clip.w) * 0.5f * screen_size.y);
+        return true;
+    };
+
+    // The rings keep their size on the screen
+    const float distance = std::max(center.distance(camera->getDerivedPosition()), 1.f);
+    const float radius = 150.f * distance * std::tan(camera->getFOVy().valueRadians() * 0.5f) / screen_size.y;
+
+    const Ogre::Vector3 normals[3] = { Ogre::Vector3::UNIT_X, Ogre::Vector3::UNIT_Y, Ogre::Vector3::UNIT_Z };
+    const Ogre::Vector3 first[3]   = { Ogre::Vector3::UNIT_Y, Ogre::Vector3::UNIT_Z, Ogre::Vector3::UNIT_X };
+    const Ogre::Vector3 second[3]  = { Ogre::Vector3::UNIT_Z, Ogre::Vector3::UNIT_X, Ogre::Vector3::UNIT_Y };
+    const ImU32 colors[3] = { IM_COL32(235, 70, 60, 255), IM_COL32(90, 205, 90, 255), IM_COL32(70, 130, 240, 255) };
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+
+    // Mouse angle on the plane of a ring
+    auto mouse_angle = [&](int axis, float& out_angle)
+    {
+        const Ogre::Ray ray = camera->getCameraToViewportRay(mouse.x / screen_size.x, mouse.y / screen_size.y);
+        const std::pair<bool, Ogre::Real> hit = ray.intersects(Ogre::Plane(normals[axis], center));
+        if (!hit.first)
+            return false;
+        const Ogre::Vector3 offset = ray.getPoint(hit.second) - center;
+        out_angle = std::atan2(offset.dotProduct(second[axis]), offset.dotProduct(first[axis]));
+        return true;
+    };
+
+    // Which ring is under the mouse?
+    int hovered = -1;
+    float best = 7.f;
+    const int SEGMENTS = 72;
+    std::vector<ImVec2> points[3];
+    std::vector<bool> visible[3];
+    for (int axis = 0; axis < 3; axis++)
+    {
+        for (int i = 0; i <= SEGMENTS; i++)
+        {
+            const float t = Ogre::Math::TWO_PI * i / SEGMENTS;
+            ImVec2 p;
+            const bool ok = project(center + (first[axis] * std::cos(t) + second[axis] * std::sin(t)) * radius, p);
+            points[axis].push_back(p);
+            visible[axis].push_back(ok);
+            if (i > 0 && ok && visible[axis][i - 1])
+            {
+                const ImVec2 a = points[axis][i - 1];
+                const ImVec2 ab(p.x - a.x, p.y - a.y);
+                const float length2 = std::max(ab.x * ab.x + ab.y * ab.y, 0.0001f);
+                const float u = ImClamp(((mouse.x - a.x) * ab.x + (mouse.y - a.y) * ab.y) / length2, 0.f, 1.f);
+                const float dx = mouse.x - (a.x + ab.x * u);
+                const float dy = mouse.y - (a.y + ab.y * u);
+                const float d = std::sqrt(dx * dx + dy * dy);
+                if (d < best)
+                {
+                    best = d;
+                    hovered = axis;
+                }
+            }
+        }
+    }
+
+    const bool dragging = (m_gizmo_axis != -1);
+    if (!dragging && hovered != -1 && !m_is_hovered && ImGui::IsMouseClicked(0) && mouse_angle(hovered, m_gizmo_angle))
+    {
+        m_gizmo_axis = hovered;
+        m_gizmo_total = 0.f;
+        m_gizmo_start_rotation = object->getRotation();
+    }
+    if (m_gizmo_axis != -1)
+    {
+        if (!ImGui::IsMouseDown(0))
+        {
+            m_gizmo_axis = -1;
+        }
+        else
+        {
+            float angle;
+            if (mouse_angle(m_gizmo_axis, angle))
+            {
+                float delta = angle - m_gizmo_angle;
+                while (delta > Ogre::Math::PI)  { delta -= Ogre::Math::TWO_PI; }
+                while (delta < -Ogre::Math::PI) { delta += Ogre::Math::TWO_PI; }
+                m_gizmo_angle = angle;
+                m_gizmo_total += delta;
+            }
+            float applied = m_gizmo_total;
+            if (ImGui::GetIO().KeyShift)
+            {
+                const float step = Ogre::Math::DegreesToRadians(15.f);
+                applied = std::round(applied / step) * step;
+            }
+            editor->RotateSelectedObject(Ogre::Quaternion(Ogre::Radian(applied), normals[m_gizmo_axis]), m_gizmo_start_rotation);
+        }
+    }
+
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainGizmo");
+    for (int axis = 0; axis < 3; axis++)
+    {
+        const bool active = (m_gizmo_axis == axis) || (m_gizmo_axis == -1 && hovered == axis);
+        const ImU32 color = active ? IM_COL32(255, 220, 70, 255) : colors[axis];
+        for (int i = 1; i <= SEGMENTS; i++)
+        {
+            if (visible[axis][i] && visible[axis][i - 1])
+            {
+                drawlist->AddLine(points[axis][i - 1], points[axis][i], color, active ? 4.f : 2.5f);
+            }
+        }
+    }
+    if (m_gizmo_axis != -1)
+    {
+        const float degrees = Ogre::Math::RadiansToDegrees(m_gizmo_total);
+        const std::string text = fmt::format("{:+.0f}\xC2\xB0", degrees); // degree sign in UTF-8
+        drawlist->AddText(ImVec2(mouse.x + 16.f, mouse.y + 12.f), IM_COL32(255, 255, 255, 255), text.c_str());
+    }
+}
+
 void TerrainEditorPanel::DrawCursorOutline()
 {
     TerrainEditor* editor = GetEditor();

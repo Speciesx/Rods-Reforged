@@ -57,6 +57,7 @@
 #include "Skidmark.h"
 #include "SoundScriptManager.h"
 #include "Terrain.h"
+#include "TerrainEditor.h"
 #include "Utils.h"
 #include <Overlay/OgreOverlaySystem.h>
 #include <ctime>
@@ -1237,6 +1238,10 @@ int main(int argc, char *argv[])
                             App::GetGuiManager()->MenuWallpaper->hide();
                             App::GetGuiManager()->LoadingWindow.SetVisible(false);
                             App::GetGuiManager()->SetMouseCursorVisibility(GUIManager::MouseCursorVisibility::VISIBLE);
+                            if (TerrainEditor::ConsumeOpenAfterLoad())
+                            {
+                                App::GetGameContext()->PushMessage(Message(MSG_EDI_ENTER_TERRN_EDITOR_REQUESTED));
+                            }
                             App::gfx_fov_external->setVal(App::gfx_fov_external_default->getInt());
                             App::gfx_fov_internal->setVal(App::gfx_fov_internal_default->getInt());
     #ifdef USE_SOCKETW

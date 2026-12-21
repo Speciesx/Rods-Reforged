@@ -103,6 +103,10 @@ public:
     void WriteSeparateOutputFile(); //!< Writes 'editor_out.log' to 'config' directory - original solution, still used for zipped terrains.
     void WriteEditsToTobjFiles(std::string const& resource_group); //!< Updates the TOBJ files of a terrain project.
     void SaveChanges(); //!< Writes heights and objects; a zipped terrain goes into a new project.
+    static std::string CreateFlatMap(); //!< Makes a flat terrain project; returns the .terrn2 file name, empty on failure.
+    static bool ConsumeOpenAfterLoad(); //!< True once after CreateFlatMap(): the editor opens when the map has loaded.
+    /// Turns the selected object about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
+    void RotateSelectedObject(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
     void ClearSelectedObject();
     void SetSelectedObjectByID(TerrainEditorObjectID_t id);
     TerrainEditorObjectID_t GetSelectedObjectID() const;

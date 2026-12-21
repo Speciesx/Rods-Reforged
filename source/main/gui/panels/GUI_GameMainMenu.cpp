@@ -35,6 +35,7 @@
 
 #include "PlatformUtils.h"
 #include "RoRVersion.h"
+#include "TerrainEditor.h"
 #include "RoRnet.h" // for version string
 
 using namespace RoR;
@@ -144,6 +145,16 @@ void GameMainMenu::DrawMenuPanel()
             {
                 App::GetGuiManager()->MultiplayerSelector.SetVisible(true);
                 this->SetVisible(false);
+            }
+
+            if (HighlightButton(_LC("MainMenu", "Terrain editor"), btn_size, button_index++))
+            {
+                const std::string terrn2 = TerrainEditor::CreateFlatMap();
+                if (!terrn2.empty())
+                {
+                    this->SetVisible(false);
+                    App::GetGameContext()->PushMessage(Message(MSG_SIM_LOAD_TERRN_REQUESTED, terrn2));
+                }
             }
 
             if (HighlightButton(_LC("MainMenu", "Repository"), btn_size, button_index++))

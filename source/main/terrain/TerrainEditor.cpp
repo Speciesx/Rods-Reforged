@@ -48,6 +48,8 @@
 #include "Utils.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 
 using namespace RoR;
 using namespace Ogre;
@@ -736,6 +738,34 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
     }
 }
 
+void TerrainEditor::RotateSelectedObject(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation)
+{
+    if (m_selected_object_id == TERRAINEDITOROBJECTID_INVALID)
+    {
+        return;
+    }
+    const TerrainEditorObjectPtr& object = this->FetchSelectedObject();
+    // Static objects always use X*Y*Z, only preloaded actors honour 'rot_yxz'
+    const bool yxz = object->special_object_type != TObjSpecialObject::NONE
+        && App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjectFlagRotYXZ(object);
+
+    Ogre::Quaternion orientation = world_delta * TObjParser::CalcRotation(start_rotation, yxz);
+    orientation.normalise();
+    Ogre::Matrix3 matrix;
+    orientation.ToRotationMatrix(matrix);
+    Ogre::Radian a, b, c;
+    if (yxz)
+    {
+        matrix.ToEulerAnglesYXZ(a, b, c); // yaw, pitch, roll
+        object->setRotation(Ogre::Vector3(b.valueDegrees(), a.valueDegrees(), c.valueDegrees()));
+    }
+    else
+    {
+        matrix.ToEulerAnglesXYZ(a, b, c);
+        object->setRotation(Ogre::Vector3(a.valueDegrees(), b.valueDegrees(), c.valueDegrees()));
+    }
+}
+
 void TerrainEditor::ClearSelectedObject()
 {
     this->SetSelectedObjectByID(TERRAINEDITOROBJECTID_INVALID);
@@ -898,4 +928,155 @@ ActorInstanceID_t TerrainEditorObject::getActorInstanceId()
 void TerrainEditorObject::setActorInstanceId(ActorInstanceID_t instance_id)
 {
     actor_instance_id = instance_id;
+}
+
+// ----------------------------------------------------------------------------
+// New flat map
+// ----------------------------------------------------------------------------
+
+namespace
+{
+
+bool s_open_after_load = false;
+
+bool WriteBinaryFile(std::string const& path, const void* data, size_t size)
+{
+    std::ofstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc);
+    if (!file)
+    {
+        return false;
+    }
+    file.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
+    return file.good();
+}
+
+bool WriteTextFile(std::string const& path, std::string const& text)
+{
+    return WriteBinaryFile(path, text.data(), text.size());
+}
+
+/// Smooth noise around a base colour, so the layers can be told apart.
+bool WriteGroundTexture(std::string const& path, int r, int g, int b)
+{
+    const int size = 256;
+    std::vector<uint8_t> pixels(static_cast<size_t>(size) * size * 4);
+    uint32_t seed = static_cast<uint32_t>(r * 73856093 ^ g * 19349663 ^ b * 83492791);
+    for (size_t i = 0; i < static_cast<size_t>(size) * size; i++)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        const int grain = static_cast<int>((seed >> 24) % 29) - 14;
+        pixels[i * 4 + 0] = static_cast<uint8_t>(Ogre::Math::Clamp(r + grain, 0, 255));
+        pixels[i * 4 + 1] = static_cast<uint8_t>(Ogre::Math::Clamp(g + grain, 0, 255));
+        pixels[i * 4 + 2] = static_cast<uint8_t>(Ogre::Math::Clamp(b + grain, 0, 255));
+        pixels[i * 4 + 3] = 40; // Specularity
+    }
+    Ogre::Image image;
+    image.loadDynamicImage(pixels.data(), size, size, 1, Ogre::PF_BYTE_RGBA);
+    image.save(path);
+    return true;
+}
+
+} // anonymous namespace
+
+bool TerrainEditor::ConsumeOpenAfterLoad()
+{
+    const bool result = s_open_after_load;
+    s_open_after_load = false;
+    return result;
+}
+
+std::string TerrainEditor::CreateFlatMap()
+{
+    // A free name
+    const std::string base = "FlatMap";
+    std::string name = base;
+    for (int number = 2; FolderExists(PathCombine(App::sys_projects_dir->getStr(), name)); number++)
+    {
+        name = fmt::format("{}{}", base, number);
+    }
+
+    // The project is created by copying a template folder, like importing a zipped terrain does
+    const std::string folder = PathCombine(App::sys_cache_dir->getStr(), "flat_map_template");
+    CreateFolder(folder);
+    auto path = [&folder](std::string const& file) { return PathCombine(folder, file); };
+
+    const int page_size = 513;
+    const float height = 0.1f; // Of the world height below: a hill can be dug down, too
+    std::vector<uint16_t> raw(static_cast<size_t>(page_size) * page_size, static_cast<uint16_t>(height * 65535.f));
+
+    struct Layer { const char* file; int r, g, b; float size; };
+    const Layer layers[] = { {"flat_grass.png", 96, 130, 62, 10.f}, {"flat_sand.png", 190, 170, 120, 8.f},
+        {"flat_rock.png", 120, 118, 112, 12.f}, {"flat_dirt.png", 110, 80, 55, 8.f} };
+
+    bool ok = true;
+    ok = ok && WriteBinaryFile(path(name + ".raw"), raw.data(), raw.size() * sizeof(uint16_t));
+    for (Layer const& layer : layers)
+    {
+        ok = ok && WriteGroundTexture(path(layer.file), layer.r, layer.g, layer.b);
+    }
+
+    // Normal map with height in alpha: flat
+    std::vector<uint8_t> flat(64 * 64 * 4);
+    for (size_t i = 0; i < 64 * 64; i++)
+    {
+        flat[i * 4 + 0] = 128; flat[i * 4 + 1] = 128; flat[i * 4 + 2] = 255; flat[i * 4 + 3] = 128;
+    }
+    Ogre::Image normal;
+    normal.loadDynamicImage(flat.data(), 64, 64, 1, Ogre::PF_BYTE_RGBA);
+    normal.save(path("flat_normal.png"));
+
+    // Empty blend maps for the layers that can be painted
+    std::vector<uint8_t> empty(256 * 256, 0);
+    Ogre::Image blend;
+    blend.loadDynamicImage(empty.data(), 256, 256, 1, Ogre::PF_L8);
+    for (int i = 1; i < 4; i++)
+    {
+        blend.save(path(fmt::format("flat_blend{}.png", i)));
+    }
+
+    std::string page = fmt::format("{}.raw\n4\n", name);
+    page += fmt::format("{}, {}, flat_normal.png\n", layers[0].size, layers[0].file);
+    for (int i = 1; i < 4; i++)
+    {
+        page += fmt::format("{}, {}, flat_normal.png, flat_blend{}.png, R, 1\n", layers[i].size, layers[i].file, i);
+    }
+    ok = ok && WriteTextFile(path(name + "-page-0-0.otc"), page);
+
+    ok = ok && WriteTextFile(path(name + ".otc"), fmt::format(
+        "WorldSizeX=1024\nWorldSizeY=200\nWorldSizeZ=1024\nPageSize={0}\nPagesX=0\nPagesZ=0\n"
+        "PageFileFormat={1}-page-{{X}}-{{Z}}.otc\nHeightmap.0.0.raw.size={0}\nHeightmap.0.0.raw.bpp=2\n"
+        "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\n",
+        page_size, name));
+
+    ok = ok && WriteTextFile(path(name + ".terrn2"), fmt::format(
+        "[General]\nName = {0}\nGeometryConfig = {0}.otc\nWater = 0\nAmbientColor = 1.0, 1.0, 1.0\n"
+        "StartPosition = 512.0, {1}, 512.0\nCategoryID = 129\nVersion = 1\n\n[Objects]\n\n[Scripts]\n",
+        name, height * 200.f + 1.f));
+
+    if (!ok)
+    {
+        App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_TERRN, Console::CONSOLE_SYSTEM_ERROR,
+            fmt::format(fmt::runtime(_L("Could not write the files of the new map to '{}'")), folder));
+        return "";
+    }
+
+    CacheEntryPtr source = new CacheEntry();
+    source->fext = "terrn2";
+    source->fname = name + ".terrn2";
+    source->dname = name;
+    source->resource_bundle_type = "FileSystem";
+    source->resource_bundle_path = folder;
+
+    CreateProjectRequest request;
+    request.cpr_type = CreateProjectRequestType::DEFAULT;
+    request.cpr_name = name;
+    request.cpr_source_entry = source;
+    CacheEntryPtr project = App::GetCacheSystem()->CreateProject(&request);
+    if (!project)
+    {
+        return ""; // Reported by the cache system
+    }
+
+    s_open_after_load = true;
+    return project->fname;
 }

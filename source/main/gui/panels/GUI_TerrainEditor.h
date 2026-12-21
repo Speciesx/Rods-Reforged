@@ -52,6 +52,7 @@ private:
     void DrawSaveDialog();
     void DrawHintBar();
     void DrawCursorOutline();
+    void DrawRotationGizmo(); //!< Three rings around the selected object: drag one to turn the object about that axis
 
     bool BeginToolWindow(const char* title, float x_em, float width_em, bool from_right);
     void EndWindow();
@@ -66,6 +67,10 @@ private:
     int                     m_page = 0;
     bool                    m_flatten_under_road = true;
     float                   m_stroke_start_height = 0.f;
+    int                     m_gizmo_axis = -1;          //!< Ring being dragged: 0=X, 1=Y, 2=Z
+    float                   m_gizmo_angle = 0.f;        //!< Mouse angle on the ring plane in the last frame
+    float                   m_gizmo_total = 0.f;        //!< Turned since the drag began, radians
+    Ogre::Vector3           m_gizmo_start_rotation = Ogre::Vector3::ZERO;
     bool                    m_is_hovered = false;
     bool                    m_save_prompt = false;
 };
