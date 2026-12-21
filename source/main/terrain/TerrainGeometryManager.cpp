@@ -246,7 +246,7 @@ bool TerrainGeometryManager::InitTerrain(std::string otc_filename)
     // Load main *.otc file
     try
     {
-        DataStreamPtr ds_config = ResourceGroupManager::getSingleton().openResource(otc_filename);
+        DataStreamPtr ds_config = ResourceGroupManager::getSingleton().openResource(otc_filename, terrainManager->getTerrainFileResourceGroup());
         if (!ds_config || !ds_config->isReadable())
         {
             RoR::LogFormat("[RoR|Terrain] Cannot read main *.otc file [%s].", otc_filename.c_str());
@@ -274,7 +274,7 @@ bool TerrainGeometryManager::InitTerrain(std::string otc_filename)
 
         try
         {
-            DataStreamPtr ds_page = ResourceGroupManager::getSingleton().openResource(page.pageconf_filename);
+            DataStreamPtr ds_page = ResourceGroupManager::getSingleton().openResource(page.pageconf_filename, terrainManager->getTerrainFileResourceGroup());
             if (!ds_page || !ds_page->isReadable())
             {
                 RoR::LogFormat("[RoR|Terrain] Cannot read file [%s].", page.pageconf_filename.c_str());
@@ -592,7 +592,7 @@ void TerrainGeometryManager::SetupBlendMaps(OTCPage& page, Ogre::Terrain* terrai
         Ogre::Image img;
         try
         {
-            img.load(layer_def_itor->blendmap_filename, ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME);
+            img.load(layer_def_itor->blendmap_filename, terrainManager->getTerrainFileResourceGroup());
         }
         catch (Exception& e)
         {
@@ -651,7 +651,7 @@ void TerrainGeometryManager::SetupBlendMaps(OTCPage& page, Ogre::Terrain* terrai
 }
 
 // Internal helper
-bool LoadHeightmap(OTCPage& page, Image& img)
+bool LoadHeightmap(OTCPage& page, Image& img, std::string const& resource_group)
 {
     if (page.heightmap_filename.empty())
     {
@@ -662,14 +662,14 @@ bool LoadHeightmap(OTCPage& page, Image& img)
     if (page.heightmap_filename.find(".raw") != String::npos)
     {
         // load raw data
-        DataStreamPtr stream = ResourceGroupManager::getSingleton().openResource(page.heightmap_filename);
+        DataStreamPtr stream = ResourceGroupManager::getSingleton().openResource(page.heightmap_filename, resource_group);
         LOG("[RoR|Terrain] loading RAW image: " + TOSTRING(stream->size()) + " / " + TOSTRING(page.raw_size*page.raw_size*page.raw_bpp));
         PixelFormat pix_format = (page.raw_bpp == 2) ? PF_L16 : PF_L8;
         img.loadRawData(stream, page.raw_size, page.raw_size, 1, pix_format);
     }
     else
     {
-        img.load(page.heightmap_filename, ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+        img.load(page.heightmap_filename, resource_group);
     }
 
     if (page.raw_flip_x)
@@ -699,7 +699,7 @@ void TerrainGeometryManager::SetupGeometry(RoR::OTCPage& page, bool flat)
     else
     {
         Image img;
-        if (LoadHeightmap(page, img))
+        if (LoadHeightmap(page, img, terrainManager->getTerrainFileResourceGroup()))
         {
             m_ogre_terrain_group->defineTerrain(page.pos_x, page.pos_z, &img);
             m_was_new_geometry_generated = true;
