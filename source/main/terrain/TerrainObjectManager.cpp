@@ -734,6 +734,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
     object->initial_rotation = rot;
     object->static_object_node = tenode;
     object->enable_collisions = enable_collisions;
+    object->rendering_distance = rendering_distance;
     object->script_handler = scripthandler;
     object->tobj_cache_id = m_tobj_cache_active_id;
     // Batchable: plain mesh placed by a .tobj line; scripts address objects by instance name, so those stay separate

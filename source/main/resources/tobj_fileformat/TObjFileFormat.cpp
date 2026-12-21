@@ -515,6 +515,13 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
         return;
     }
 
+    // Directives which change how the rest is read
+    if (doc->rot_yxz)
+    {
+        const std::string line = "rot_yxz\n";
+        stream->write(line.c_str(), line.length());
+    }
+
     // 'grid'
     WriteTObjDelimiter(stream, "grid", (int)doc->grid_enabled);
     if (doc->grid_enabled)
@@ -586,6 +593,17 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
         std::string cline = fmt::format("    collision_enabled {}\n", procobj->collision_enabled);
         stream->write(cline.c_str(), cline.length());
 
+        if (!procobj->custom_material.empty())
+        {
+            const std::string line = fmt::format("    custom_material {}\n", procobj->custom_material);
+            stream->write(line.c_str(), line.length());
+        }
+        if (!procobj->custom_groundmodel.empty())
+        {
+            const std::string line = fmt::format("    custom_groundmodel {}\n", procobj->custom_groundmodel);
+            stream->write(line.c_str(), line.length());
+        }
+
         for (ProceduralPointPtr& point : procobj->points)
         {
             std::string type_str;
@@ -629,8 +647,16 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
 
     // static objects
     WriteTObjDelimiter(stream, "static objects", doc->objects.size());
+    float rendering_distance = 0.f;
     for (TObjEntry& entry : doc->objects)
     {
+        if (entry.rendering_distance != rendering_distance)
+        {
+            rendering_distance = entry.rendering_distance;
+            const std::string line = fmt::format("set_default_rendering_distance {}\n", rendering_distance);
+            stream->write(line.c_str(), line.length());
+        }
+
         // Handle preceding comments
         if (entry.comments != "")
         {

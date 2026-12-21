@@ -521,7 +521,7 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
                     strncpy(dst.odef_name, src->name.c_str(), TObj::STR_LEN);
                     strncpy(dst.instance_name, src->instance_name.c_str(), TObj::STR_LEN);
                     strncpy(dst.type, src->type.c_str(), TObj::STR_LEN);
-                    // TBD: reconstruct 'set_default_rendering_distance'.
+                    dst.rendering_distance = src->rendering_distance;
                     dst.position = src->position;
                     dst.rotation = src->rotation;
                     dst.comments = src->tobj_comments;
