@@ -36,6 +36,8 @@
 #include <Ogre.h>
 #include <vector>
 
+#include "RTSSManager.h"
+
 namespace RoR {
 
 class MeshVertexColourFix : public Ogre::MeshSerializerListener
@@ -85,7 +87,7 @@ public:
             Ogre::MaterialPtr fixed = Ogre::MaterialManager::getSingleton().getByName(fixedName, mat->getGroup());
             if (!fixed)
             {
-                fixed = mat->clone(fixedName);
+                fixed = RoR::RTSSManager::CloneMaterial(*mat, fixedName);
                 for (Ogre::Technique* tech : fixed->getTechniques())
                     for (Ogre::Pass* pass : tech->getPasses())
                         pass->setVertexColourTracking(Ogre::TVC_NONE);

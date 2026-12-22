@@ -43,6 +43,7 @@
 #include "MovableText.h"
 #include "OgreImGui.h"
 #include "RoRnet.h"
+#include "RTSSManager.h"
 #include "ActorSpawner.h"
 #include "SlideNode.h"
 #include "ScrewProp.h"
@@ -409,9 +410,9 @@ void RoR::GfxActor::RegisterCabMaterial(Ogre::MaterialPtr mat, Ogre::MaterialPtr
     if (mat->getTechnique(0)->getNumPasses() == 1)
         return; // No emissive pass -> nothing to do.
 
-    m_cab_mat_template_emissive = mat->clone("CabMaterialEmissive-" + mat->getName(), true, m_custom_resource_group);
+    m_cab_mat_template_emissive = RTSSManager::CloneMaterial(*mat, "CabMaterialEmissive-" + mat->getName(), m_custom_resource_group);
 
-    m_cab_mat_template_plain = mat->clone("CabMaterialPlain-" + mat->getName(), true, m_custom_resource_group);
+    m_cab_mat_template_plain = RTSSManager::CloneMaterial(*mat, "CabMaterialPlain-" + mat->getName(), m_custom_resource_group);
     m_cab_mat_template_plain->getTechnique(0)->removePass(1);
     m_cab_mat_template_plain->compile();
 }

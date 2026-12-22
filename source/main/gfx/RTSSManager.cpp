@@ -158,6 +158,24 @@ RTSSManager::~RTSSManager()
     }
 }
 
+MaterialPtr RTSSManager::CloneMaterial(const Material& mat, const String& name, const String& new_group)
+{
+    MaterialPtr copy = mat.clone(name, new_group);
+
+    const Ogre::RTShader::ShaderGenerator* generator = Ogre::RTShader::ShaderGenerator::getSingletonPtr();
+    if (generator != nullptr && generator->hasShaderBasedTechnique(mat, MSN_DEFAULT, MSN_SHADERGEN))
+    {
+        for (int i = copy->getNumTechniques() - 1; i >= 0; i--)
+        {
+            if (copy->getTechnique(i)->getSchemeName() == MSN_SHADERGEN)
+            {
+                copy->removeTechnique(i);
+            }
+        }
+    }
+    return copy;
+}
+
 bool RTSSManager::SetupShadowCaster(Material& mat)
 {
     if (IsShadowCasterMaterial(mat))

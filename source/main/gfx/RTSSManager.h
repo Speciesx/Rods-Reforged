@@ -62,6 +62,11 @@ public:
 
     void EnableRTSS(const Ogre::MaterialPtr& mat);
 
+    /// Copies a material without the techniques which the RTSS generated for the original. OGRE copies them too, but the
+    /// RTSS only updates the uniforms of the original: the copy keeps old lights and, if the original wasn't drawn since
+    /// its shaders were built, an alpha test which discards every pixel. The copy gets its own ones when it's drawn.
+    static Ogre::MaterialPtr CloneMaterial(const Ogre::Material& mat, const Ogre::String& name, const Ogre::String& new_group = "");
+
     /// Shadow caster rules (see InstallShadowCasterRules()):
     /// * invisible materials (no colour write) and see-through ones (blended without depth write and alpha test,
     ///   e.g. headlight beam cones) cast no shadow;

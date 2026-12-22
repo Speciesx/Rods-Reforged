@@ -36,6 +36,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "BatchedGeometry.h"
 #include "Application.h"
 #include "PagedGeometry.h"
+#include "RTSSManager.h"
 
 using namespace Ogre;
 using namespace Forests;
@@ -477,7 +478,7 @@ m_pParentGeom           (parent)
       Ogre::String newName = parentMaterial->getName() + "_Batched";
       m_ptrMaterial = Ogre::static_pointer_cast<Material>(MaterialManager::getSingleton().getByName(newName, parentMaterial->getGroup()));
       if (!m_ptrMaterial)
-         m_ptrMaterial = parentMaterial->clone(newName);
+         m_ptrMaterial = RoR::RTSSManager::CloneMaterial(*parentMaterial, newName);
    }
 
    //Setup vertex/index data structure

@@ -963,7 +963,7 @@ void ProceduralRoad::createMaterials()
         {
             return;
         }
-        MaterialPtr mat = orig_mat->clone(fmt::format("RoadSystem-Material-{}-{}", mid, m_materials.size()));
+        MaterialPtr mat = RTSSManager::CloneMaterial(*orig_mat, fmt::format("RoadSystem-Material-{}-{}", mid, m_materials.size()));
         App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(mat);
         m_materials.push_back(mat);
     }

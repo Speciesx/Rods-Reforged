@@ -60,6 +60,7 @@
 #include "Language.h"
 #include "MeshObject.h"
 #include "PointColDetector.h"
+#include "RTSSManager.h"
 #include "ScrewProp.h"
 #include "ScriptEngine.h"
 #include "Skidmark.h"
@@ -2530,7 +2531,7 @@ Ogre::MaterialPtr ActorSpawner::InstantiateManagedMaterial(const Ogre::String& r
         return Ogre::MaterialPtr();
     }
 
-    return src_mat->clone(clone_name);
+    return RTSSManager::CloneMaterial(*src_mat, clone_name);
 }
 
 void ActorSpawner::ProcessManagedMaterial(RigDef::ManagedMaterial & def)
@@ -6793,7 +6794,7 @@ Ogre::MaterialPtr ActorSpawner::FindOrCreateCustomizedMaterial(const std::string
                     skin_res->second, m_actor->m_used_skin_entry->resource_group);
                 if (skin_mat)
                 {
-                    lookup_entry.material = skin_mat->clone(this->ComposeName(skin_mat->getName()), /*changeGroup=*/true, mat_lookup_rg);
+                    lookup_entry.material = RTSSManager::CloneMaterial(*skin_mat, this->ComposeName(skin_mat->getName()), mat_lookup_rg);
                     m_material_substitutions.insert(std::make_pair(mat_lookup_name, lookup_entry));
                     return lookup_entry.material;
                 }
@@ -6828,7 +6829,7 @@ Ogre::MaterialPtr ActorSpawner::FindOrCreateCustomizedMaterial(const std::string
                 return Ogre::MaterialPtr(); // NULL
             }
 
-            lookup_entry.material = orig_mat->clone(this->ComposeName(orig_mat->getName()), true, mat_lookup_rg);
+            lookup_entry.material = RTSSManager::CloneMaterial(*orig_mat, this->ComposeName(orig_mat->getName()), mat_lookup_rg);
             /*
             02:53:47: [RoR|Actor|Error] (Keyword: managedmaterials) Ogre::ItemIdentityException::ItemIdentityException: Texture Pointer is empty. in TextureUnitState::setTexture at C:\Users\Petr\.conan2\p\b\ogre3ff3740bbb9785\b\OgreMain\src\OgreTextureUnitState.cpp (line 271)
             02:55:17: [RoR|ContentManager] Skipping resource with duplicate name: 'pushbar1 (gavrilmv4.truck [Instance ID 1])' (origin: '')
@@ -7508,7 +7509,7 @@ void ActorSpawner::CreateCabVisual()
     char transmatname[256];
     static int trans_counter = 0;
     sprintf(transmatname, "%s-trans-%d", m_cab_material_name.c_str(), trans_counter++);
-    Ogre::MaterialPtr transmat=mat->clone(transmatname);
+    Ogre::MaterialPtr transmat=RTSSManager::CloneMaterial(*mat, transmatname);
     if (mat->getTechnique(0)->getNumPasses()>1) // If there's the "emissive pass", remove it from the 'transmat'
     {
         transmat->getTechnique(0)->removePass(1);
@@ -7526,7 +7527,7 @@ void ActorSpawner::CreateCabVisual()
     char backmatname[256];
     static int back_counter = 0;
     sprintf(backmatname, "%s-back-%d", m_cab_material_name.c_str(), back_counter++);
-    Ogre::MaterialPtr backmat=mat->clone(backmatname);
+    Ogre::MaterialPtr backmat=RTSSManager::CloneMaterial(*mat, backmatname);
     if (mat->getTechnique(0)->getNumPasses()>1)// If there's the "emissive pass", remove it from the 'transmat'
     {
         backmat->getTechnique(0)->removePass(1);
