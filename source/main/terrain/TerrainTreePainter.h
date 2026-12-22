@@ -61,12 +61,21 @@ public:
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;
 
+    /// @name Single trees, by the ID from `TerrainObjectManager::GetPaintedTrees()`
+    /// @{
+    void MoveTree(int id, float x, float z, float yaw); //!< While dragging: without collision and undo step
+    void FinishMove(int id, TObjTreeInstance const& before); //!< Brings the collision back; makes an undo step if the tree was moved
+    void DeleteTree(int id); //!< Undoable
+    std::string GetTreeName(std::string const& mesh); //!< As in the species list
+    /// @}
+
     /// Tree meshes used by the terrain, those in 'editor_content' (folders 'Trees' and 'Bushes') and those shipped with the game; trees first, sorted by name
     std::vector<TreeType>& GetTreeTypes();
 
 private:
     typedef std::vector<std::pair<int, TObjTreeInstance>> TreeList; //!< (ID, tree)
     struct TreeCommand;
+    struct MoveCommand;
 
     void Plant(Ogre::Vector3 const& center);
     void Remove(Ogre::Vector3 const& center);

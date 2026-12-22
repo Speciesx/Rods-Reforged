@@ -1624,6 +1624,12 @@ TerrainObjectManager::TreeLayer* TerrainObjectManager::GetTreeLayer(std::string 
     return &m_tree_layers.insert(std::make_pair(mesh, layer)).first->second;
 }
 
+Ogre::Entity* TerrainObjectManager::GetTreeEntity(std::string const& mesh) const
+{
+    auto found = m_tree_layers.find(mesh);
+    return found != m_tree_layers.end() ? found->second.entity : nullptr;
+}
+
 int TerrainObjectManager::AddPaintedTree(TObjTreeInstance const& tree, int id)
 {
     if (id < 0)
@@ -1666,7 +1672,7 @@ void TerrainObjectManager::RemovePaintedTree(int id)
     auto layer = m_tree_layers.find(found->second.def.mesh); // None if the tree isn't shown
     if (layer != m_tree_layers.end())
     {
-        layer->second.loader->deleteTrees(Vector3(found->second.def.x, 0.f, found->second.def.z), 0.1f);
+        layer->second.loader->deleteTrees(Vector3(found->second.def.x, 0.f, found->second.def.z), 0.01f); // Not the neighbours: a tree may be moved past them
     }
     for (int tri : found->second.collision_tris)
     {

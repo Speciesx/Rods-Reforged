@@ -41,6 +41,8 @@ class TerrainSculptor;
 class TerrainTool;
 class TerrainTreePainter;
 struct TerrainBrush;
+struct TerrainEditorBox;
+struct TObjTreeInstance;
 
 enum class TerrainEditorMode { SELECT, SHAPE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS };
 
@@ -91,7 +93,7 @@ public:
 /// Minimalist editor mode; orig. code by Ulteq/2016
 /// * Tools for terrain shape, textures, objects, vehicles, rails, trees and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
 /// * Enter/Exit from/to simulation by Ctrl+Y (see EV_COMMON_TOGGLE_TERRAIN_EDITOR)
-/// * Select object by middle mouse button or Enter key (closest to avatar)
+/// * Select object, vehicle or tree by left mouse button, or an object by Enter key (closest to avatar)
 /// * Rotate/move selected object with keys
 /// * Select/edit also preloaded actors - this resets the actor (added 2024 by Petr Ohlidal)
 /// Saving updates the project files in place; a zipped terrain is saved as a project (a copy of it).
@@ -107,13 +109,25 @@ public:
     void SaveChanges(); //!< Writes heights and objects; a zipped terrain goes into a new project.
     static std::string CreateFlatMap(); //!< Makes a flat terrain project; returns the .terrn2 file name, empty on failure.
     static bool IsTogglePressed(); //!< EV_COMMON_TOGGLE_TERRAIN_EDITOR, told apart from Ctrl+Z on all keyboard layouts
-    /// Turns the selected object about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
-    void RotateSelectedObject(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
-    void MoveSelectedObject(Ogre::Vector3 const& position); //!< The player character follows, like with the keys
+    /// Turns the selection about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
+    void RotateSelection(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
+    void MoveSelection(Ogre::Vector3 const& position); //!< The player character follows an object, like with the keys
     void ClearSelectedObject();
     void SetSelectedObjectByID(TerrainEditorObjectID_t id);
     TerrainEditorObjectID_t GetSelectedObjectID() const;
     const TerrainEditorObjectPtr& FetchSelectedObject();
+    void RequestSelect(Ogre::Vector2 const& mouse) { m_select_position = mouse; m_is_select_requested = true; } //!< What is under the mouse, in pixels
+
+    /// @name Selection: an object, a vehicle or a painted tree
+    /// @{
+    bool HasSelection() const;
+    bool IsTreeSelected() const; //!< Trees stand on the ground and turn only about the Y axis
+    std::string GetSelectionName();
+    Ogre::Vector3 GetSelectionPosition();
+    Ogre::Vector3 GetSelectionRotation(); //!< Degrees
+    TerrainEditorBox GetSelectionBox();
+    void DeleteSelection(); //!< Undoable
+    /// @}
 
     static const TerrainEditorObjectPtr TERRAINEDITOROBJECTPTR_NULL; // Dummy value to be returned as const reference.
 
@@ -153,6 +167,7 @@ private:
     void UpdateHighlight();    //!< Makes the selected static object glow
     void TrackTransform();     //!< Takes the current place of the selected object as the starting point
     void HandleRequests();
+    void SelectTree(int id);
     bool SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename);
     bool SaveAsProject();
 
@@ -169,6 +184,8 @@ private:
     std::unique_ptr<TerrainRoadBuilder>  m_road_builder;
 
     TerrainEditorMode   m_mode = TerrainEditorMode::SHAPE;
+    bool                m_is_select_requested = false;
+    Ogre::Vector2       m_select_position = Ogre::Vector2::ZERO;
     bool                m_is_undo_requested = false;
     bool                m_is_redo_requested = false;
     bool                m_is_revert_requested = false;
@@ -186,6 +203,8 @@ private:
     TerrainEditorObjectID_t m_selected_object_id = TERRAINEDITOROBJECTID_INVALID;
     Ogre::Vector3       m_tracked_position = Ogre::Vector3::ZERO; //!< Of the selected object, as the undo history knows it
     Ogre::Vector3       m_tracked_rotation = Ogre::Vector3::ZERO;
+    int                 m_selected_tree_id = -1;    //!< Painted tree; never together with an object
+    std::unique_ptr<TObjTreeInstance> m_tracked_tree; //!< Same as `m_tracked_position`, for the tree
 };
 
 /// @} // addtogroup Terrain

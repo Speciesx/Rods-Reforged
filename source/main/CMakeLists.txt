@@ -221,6 +221,7 @@ set(SOURCE_FILES
         terrain/TerrainEditorTool.{h,cpp}
         terrain/TerrainPainter.{h,cpp}
         terrain/TerrainObjectPlacer.{h,cpp}
+        terrain/TerrainPicker.{h,cpp}
         terrain/TerrainTreePainter.{h,cpp}
         terrain/TerrainRoadBuilder.{h,cpp}
         terrain/TerrainGeometryManager.{h,cpp}

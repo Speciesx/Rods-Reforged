@@ -1,0 +1,63 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/// @file
+/// @brief Finds what the mouse points at (terrain editor).
+
+#pragma once
+
+#include "TerrainEditor.h"
+#include "TerrainObjectManager.h"
+
+#include <Ogre.h>
+
+namespace RoR {
+
+/// @addtogroup Terrain
+/// @{
+
+/// A bounding box in the frame of `transform`
+struct TerrainEditorBox
+{
+    Ogre::AxisAlignedBox box;
+    Ogre::Affine3        transform = Ogre::Affine3::IDENTITY;
+};
+
+/// Either an object or a tree; both IDs invalid if there is nothing
+struct TerrainPick
+{
+    TerrainEditorObjectID_t object_id = TERRAINEDITOROBJECTID_INVALID;
+    int                     tree_id = -1;
+};
+
+namespace TerrainPicker {
+
+/// Objects without a mesh (lights, sounds) get a small box
+TerrainEditorBox GetObjectBox(TerrainEditorObjectPtr const& object);
+
+/// Null box if the tree isn't shown
+TerrainEditorBox GetTreeBox(TerrainObjectManager::PaintedTree const& tree);
+
+/// The nearest visible thing under the mouse; `mouse` in pixels. The meshes are tested, not just their boxes.
+TerrainPick Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const& screen_size);
+
+} // namespace TerrainPicker
+
+/// @} // addtogroup Terrain
+
+} // namespace RoR

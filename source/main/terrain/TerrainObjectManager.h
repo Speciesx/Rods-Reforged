@@ -92,6 +92,7 @@ public:
     int            AddPaintedTree(TObjTreeInstance const& tree, int id = -1); //!< Returns the ID; pass it to restore a removed tree
     void           RemovePaintedTree(int id);
     std::map<int, PaintedTree> const& GetPaintedTrees() const { return m_painted_trees; }
+    Ogre::Entity*  GetTreeEntity(std::string const& mesh) const; //!< What all painted trees with this mesh are made from; null if they aren't shown
     void           ReloadVegetation();   //!< Trees and grass take their height from the ground when (re)built
     /// @}
     void           SetPagedGeometryAttached(bool attached); //!< Survey map: render the terrain without trees/grass

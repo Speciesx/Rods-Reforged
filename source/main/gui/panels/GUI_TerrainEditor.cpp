@@ -32,6 +32,7 @@
 #include "TerrainObjectManager.h"
 #include "TerrainObjectPlacer.h"
 #include "TerrainPainter.h"
+#include "TerrainPicker.h"
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
@@ -248,6 +249,11 @@ void TerrainEditorPanel::Draw()
     this->DrawVehicleOutline();
     this->DrawSelectionBox();
     this->DrawRotationGizmo();
+    if (editor->GetMode() == TerrainEditorMode::SELECT && m_gizmo_axis == -1 && !m_save_prompt // No handle took the click
+        && !ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseClicked(0))
+    {
+        editor->RequestSelect(Ogre::Vector2(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y));
+    }
     if (m_save_prompt)
     {
         this->DrawSaveDialog();
@@ -723,45 +729,17 @@ void TerrainEditorPanel::DrawVehicleOutline()
 void TerrainEditorPanel::DrawSelectionBox()
 {
     TerrainEditor* editor = GetEditor();
-    if (editor->GetMode() != TerrainEditorMode::SELECT || editor->GetSelectedObjectID() == TERRAINEDITOROBJECTID_INVALID)
+    if (editor->GetMode() != TerrainEditorMode::SELECT || !editor->HasSelection())
         return;
-    const TerrainEditorObjectPtr object = editor->FetchSelectedObject();
-    if (!object)
+    const TerrainEditorBox bounds = editor->GetSelectionBox();
+    if (!bounds.box.isFinite())
         return;
-
-    Ogre::AxisAlignedBox box; // In the frame of `transform`
-    Ogre::Affine3 transform = Ogre::Affine3::IDENTITY;
-    if (object->static_object_node)
-    {
-        for (Ogre::MovableObject* movable : object->static_object_node->getAttachedObjects())
-        {
-            if (movable->getMovableType() == Ogre::MOT_ENTITY)
-            {
-                box.merge(movable->getBoundingBox());
-            }
-        }
-        transform = object->static_object_node->_getFullTransform();
-    }
-    else
-    {
-        const ActorPtr& actor = App::GetGameContext()->GetActorManager()->GetActorById(object->actor_instance_id);
-        if (actor != ActorManager::ACTORPTR_NULL)
-        {
-            box = actor->ar_bounding_box;
-        }
-    }
-    if (!box.isFinite()) // No mesh, only lights, sounds or particles
-    {
-        const Ogre::Vector3 half(1.f, 1.f, 1.f);
-        box = Ogre::AxisAlignedBox(object->getPosition() - half, object->getPosition() + half);
-        transform = Ogre::Affine3::IDENTITY;
-    }
 
     ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainSelection");
-    const Ogre::Vector3 min = box.getMinimum(), max = box.getMaximum();
+    const Ogre::Vector3 min = bounds.box.getMinimum(), max = bounds.box.getMaximum();
     auto corner = [&](int i)
     {
-        return transform * Ogre::Vector3((i & 1) ? max.x : min.x, (i & 2) ? max.y : min.y, (i & 4) ? max.z : min.z);
+        return bounds.transform * Ogre::Vector3((i & 1) ? max.x : min.x, (i & 2) ? max.y : min.y, (i & 4) ? max.z : min.z);
     };
     for (int i = 0; i < 8; i++)
     {
@@ -954,12 +932,15 @@ void TerrainEditorPanel::DrawSelectWindow()
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - em * 20.f, em * 3.3f), ImGuiCond_FirstUseEver);
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-    ImGui::TextUnformatted(_LC("TerrainEditor", "Middle mouse: select an object"));
+    ImGui::TextUnformatted(_LC("TerrainEditor", "Left mouse: select an object, vehicle or tree"));
     ImGui::TextUnformatted(_LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
-    TerrainEditorObjectPtr const& object = editor->FetchSelectedObject();
-    if (object)
+    if (editor->HasSelection())
     {
-        ImGui::Text("%s: %s", _LC("TerrainEditor", "Selected"), object->name.c_str());
+        ImGui::Text("%s: %s", _LC("TerrainEditor", "Selected"), editor->GetSelectionName().c_str());
+        if (ImGui::Button(_LC("TerrainEditor", "Delete")))
+        {
+            editor->DeleteSelection();
+        }
     }
     this->EndWindow();
 }
@@ -1114,9 +1095,10 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
         break;
     default:
-        Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "select"), true);
+        Hint(lmb.c_str(), _LC("TerrainEditor", "select"), true);
         Hint(_LC("TerrainEditor", "Drag arrow"), _LC("TerrainEditor", "move"));
         Hint(_LC("TerrainEditor", "Drag ring"), _LC("TerrainEditor", "rotate"));
+        Hint("Del", _LC("TerrainEditor", "delete"));
         break;
     }
     Hint(_LC("TerrainEditor", "Right mouse"), _LC("TerrainEditor", "camera"));
@@ -1127,22 +1109,21 @@ void TerrainEditorPanel::DrawHintBar()
 void TerrainEditorPanel::DrawRotationGizmo()
 {
     TerrainEditor* editor = GetEditor();
-    if (editor->GetMode() != TerrainEditorMode::SELECT || editor->GetSelectedObjectID() == TERRAINEDITOROBJECTID_INVALID)
+    if (editor->GetMode() != TerrainEditorMode::SELECT || !editor->HasSelection())
     {
         m_gizmo_axis = -1;
         m_gizmo_move = 0;
         return;
     }
-    TerrainEditorObjectPtr const& object = editor->FetchSelectedObject();
-    if (!object)
-    {
-        return;
-    }
+    // A tree stands on the ground: it turns only about Y and moves along the others
+    const bool is_tree = editor->IsTreeSelected();
+    auto can_rotate = [is_tree](int axis) { return !is_tree || axis == 1; };
+    auto can_move = [is_tree](int axis) { return !is_tree || axis != 1; };
 
     Ogre::Camera* camera = App::GetCameraManager()->GetCamera();
     const Ogre::Matrix4 view_projection = camera->getProjectionMatrix() * camera->getViewMatrix();
     const ImVec2 screen_size = ImGui::GetIO().DisplaySize;
-    const Ogre::Vector3 center = object->getPosition();
+    const Ogre::Vector3 center = editor->GetSelectionPosition();
     auto project = [&view_projection, screen_size](Ogre::Vector3 const& world, ImVec2& out)
     {
         const Ogre::Vector4 clip = view_projection * Ogre::Vector4(world.x, world.y, world.z, 1.f);
@@ -1186,7 +1167,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
         {
             const float t = Ogre::Math::TWO_PI * i / SEGMENTS;
             ImVec2 p;
-            const bool ok = project(center + (first[axis] * std::cos(t) + second[axis] * std::sin(t)) * radius, p);
+            const bool ok = can_rotate(axis) && project(center + (first[axis] * std::cos(t) + second[axis] * std::sin(t)) * radius, p);
             points[axis].push_back(p);
             visible[axis].push_back(ok);
             if (i > 0 && ok && visible[axis][i - 1])
@@ -1217,7 +1198,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
     float best_arrow = 8.f;
     for (int axis = 0; axis < 3; axis++)
     {
-        arrow_visible[axis] = middle_visible && project(center + normals[axis] * arrow_length, arrow_end[axis]);
+        arrow_visible[axis] = middle_visible && can_move(axis) && project(center + normals[axis] * arrow_length, arrow_end[axis]);
         if (!arrow_visible[axis])
             continue;
         const ImVec2 ab(arrow_end[axis].x - middle.x, arrow_end[axis].y - middle.y);
@@ -1253,7 +1234,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
     const bool dragging = (m_gizmo_axis != -1 || m_gizmo_move == 2);
     if (!dragging && !m_is_hovered && !m_save_prompt && ImGui::IsMouseClicked(0))
     {
-        m_gizmo_start_position = object->getPosition();
+        m_gizmo_start_position = center;
         if (hovered_middle)
         {
             m_gizmo_move = 2;
@@ -1271,7 +1252,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
             m_gizmo_move = 0;
             m_gizmo_axis = hovered;
             m_gizmo_total = 0.f;
-            m_gizmo_start_rotation = object->getRotation();
+            m_gizmo_start_rotation = editor->GetSelectionRotation();
         }
     }
     // Turned so far, in steps with Shift
@@ -1298,7 +1279,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
                     target.x = std::round(target.x);
                     target.z = std::round(target.z);
                 }
-                editor->MoveSelectedObject(target);
+                editor->MoveSelection(target);
             }
         }
         else if (m_gizmo_move == 1)
@@ -1311,7 +1292,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
                 {
                     distance = std::round(distance);
                 }
-                editor->MoveSelectedObject(m_gizmo_start_position + normals[m_gizmo_axis] * distance);
+                editor->MoveSelection(m_gizmo_start_position + normals[m_gizmo_axis] * distance);
             }
         }
         else
@@ -1325,7 +1306,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
                 m_gizmo_angle = angle;
                 m_gizmo_total += delta;
             }
-            editor->RotateSelectedObject(Ogre::Quaternion(Ogre::Radian(applied_angle()), normals[m_gizmo_axis]), m_gizmo_start_rotation);
+            editor->RotateSelection(Ogre::Quaternion(Ogre::Radian(applied_angle()), normals[m_gizmo_axis]), m_gizmo_start_rotation);
         }
     }
 

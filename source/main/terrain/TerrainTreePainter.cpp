@@ -61,6 +61,24 @@ struct TerrainTreePainter::TreeCommand: public TerrainEditCommand
     bool     removal;
 };
 
+static void ReplaceTree(int id, TObjTreeInstance const& tree)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    objects->RemovePaintedTree(id);
+    objects->AddPaintedTree(tree, id);
+}
+
+struct TerrainTreePainter::MoveCommand: public TerrainEditCommand
+{
+    MoveCommand(int id, TObjTreeInstance const& from, TObjTreeInstance const& to): tree_id(id), before(from), after(to) {}
+
+    void Undo() override { ReplaceTree(tree_id, before); }
+    void Redo() override { ReplaceTree(tree_id, after); }
+
+    int              tree_id;
+    TObjTreeInstance before, after;
+};
+
 static std::string StripExtension(std::string const& filename)
 {
     return filename.substr(0, filename.find_last_of('.'));
@@ -272,6 +290,57 @@ bool TerrainTreePainter::CanGrowAt(float x, float z) const
         }
     }
     return true;
+}
+
+void TerrainTreePainter::MoveTree(int id, float x, float z, float yaw)
+{
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    TObjTreeInstance tree = terrain->getObjectManager()->GetPaintedTrees().at(id).def;
+    const Vector3 size = terrain->getMaxTerrainSize();
+    x = Ogre::Math::Clamp(x, 0.1f, static_cast<float>(size.x) - 0.1f); // The edge itself belongs to no page
+    z = Ogre::Math::Clamp(z, 0.1f, static_cast<float>(size.z) - 0.1f);
+    yaw = std::fmod(std::fmod(yaw, 360.f) + 360.f, 360.f);
+    if (tree.x == x && tree.z == z && tree.yaw == yaw)
+        return;
+
+    tree.x = x;
+    tree.z = z;
+    tree.yaw = yaw;
+    tree.collision_mesh.clear(); // Removed collision triangles keep their memory, so not in every frame
+    ReplaceTree(id, tree);
+}
+
+void TerrainTreePainter::FinishMove(int id, TObjTreeInstance const& before)
+{
+    TObjTreeInstance after = App::GetGameContext()->GetTerrain()->getObjectManager()->GetPaintedTrees().at(id).def;
+    const bool moved = after.x != before.x || after.z != before.z || after.yaw != before.yaw;
+    if (after.collision_mesh != before.collision_mesh)
+    {
+        after.collision_mesh = before.collision_mesh;
+        ReplaceTree(id, after);
+    }
+    if (moved)
+    {
+        m_history.Push(std::make_unique<MoveCommand>(id, before, after));
+    }
+}
+
+void TerrainTreePainter::DeleteTree(int id)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    const TObjTreeInstance tree = objects->GetPaintedTrees().at(id).def;
+    objects->RemovePaintedTree(id);
+    m_history.Push(std::make_unique<TreeCommand>(TreeList{{id, tree}}, /*is_removal:*/true));
+}
+
+std::string TerrainTreePainter::GetTreeName(std::string const& mesh)
+{
+    for (TreeType const& type : this->GetTreeTypes())
+    {
+        if (type.mesh == mesh)
+            return type.name;
+    }
+    return StripExtension(mesh);
 }
 
 void TerrainTreePainter::EndStroke()
