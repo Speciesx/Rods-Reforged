@@ -33,6 +33,7 @@
 #include "GUIUtils.h"
 #include "GUI_DirectionArrow.h"
 #include "OverlayWrapper.h"
+#include "LightSelection.h"
 #include "SceneFog.h"
 #include "SkyXManager.h"
 #include "TerrainGeometryManager.h"
@@ -228,6 +229,7 @@ void GfxScene::Init()
     m_scene_manager = App::GetAppContext()->GetOgreRoot()->createSceneManager();
     RoR::VertexInputFix::Install(m_scene_manager); // D3D11: constant streams for vertex inputs the geometry lacks
     RoR::SceneFog::Install(m_scene_manager); // fog mode for RoR's own shaders (sky, water, vegetation)
+    RoR::LightSelection::Install(m_scene_manager);
     m_gfx_freebeams_grouping_node = m_scene_manager->getRootSceneNode()->createChildSceneNode("FreeBeam Visuals");
 
     m_skidmark_conf.LoadDefaultSkidmarkDefs();

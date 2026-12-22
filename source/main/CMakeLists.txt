@@ -40,6 +40,7 @@ set(SOURCE_FILES
         gfx/HydraxPreset.h
         gfx/HydraxWater.{h,cpp}
         gfx/IGfxWater.h
+        gfx/LightSelection.h
         gfx/MovableText.{h,cpp}
         gfx/RTSSManager.{h,cpp}
         gfx/SceneFog.h
