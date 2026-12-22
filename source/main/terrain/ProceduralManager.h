@@ -44,6 +44,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         bwidth(orig.bwidth),
         bheight(orig.bheight),
         pillartype(orig.pillartype),
+        curve_radius(orig.curve_radius),
         comments(orig.comments){}
 
     ProceduralPoint& operator=(const ProceduralPoint& orig) // Not the reference count
@@ -55,6 +56,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         bwidth = orig.bwidth;
         bheight = orig.bheight;
         pillartype = orig.pillartype;
+        curve_radius = orig.curve_radius;
         comments = orig.comments;
         return *this;
     }
@@ -68,6 +70,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
     float bwidth = 0.f;
     float bheight = 0.f;
     int pillartype = 0;
+    float curve_radius = 0.f; //!< Rounds the corner, also hills and dips; 0 = sharp. Opt-in, not used together with `smoothing_num_splits`.
     std::string comments; //!< Comment line(s) preceding the point-line in the .TOBJ file.
 };
 
@@ -92,6 +95,14 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     bool collision_enabled = true; //!< Generate collision triangles?
     std::string custom_material; //!< If empty, the default material is used.
     std::string custom_groundmodel; //!< If empty, the default ground model ("asphalt" for roads, "concrete" for others) is used for collision triangles.
+};
+
+/// How a point with `curve_radius` is rounded, seen from above
+struct ProceduralCorner
+{
+    float turn = 0.f;    //!< Radians, positive to local +Z
+    float radius = 0.f;  //!< Smaller than wanted if the next points are too close
+    float tangent = 0.f; //!< From the point to where the arc begins and ends
 };
 
 /// A cross-section of the road mesh
@@ -132,6 +143,9 @@ public:
 
     /// What the mesh is made from: the points, with smoothing also blocks between them
     static std::vector<ProceduralBlock> ComputeBlocks(ProceduralObjectPtr po);
+
+    /// One for each point
+    static std::vector<ProceduralCorner> ComputeCorners(ProceduralObjectPtr po);
 
     /// Deletes the road mesh
     void deleteObjectMesh(ProceduralObjectPtr po);

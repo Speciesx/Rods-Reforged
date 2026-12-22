@@ -797,7 +797,12 @@ void TerrainEditorPanel::DrawRoadHandles()
     TerrainRoadBuilder::Preview const& preview = builder.GetPreview();
     DrawRoadPiece(drawlist, builder.GetHoveredPiece(), IM_COL32(255, 255, 255, 150), IM_COL32(255, 255, 255, 25));
     DrawRoadPiece(drawlist, builder.GetSelectedPiece(), yellow, IM_COL32(255, 210, 60, 70));
-    DrawRoadPiece(drawlist, preview.segments, preview.snaps ? green : yellow, preview.snaps ? IM_COL32(110, 220, 110, 60) : IM_COL32(255, 210, 60, 45));
+    if (!preview.is_possible)
+        DrawRoadPiece(drawlist, preview.segments, IM_COL32(235, 70, 60, 255), IM_COL32(235, 70, 60, 80));
+    else if (preview.snaps)
+        DrawRoadPiece(drawlist, preview.segments, green, IM_COL32(110, 220, 110, 60));
+    else
+        DrawRoadPiece(drawlist, preview.segments, yellow, IM_COL32(255, 210, 60, 45));
 
     for (TerrainRoadBuilder::Handle const& handle : builder.GetHandles())
     {
@@ -857,9 +862,10 @@ void TerrainEditorPanel::DrawRoadWindow()
         }
 
         changed |= Slider(_LC("TerrainEditor", "Width"), "##width", settings.width, 2.f, 40.f, "%.0f m");
-        float smoothing = static_cast<float>(settings.smoothing);
-        changed |= Slider(_LC("TerrainEditor", "Smoothing"), "##smoothing", smoothing, 0.f, 20.f, "%.0f");
-        settings.smoothing = static_cast<int>(smoothing + 0.5f);
+        settings.curve_radius = std::max(settings.curve_radius, settings.GetMinRadius());
+        changed |= Slider(_LC("TerrainEditor", "Radius"), "##radius", settings.curve_radius, settings.GetMinRadius(), 100.f, "%.0f m");
+        if (builder.HasSharpBends() && ImGui::Button(_LC("TerrainEditor", "Round all bends"), ImVec2(-1.f, 0.f)))
+            builder.RoundCurrentRoad();
         changed |= ImGui::Checkbox(_LC("TerrainEditor", "Collision"), &settings.collision);
         const bool fit_now = ImGui::Checkbox(_LC("TerrainEditor", "Fit the ground to the road"), &builder.fit_ground) && builder.fit_ground;
         if (changed && road)

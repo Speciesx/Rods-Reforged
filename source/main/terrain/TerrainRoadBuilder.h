@@ -61,7 +61,10 @@ public:
         float    width = 10.f;
         float    border_width = 1.4f;
         float    border_height = 0.2f;
-        int      smoothing = 0;           //!< Splits of the whole road
+        float    curve_radius = 15.f;     //!< Of all bends, also over hills
+
+        /// Else the inner edge of the road would fold
+        float GetMinRadius() const { return width * 0.5f + border_width; }
         bool     collision = true;
     };
     Settings settings;
@@ -80,6 +83,8 @@ public:
     void DeleteEndPoint(); //!< Where the road is being built
     void DeleteSelectedPiece(); //!< In the middle this leaves two roads
     void ApplySettings(Settings const& old_settings); //!< What differs is applied to all points of the current road
+    bool HasSharpBends() const; //!< The current road was made with the old smoothing or without any
+    void RoundCurrentRoad(); //!< All bends get the radius
     void FitCurrentRoad(); //!< After turning `fit_ground` on
     /// After the ground was shaped with a brush: road points move along, then the ground between them is fitted again
     void FollowGround(TerrainSculptor::GroundChange const& get_change);
@@ -109,6 +114,7 @@ public:
     struct Preview
     {
         std::vector<Segment> segments;
+        bool                 is_possible = true; //!< Else there is no room for a bend
         bool                 snaps = false; //!< Connects to the end of another road
     };
     Preview const& GetPreview() const { return m_preview; }
@@ -131,6 +137,8 @@ private:
     static void AlignPoints(ProceduralObjectPtr road, int changed_point);
     static bool IsClosed(ProceduralObjectPtr const& road); //!< A ring: starts and ends at the same place
     static bool IsEnd(ProceduralObjectPtr const& road, int point);
+    static bool HasMoreTightCurves(ProceduralObjectPtr const& road, RoadState const& before);
+    static int  CountTightCurves(ProceduralObjectPtr const& road);
     static bool CanMerge(ProceduralObjectPtr const& a, ProceduralObjectPtr const& b);
     static std::vector<Segment> GetPiece(ProceduralObjectPtr const& road, int point);
 
@@ -161,6 +169,7 @@ private:
     void InsertPoint(Handle const& piece, Ogre::Vector3 const& cursor);
     void DeletePoint(ProceduralObjectPtr road, int point);
     void ApplyType(ProceduralPoint& point) const;
+    void RoundCorner(ProceduralPoint& point) const; //!< It was the end of a road
 
     /// Undo step for the road, its ground and the trees in the way; builds the mesh. `extra`: points to fit even if they didn't change
     void Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra = {0, -1});

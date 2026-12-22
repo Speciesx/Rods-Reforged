@@ -420,6 +420,11 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
         changed = m_builds_at_front ? PointRange{0, 2} : PointRange{last - 1, last};
     }
     m_preview.segments = Pick(GetSegments(road), changed);
+
+    int old_tight_curves = CountTightCurves(m_road);
+    if (m_snap_target.road) { old_tight_curves += CountTightCurves(m_snap_target.road); }
+    m_preview.is_possible = CountTightCurves(road) <= old_tight_curves
+        && ProceduralManager::ComputeBlocks(m_road).size() < MAX_BLOCKS;
 }
 
 void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
@@ -447,6 +452,7 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
     this->UpdateHover(input);
     if (input.pressed)
     {
+        this->UpdatePreview(input); // Is it possible?
         this->Press(input);
         this->UpdateHandles();
         this->UpdateHover(input);
@@ -467,6 +473,9 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
         }
         return;
     }
+
+    if (!m_preview.is_possible)
+        return;
 
     if (m_snap_target.road)
     {
@@ -513,7 +522,6 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
         if (!m_is_building)
         {
             m_road = ProceduralObjectPtr(new ProceduralObject());
-            m_road->smoothing_num_splits = settings.smoothing;
             m_road->collision_enabled = settings.collision;
             m_builds_at_front = false;
             m_is_building = true;
@@ -540,6 +548,7 @@ void TerrainRoadBuilder::Drag(TerrainEditorInput const& input)
     if (m_snap_target.road ? position == target : position.distance(target) <= DRAG_STEP)
         return;
 
+    const RoadState last_state = CopyState(m_road);
     const bool moves_ring = IsClosed(MakeRoad(m_drag_before));
     m_road->points[m_drag_point]->position = target;
     if (moves_ring && m_drag_point == 0)
@@ -547,6 +556,20 @@ void TerrainRoadBuilder::Drag(TerrainEditorInput const& input)
         m_road->points[m_road->getNumPoints() - 1]->position = target;
     }
     AlignPoints(m_road, m_drag_point);
+
+    bool is_possible = !HasMoreTightCurves(m_road, m_drag_before);
+    if (is_possible && m_snap_target.road && m_snap_target.road != m_road && CanMerge(m_road, m_snap_target.road))
+    {
+        const Joined joined = this->Join(CopyState(m_road), m_drag_point == 0 && m_road->getNumPoints() > 1,
+            CopyState(m_snap_target.road), m_snap_target.point == 0, /*is_same_point:*/true);
+        is_possible = CountTightCurves(MakeRoad(joined.state)) <= CountTightCurves(m_road) + CountTightCurves(m_snap_target.road);
+    }
+    if (!is_possible) // The point stays where there was room for the bend
+    {
+        SetState(m_road, last_state);
+        m_snap_target = Handle();
+        return;
+    }
     Refresh(m_road);
 }
 
@@ -598,13 +621,16 @@ void TerrainRoadBuilder::SelectRoad(ProceduralObjectPtr road, int point)
     ProceduralPointPtr source = road->points[Ogre::Math::Clamp(point, std::min(1, road->getNumPoints() - 1), road->getNumPoints() - 1)];
     settings.type = source->type;
     settings.pillars = source->pillartype != 0;
-    settings.smoothing = road->smoothing_num_splits;
     settings.collision = road->collision_enabled;
     if (source->width > 0.f) // May be left out for the automatic type
     {
         settings.width = source->width;
         settings.border_width = source->bwidth;
         settings.border_height = source->bheight;
+    }
+    if (source->curve_radius > 0.f) // Else it's from a map; what is added to it becomes round
+    {
+        settings.curve_radius = source->curve_radius;
     }
 }
 
@@ -617,6 +643,34 @@ void TerrainRoadBuilder::ApplyType(ProceduralPoint& point) const
     point.pillartype = !settings.pillars ? 0 : (settings.type == RoadType::ROAD_MONORAIL ? 2 : 1);
 }
 
+void TerrainRoadBuilder::RoundCorner(ProceduralPoint& point) const
+{
+    if (point.curve_radius <= 0.f)
+    {
+        point.curve_radius = settings.curve_radius;
+    }
+}
+
+int TerrainRoadBuilder::CountTightCurves(ProceduralObjectPtr const& road)
+{
+    if (road->smoothing_num_splits > 0)
+        return 0;
+
+    const std::vector<ProceduralCorner> corners = ProceduralManager::ComputeCorners(road);
+    int count = 0;
+    for (size_t i = 0; i < corners.size(); i++)
+    {
+        ProceduralPointPtr const& point = road->points[i];
+        if (corners[i].turn != 0.f && corners[i].radius < point->width * 0.5f + point->bwidth - 0.01f) { count++; }
+    }
+    return count;
+}
+
+bool TerrainRoadBuilder::HasMoreTightCurves(ProceduralObjectPtr const& road, RoadState const& before)
+{
+    return CountTightCurves(road) > CountTightCurves(MakeRoad(before));
+}
+
 void TerrainRoadBuilder::AddPoint(ProceduralObjectPtr road, bool at_front, Vector3 const& position) const
 {
     ProceduralPointPtr point(new ProceduralPoint());
@@ -624,15 +678,21 @@ void TerrainRoadBuilder::AddPoint(ProceduralObjectPtr road, bool at_front, Vecto
     point->width = settings.width;
     point->bwidth = settings.border_width;
     point->bheight = settings.border_height;
+    point->curve_radius = settings.curve_radius;
     this->ApplyType(*point.GetRef());
     if (at_front && road->getNumPoints() > 0)
     {
         this->ApplyType(*road->points[0].GetRef()); // The new piece leads to it
+        this->RoundCorner(*road->points[0].GetRef());
         road->points.insert(road->points.begin(), point);
         AlignPoints(road, 0);
     }
     else
     {
+        if (road->getNumPoints() > 0)
+        {
+            this->RoundCorner(*road->points.back().GetRef());
+        }
         road->points.push_back(point);
         AlignPoints(road, road->getNumPoints() - 1);
     }
@@ -669,8 +729,14 @@ void TerrainRoadBuilder::InsertPoint(Handle const& piece, Vector3 const& cursor)
     point->bwidth = Ogre::Math::lerp(a.bwidth, b.bwidth, progress);
     point->bheight = Ogre::Math::lerp(a.bheight, b.bheight, progress);
     point->comments.clear();
+    this->RoundCorner(*point.GetRef());
     m_road->points.insert(m_road->points.begin() + piece.point, point);
     AlignPoints(m_road, piece.point);
+    if (HasMoreTightCurves(m_road, before)) // In the middle of a bend
+    {
+        SetState(m_road, before);
+        return;
+    }
     this->Commit(m_road, before);
 }
 
@@ -789,8 +855,12 @@ void TerrainRoadBuilder::ApplySettings(Settings const& old_settings)
         return;
 
     const RoadState before = CopyState(m_road);
-    m_road->smoothing_num_splits = settings.smoothing;
+    const bool had_sharp_bends = this->HasSharpBends();
     m_road->collision_enabled = settings.collision;
+    if (settings.curve_radius != old_settings.curve_radius)
+    {
+        m_road->smoothing_num_splits = 0; // The curves replace it
+    }
     for (ProceduralPointPtr& point : m_road->points)
     {
         if (settings.type != old_settings.type || settings.pillars != old_settings.pillars)
@@ -803,6 +873,37 @@ void TerrainRoadBuilder::ApplySettings(Settings const& old_settings)
             point->bwidth = settings.border_width;
             point->bheight = settings.border_height;
         }
+        if (settings.curve_radius != old_settings.curve_radius)
+        {
+            point->curve_radius = settings.curve_radius;
+        }
+    }
+    if (!had_sharp_bends && HasMoreTightCurves(m_road, before)) // As far as there is room
+    {
+        SetState(m_road, before);
+        settings = old_settings;
+        return;
+    }
+    this->Commit(m_road, before);
+}
+
+bool TerrainRoadBuilder::HasSharpBends() const
+{
+    return m_road && m_road->getNumPoints() > 2 && (m_road->smoothing_num_splits > 0
+        || std::any_of(m_road->points.begin(), m_road->points.end(), [](ProceduralPointPtr const& point) { return point->curve_radius <= 0.f; }));
+}
+
+void TerrainRoadBuilder::RoundCurrentRoad()
+{
+    this->EndStroke();
+    if (!m_road)
+        return;
+
+    const RoadState before = CopyState(m_road);
+    m_road->smoothing_num_splits = 0;
+    for (ProceduralPointPtr& point : m_road->points)
+    {
+        point->curve_radius = settings.curve_radius;
     }
     this->Commit(m_road, before);
 }
@@ -828,9 +929,11 @@ TerrainRoadBuilder::Joined TerrainRoadBuilder::Join(RoadState const& road, bool 
     joined.state = first;
     joined.joint = static_cast<int>(first.points.size()) - 1;
     joined.state.points.insert(joined.state.points.end(), second.points.begin() + (is_same_point ? 1 : 0), second.points.end());
+    this->RoundCorner(joined.state.points[joined.joint]);
     if (!is_same_point)
     {
         this->ApplyType(joined.state.points[joined.joint + 1]); // The new piece leads to it
+        this->RoundCorner(joined.state.points[joined.joint + 1]);
     }
     return joined;
 }
@@ -884,7 +987,8 @@ void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& befor
     {
         auto is_same = [](ProceduralPoint const& a, ProceduralPoint const& b)
         {
-            return a.position == b.position && a.type == b.type && a.width == b.width && a.bwidth == b.bwidth;
+            return a.position == b.position && a.type == b.type && a.width == b.width && a.bwidth == b.bwidth
+                && a.curve_radius == b.curve_radius;
         };
         const int common = std::min(old_count, new_count);
         while (same_front < common && is_same(before.points[same_front], after.points[same_front])) { same_front++; }
