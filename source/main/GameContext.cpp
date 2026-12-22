@@ -249,6 +249,13 @@ ActorPtr GameContext::SpawnActor(ActorSpawnRequest& rq)
         rq.asr_cache_entry = App::GetCacheSystem()->FindEntryByFilename(LT_AllBeam, /*partial:*/false, rq.asr_filename);
     }
 
+    // The TOBJ file cannot tell which configuration to use. Without any, parts are missing; use the first one like the selector does.
+    if (rq.asr_origin == ActorSpawnRequest::Origin::TERRN_DEF && rq.asr_config == ""
+        && rq.asr_cache_entry && !rq.asr_cache_entry->sectionconfigs.empty())
+    {
+        rq.asr_config = rq.asr_cache_entry->sectionconfigs[0];
+    }
+
     RigDef::DocumentPtr def = m_actor_manager.FetchActorDef(rq);
     if (def == nullptr)
     {
