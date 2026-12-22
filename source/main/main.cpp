@@ -1239,10 +1239,6 @@ int main(int argc, char *argv[])
                             App::GetGuiManager()->MenuWallpaper->hide();
                             App::GetGuiManager()->LoadingWindow.SetVisible(false);
                             App::GetGuiManager()->SetMouseCursorVisibility(GUIManager::MouseCursorVisibility::VISIBLE);
-                            if (TerrainEditor::ConsumeOpenAfterLoad())
-                            {
-                                App::GetGameContext()->PushMessage(Message(MSG_EDI_ENTER_TERRN_EDITOR_REQUESTED));
-                            }
                             App::gfx_fov_external->setVal(App::gfx_fov_external_default->getInt());
                             App::gfx_fov_internal->setVal(App::gfx_fov_internal_default->getInt());
     #ifdef USE_SOCKETW
@@ -1879,7 +1875,7 @@ int main(int argc, char *argv[])
                                 actor->muteAllSounds(); // Physics stands still while editing
                             }
                             App::sim_state->setVal((int)SimState::EDITOR_MODE);
-                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->GetPlacer().GetObjectNames(); // Also creates the content folder
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->GetPlacer().GetObjectNames();
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
                                                           _L("Entered terrain editing mode"));
 
@@ -1906,8 +1902,7 @@ int main(int argc, char *argv[])
                         if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
                         {
                             App::GetGameContext()->GetTerrain()->GetTerrainEditor()->WriteSeparateOutputFile(); // Always write 'editor_out.log'
-                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->ClearSelectedObject();
-                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->Deactivate();
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->Leave();
                             for (ActorPtr& actor: App::GetGameContext()->GetActorManager()->GetActors())
                             {
                                 if (!actor->ar_muted_by_peeropt)
@@ -2153,6 +2148,7 @@ int main(int argc, char *argv[])
                         else
                         {
                             App::GetGameContext()->PushMessage(Message(MSG_SIM_LOAD_TERRN_REQUESTED, terrn2));
+                            App::GetGameContext()->ChainMessage(Message(MSG_EDI_ENTER_TERRN_EDITOR_REQUESTED)); // Only if it loads
                         }
                     }
                     catch (...)

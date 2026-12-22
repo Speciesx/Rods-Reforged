@@ -23,6 +23,9 @@
 #include "ProceduralRoad.h"
 #include "Terrain.h"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace RoR;
 using Ogre::Vector3;
 
@@ -32,31 +35,35 @@ static const float DRAG_STEP = 0.5f;    //!< Rebuilding the mesh and its collisi
 
 struct TerrainRoadBuilder::RoadCommand: public TerrainEditCommand
 {
-    RoadCommand(ProceduralObjectPtr target, PointList old_points, PointList new_points):
-        road(target), before(std::move(old_points)), after(std::move(new_points)) {}
+    RoadCommand(ProceduralObjectPtr target, RoadState old_state, RoadState new_state):
+        road(target), before(std::move(old_state)), after(std::move(new_state)) {}
 
-    void Undo() override { TerrainRoadBuilder::SetPoints(road, before); }
-    void Redo() override { TerrainRoadBuilder::SetPoints(road, after); }
+    void Undo() override { TerrainRoadBuilder::SetState(road, before); }
+    void Redo() override { TerrainRoadBuilder::SetState(road, after); }
 
     ProceduralObjectPtr road;
-    PointList           before;
-    PointList           after;
+    RoadState           before;
+    RoadState           after;
 };
 
-TerrainRoadBuilder::PointList TerrainRoadBuilder::CopyPoints(ProceduralObjectPtr const& road)
+TerrainRoadBuilder::RoadState TerrainRoadBuilder::CopyState(ProceduralObjectPtr const& road)
 {
-    PointList points;
+    RoadState state;
+    state.smoothing = road->smoothing_num_splits;
+    state.collision = road->collision_enabled;
     for (ProceduralPointPtr const& point : road->points)
     {
-        points.emplace_back(*point.GetRef());
+        state.points.emplace_back(*point.GetRef());
     }
-    return points;
+    return state;
 }
 
-void TerrainRoadBuilder::SetPoints(ProceduralObjectPtr road, PointList const& points)
+void TerrainRoadBuilder::SetState(ProceduralObjectPtr road, RoadState const& state)
 {
+    road->smoothing_num_splits = state.smoothing;
+    road->collision_enabled = state.collision;
     road->points.clear();
-    for (ProceduralPoint const& point : points)
+    for (ProceduralPoint const& point : state.points)
     {
         road->points.push_back(ProceduralPointPtr(new ProceduralPoint(point)));
     }
@@ -88,11 +95,12 @@ void TerrainRoadBuilder::Refresh(ProceduralObjectPtr road)
     }
 }
 
-/// Turns each point towards its neighbours; the road runs along local +X
-void TerrainRoadBuilder::AlignPoints(ProceduralObjectPtr road)
+/// Turns the changed point and those next to it along the road (local +X); the others keep the rotation given in the .tobj file
+void TerrainRoadBuilder::AlignPoints(ProceduralObjectPtr road, int changed_point)
 {
     const int count = road->getNumPoints();
-    for (int i = 0; i < count && count > 1; i++)
+    const int last = std::min(changed_point + 1, count - 1);
+    for (int i = std::max(changed_point - 1, 0); i <= last && count > 1; i++)
     {
         const Vector3 direction = road->points[std::min(i + 1, count - 1)]->position - road->points[std::max(i - 1, 0)]->position;
         road->points[i]->rotation = Ogre::Quaternion(Ogre::Radian(std::atan2(-direction.z, direction.x)), Vector3::UNIT_Y);
@@ -113,7 +121,7 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
             if (m_road->points[m_drag_point]->position.distance(target) > DRAG_STEP)
             {
                 m_road->points[m_drag_point]->position = target;
-                AlignPoints(m_road);
+                AlignPoints(m_road, m_drag_point);
                 Refresh(m_road);
             }
         }
@@ -142,16 +150,16 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
             m_road = road;
             if (input.shift)
             {
-                const PointList before = CopyPoints(m_road);
+                const RoadState before = CopyState(m_road);
                 m_road->deletePoint(i);
-                AlignPoints(m_road);
+                AlignPoints(m_road, i);
                 Refresh(m_road);
                 this->Commit(before);
             }
             else
             {
                 m_drag_point = i;
-                m_drag_before = CopyPoints(m_road);
+                m_drag_before = CopyState(m_road);
             }
             return;
         }
@@ -164,9 +172,8 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
         m_road = ProceduralObjectPtr(new ProceduralObject());
         m_road->smoothing_num_splits = smoothing;
         m_road->collision_enabled = collision;
-        m_new_roads.push_back(m_road);
     }
-    const PointList before = CopyPoints(m_road);
+    const RoadState before = CopyState(m_road);
     ProceduralPointPtr point(new ProceduralPoint());
     point->position = input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f);
     point->type = type;
@@ -175,7 +182,7 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
     point->bheight = border_height;
     point->pillartype = !pillars ? 0 : (type == RoadType::ROAD_MONORAIL ? 2 : 1);
     m_road->points.push_back(point);
-    AlignPoints(m_road);
+    AlignPoints(m_road, m_road->getNumPoints() - 1);
     Refresh(m_road);
     this->Commit(before);
 }
@@ -184,7 +191,7 @@ void TerrainRoadBuilder::EndStroke()
 {
     if (m_drag_point < 0)
         return;
-    const bool moved = m_road->points[m_drag_point]->position != m_drag_before[m_drag_point].position;
+    const bool moved = m_road->points[m_drag_point]->position != m_drag_before.points[m_drag_point].position;
     m_drag_point = -1;
 
     if (moved) // A mere click on a point is no change
@@ -193,9 +200,13 @@ void TerrainRoadBuilder::EndStroke()
     }
 }
 
-void TerrainRoadBuilder::Commit(PointList const& before)
+void TerrainRoadBuilder::Commit(RoadState const& before)
 {
-    m_history.Push(std::make_unique<RoadCommand>(m_road, before, CopyPoints(m_road)));
+    if (std::find(m_edited_roads.begin(), m_edited_roads.end(), m_road) == m_edited_roads.end())
+    {
+        m_edited_roads.push_back(m_road);
+    }
+    m_history.Push(std::make_unique<RoadCommand>(m_road, before, CopyState(m_road)));
 }
 
 void TerrainRoadBuilder::FinishRoad()
@@ -210,8 +221,10 @@ void TerrainRoadBuilder::DeleteRoad()
     if (!m_road)
         return;
 
-    const PointList before = CopyPoints(m_road);
-    SetPoints(m_road, PointList());
+    const RoadState before = CopyState(m_road);
+    RoadState empty = before;
+    empty.points.clear();
+    SetState(m_road, empty);
     this->Commit(before);
     m_road = ProceduralObjectPtr();
 }
@@ -222,7 +235,7 @@ void TerrainRoadBuilder::ApplySettings()
     if (!m_road)
         return;
 
-    const PointList before = CopyPoints(m_road);
+    const RoadState before = CopyState(m_road);
     m_road->smoothing_num_splits = smoothing;
     m_road->collision_enabled = collision;
     for (ProceduralPointPtr& point : m_road->points)
@@ -243,9 +256,9 @@ void TerrainRoadBuilder::DeleteLastPoint()
     if (!m_road || m_road->getNumPoints() == 0)
         return;
 
-    const PointList before = CopyPoints(m_road);
+    const RoadState before = CopyState(m_road);
     m_road->deletePoint(m_road->getNumPoints() - 1);
-    AlignPoints(m_road);
+    AlignPoints(m_road, m_road->getNumPoints() - 1);
     Refresh(m_road);
     this->Commit(before);
 }

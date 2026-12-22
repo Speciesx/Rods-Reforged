@@ -61,7 +61,7 @@ public:
     void DeleteNearest(Ogre::Vector3 const& position);
     bool IsMapObject(std::string const& name); //!< The .odef comes with the terrain
     static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
-    /// Folder 'editor_content' next to 'projects': own .odef files with meshes, materials and textures. Created and loaded once; returns the resource group.
+    /// Folder 'editor_content' next to 'projects': own .odef files with meshes, materials and textures, also in subfolders and .zip files. Created and loaded once, at startup; returns the resource group.
     static std::string EnsureContentGroup();
 
     void Delete(TerrainEditorObjectID_t id); //!< Undoable
@@ -83,6 +83,7 @@ private:
         Ogre::Vector3 rotation;
         float         rendering_distance = 0.f;
         int           tobj_cache_id = -1;
+        TObjSpecialObject special_type = TObjSpecialObject::NONE; //!< Else a preloaded vehicle
     };
 
     void Place(Placement const& placement);
@@ -94,7 +95,6 @@ private:
     Ogre::SceneNode*         m_ghost_node = nullptr;
     Ogre::Entity*            m_ghost_entity = nullptr;
     std::string              m_ghost_name;
-    int                      m_next_instance = 1;
     std::set<std::string>    m_map_objects;
     std::vector<std::string> m_placed; //!< Instance names, newest last
     float                    m_level = 0.f; //!< Height of the previous object

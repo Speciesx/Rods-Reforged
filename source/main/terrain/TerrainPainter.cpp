@@ -27,6 +27,7 @@
 #include <Terrain/OgreTerrainLayerBlendMap.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace RoR;
 
@@ -44,11 +45,11 @@ struct TerrainPainter::PaintCommand: public TerrainEditCommand
 
     void Undo() override
     {
-        for (MapEdit const& edit : maps) { owner.WriteMap(edit.key, edit.before); }
+        for (MapEdit const& edit : maps) { owner.WriteMap(edit, edit.before); }
     }
     void Redo() override
     {
-        for (MapEdit const& edit : maps) { owner.WriteMap(edit.key, edit.after); }
+        for (MapEdit const& edit : maps) { owner.WriteMap(edit, edit.after); }
     }
 
     TerrainPainter&      owner;
@@ -76,7 +77,7 @@ std::vector<std::string> TerrainPainter::GetLayerNames() const
 
 void TerrainPainter::Update(TerrainEditorInput const& input, float dt)
 {
-    if (input.pressed && picking)
+    if (input.pressed && (picking || input.alt))
     {
         this->PickLayer(input.cursor);
         picking = false;
@@ -139,22 +140,35 @@ void TerrainPainter::ApplyBrush(Ogre::Vector3 const& center, bool invert, float 
             Ogre::TerrainLayerBlendMap* map = page->getLayerBlendMap(static_cast<Ogre::uint8>(i));
             float* values = map->getBlendPointer();
             const MapKey key(page, i);
-            if (m_stroke_maps.find(key) == m_stroke_maps.end())
-            {
-                m_stroke_maps[key].assign(values, values + GetMapPixels(page));
-            }
-
             const float goal = (is_target && !invert) ? 1.f : 0.f;
             const float rate = is_target ? 1.f : 2.f; // Layers above must give way quickly, or they keep covering the painted one
+            bool changed = false;
             for (int y = y0; y <= y1; y++)
             {
                 for (int x = x0; x <= x1; x++)
                 {
                     const float weight = m_brush.GetWeight(center, left + (x + 0.5f) * texel, top + (y + 0.5f) * texel);
                     float& value = values[static_cast<size_t>(y) * size + x];
+                    if (weight <= 0.f || value == goal)
+                        continue;
+
+                    if (!changed && m_stroke_maps.find(key) == m_stroke_maps.end())
+                    {
+                        m_stroke_maps[key].assign(values, values + GetMapPixels(page));
+                        m_stroke_rects[key] = Ogre::Rect(x, y, x + 1, y + 1);
+                    }
+                    changed = true;
+                    m_stroke_rects[key].merge(Ogre::Rect(x, y, x + 1, y + 1));
                     value += (goal - value) * std::min(1.f, weight * m_brush.strength * PAINT_SPEED * rate * dt);
+                    if (std::abs(goal - value) < 1.f / 512.f)
+                    {
+                        value = goal; // Less than the texture can tell apart
+                    }
                 }
             }
+            if (!changed)
+                continue; // Uploading a map isn't free
+
             // The whole map, never just the stroke's rectangle: OGRE's Direct3D11 buffer hands out the pointer
             // to the texture's top-left corner for a partial lock, but the terrain code writes as if it pointed
             // to the rectangle - the changes would land outside of it and nothing would show.
@@ -173,17 +187,24 @@ void TerrainPainter::EndStroke()
     std::vector<MapEdit> edits;
     for (auto& pair : m_stroke_maps)
     {
-        float const* values = pair.first.first->getLayerBlendMap(static_cast<Ogre::uint8>(pair.first.second))->getBlendPointer();
         MapEdit edit;
         edit.key = pair.first;
-        edit.after.assign(values, values + GetMapPixels(pair.first.first));
-        if (edit.after == pair.second)
-            continue;
-        edit.before = std::move(pair.second);
+        edit.rect = m_stroke_rects[pair.first];
+        Ogre::Terrain* page = edit.key.first;
+        float const* before = pair.second.data();
+        float const* after = page->getLayerBlendMap(static_cast<Ogre::uint8>(edit.key.second))->getBlendPointer();
+        const int size = page->getLayerBlendMapSize();
+        for (int y = edit.rect.top; y < edit.rect.bottom; y++) // Only the changed part, whole maps would fill the memory
+        {
+            const size_t row = static_cast<size_t>(y) * size;
+            edit.before.insert(edit.before.end(), before + row + edit.rect.left, before + row + edit.rect.right);
+            edit.after.insert(edit.after.end(), after + row + edit.rect.left, after + row + edit.rect.right);
+        }
         m_unsaved.insert(edit.key);
         edits.push_back(std::move(edit));
     }
     m_stroke_maps.clear();
+    m_stroke_rects.clear();
 
     if (!edits.empty())
     {
@@ -191,13 +212,21 @@ void TerrainPainter::EndStroke()
     }
 }
 
-void TerrainPainter::WriteMap(MapKey const& key, std::vector<float> const& values)
+void TerrainPainter::WriteMap(MapEdit const& edit, std::vector<float> const& values)
 {
-    Ogre::TerrainLayerBlendMap* map = key.first->getLayerBlendMap(static_cast<Ogre::uint8>(key.second));
-    std::copy(values.begin(), values.end(), map->getBlendPointer());
+    Ogre::Terrain* page = edit.key.first;
+    Ogre::TerrainLayerBlendMap* map = page->getLayerBlendMap(static_cast<Ogre::uint8>(edit.key.second));
+    const int size = page->getLayerBlendMapSize();
+    auto source = values.begin();
+    for (int y = edit.rect.top; y < edit.rect.bottom; y++)
+    {
+        const auto row_end = source + (edit.rect.right - edit.rect.left);
+        std::copy(source, row_end, map->getBlendPointer() + static_cast<size_t>(y) * size + edit.rect.left);
+        source = row_end;
+    }
     map->dirty();
     map->update();
-    m_unsaved.insert(key);
+    m_unsaved.insert(edit.key);
 }
 
 void TerrainPainter::PickLayer(Ogre::Vector3 const& position)

@@ -414,8 +414,7 @@ void TerrainEditorPanel::DrawObjectBrowser()
         ImGui::TextUnformatted(_LC("TerrainEditor", "Search"));
         ImGui::SameLine();
         ImGui::PushItemWidth(-1.f);
-        if (ImGui::InputText("##search", m_search, sizeof(m_search)))
-            m_page = 0;
+        ImGui::InputText("##search", m_search, sizeof(m_search));
         ImGui::PopItemWidth();
 
         const std::string categories[CATEGORY_COUNT] = {
@@ -434,7 +433,6 @@ void TerrainEditorPanel::DrawObjectBrowser()
             if (Toggle(label.c_str(), m_category == c))
             {
                 m_category = c;
-                m_page = 0;
             }
         }
 
@@ -823,22 +821,22 @@ void TerrainEditorPanel::DrawHintBar()
         break;
     default:
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "select"), true);
-        Hint(_LC("TerrainEditor", "Drag arrow"), _LC("TerrainEditor", "move"), true);
-        Hint(_LC("TerrainEditor", "Drag ring"), _LC("TerrainEditor", "rotate"), true);
+        Hint(_LC("TerrainEditor", "Drag arrow"), _LC("TerrainEditor", "move"));
+        Hint(_LC("TerrainEditor", "Drag ring"), _LC("TerrainEditor", "rotate"));
         break;
     }
     Hint(_LC("TerrainEditor", "Right mouse"), _LC("TerrainEditor", "camera"));
-    Hint("Ctrl + Z", _LC("TerrainEditor", "undo"));
+    Hint("Ctrl (+ Shift) + Z", _LC("TerrainEditor", "undo (redo)"));
     ImGui::End();
 }
 
-/// The brush, or a small ring marking the cursor for the other tools
 void TerrainEditorPanel::DrawRotationGizmo()
 {
     TerrainEditor* editor = GetEditor();
     if (editor->GetMode() != TerrainEditorMode::SELECT || editor->GetSelectedObjectID() == TERRAINEDITOROBJECTID_INVALID)
     {
         m_gizmo_axis = -1;
+        m_gizmo_move = 0;
         return;
     }
     TerrainEditorObjectPtr const& object = editor->FetchSelectedObject();
@@ -959,7 +957,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
     };
 
     const bool dragging = (m_gizmo_axis != -1 || m_gizmo_move == 2);
-    if (!dragging && !m_is_hovered && ImGui::IsMouseClicked(0))
+    if (!dragging && !m_is_hovered && !m_save_prompt && ImGui::IsMouseClicked(0))
     {
         m_gizmo_start_position = object->getPosition();
         if (hovered_middle)
@@ -982,6 +980,12 @@ void TerrainEditorPanel::DrawRotationGizmo()
             m_gizmo_start_rotation = object->getRotation();
         }
     }
+    // Turned so far, in steps with Shift
+    auto applied_angle = [this]
+    {
+        const float step = Ogre::Math::DegreesToRadians(15.f);
+        return ImGui::GetIO().KeyShift ? std::round(m_gizmo_total / step) * step : m_gizmo_total;
+    };
     if (m_gizmo_axis != -1)
     {
         if (!ImGui::IsMouseDown(0))
@@ -1027,13 +1031,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
                 m_gizmo_angle = angle;
                 m_gizmo_total += delta;
             }
-            float applied = m_gizmo_total;
-            if (ImGui::GetIO().KeyShift)
-            {
-                const float step = Ogre::Math::DegreesToRadians(15.f);
-                applied = std::round(applied / step) * step;
-            }
-            editor->RotateSelectedObject(Ogre::Quaternion(Ogre::Radian(applied), normals[m_gizmo_axis]), m_gizmo_start_rotation);
+            editor->RotateSelectedObject(Ogre::Quaternion(Ogre::Radian(applied_angle()), normals[m_gizmo_axis]), m_gizmo_start_rotation);
         }
     }
 
@@ -1073,12 +1071,13 @@ void TerrainEditorPanel::DrawRotationGizmo()
     }
     if (m_gizmo_axis != -1 && m_gizmo_move == 0)
     {
-        const float degrees = Ogre::Math::RadiansToDegrees(m_gizmo_total);
+        const float degrees = Ogre::Math::RadiansToDegrees(applied_angle());
         const std::string text = fmt::format("{:+.0f}\xC2\xB0", degrees); // degree sign in UTF-8
         drawlist->AddText(ImVec2(mouse.x + 16.f, mouse.y + 12.f), IM_COL32(255, 255, 255, 255), text.c_str());
     }
 }
 
+/// The brush, or a small ring marking the cursor for the other tools
 void TerrainEditorPanel::DrawCursorOutline()
 {
     TerrainEditor* editor = GetEditor();

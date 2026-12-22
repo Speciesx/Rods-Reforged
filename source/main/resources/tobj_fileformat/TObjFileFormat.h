@@ -155,6 +155,7 @@ struct TObjDocument
     std::vector<TObjGrass>        grass;
     std::vector<TObjVehicle>      vehicles;
     std::vector<TObjEntry>        objects;
+    std::vector<TObjEntry>        unavailable_objects; //!< Subset of `objects` which could not be loaded (missing .odef file)
     std::vector<ProceduralObjectPtr> proc_objects;
 };
 

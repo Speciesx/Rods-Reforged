@@ -255,6 +255,12 @@ void TerrainSculptor::FlattenAlong(std::vector<Vector3> const& path, float half_
 
     Ogre::TerrainGroup* group = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
     const float reach = half_width + shoulder;
+    Ogre::Vector3 lowest = path[0], highest = path[0];
+    for (Ogre::Vector3 const& point : path)
+    {
+        lowest.makeFloor(point);
+        highest.makeCeil(point);
+    }
     std::vector<Change> changes;
     Ogre::TerrainGroup::TerrainIterator itor = group->getTerrainIterator();
     while (itor.hasMoreElements())
@@ -264,10 +270,14 @@ void TerrainSculptor::FlattenAlong(std::vector<Vector3> const& path, float half_
             continue;
 
         const PageGrid grid(page);
-        for (int y = 0; y < grid.size; y++)
+        const int x0 = std::max(0, static_cast<int>(std::ceil(grid.VertexX(lowest.x - reach))));
+        const int x1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexX(highest.x + reach))));
+        const int y0 = std::max(0, static_cast<int>(std::ceil(grid.VertexY(highest.z + reach))));
+        const int y1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexY(lowest.z - reach))));
+        for (int y = y0; y <= y1; y++)
         {
             const float wz = grid.WorldZ(y);
-            for (int x = 0; x < grid.size; x++)
+            for (int x = x0; x <= x1; x++)
             {
                 const float wx = grid.WorldX(x);
                 float nearest = reach;

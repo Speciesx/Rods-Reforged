@@ -58,6 +58,7 @@ private:
     struct MapEdit
     {
         MapKey             key;
+        Ogre::Rect         rect;   //!< In pixels, right/bottom exclusive
         std::vector<float> before;
         std::vector<float> after;
     };
@@ -65,9 +66,10 @@ private:
 
     void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
     void PickLayer(Ogre::Vector3 const& position);
-    void WriteMap(MapKey const& key, std::vector<float> const& values);
+    void WriteMap(MapEdit const& edit, std::vector<float> const& values);
 
     std::map<MapKey, std::vector<float>> m_stroke_maps; //!< Blend maps as they were when the stroke began
+    std::map<MapKey, Ogre::Rect>         m_stroke_rects; //!< What the stroke changed
     std::set<MapKey>                     m_unsaved;
     bool                                 m_stroke_active = false;
 };

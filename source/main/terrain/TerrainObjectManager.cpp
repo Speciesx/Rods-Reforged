@@ -254,14 +254,7 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
     // Trees planted with the terrain editor
     for (TObjTreeInstance const& tree : tobj->tree_instances)
     {
-        try
-        {
-            this->AddPaintedTree(tree);
-        }
-        catch (...)
-        {
-            RoR::HandleGenericException(fmt::format("Error processing 'editor_tree' (mesh: {}) from TOBJ file {}", tree.mesh, tobj_name));
-        }
+        this->AddPaintedTree(tree);
     }
 
     // Procedural roads
@@ -289,13 +282,10 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
     {
         try
         {
-            m_tobj_cache_active_id = (int)m_tobj_cache.size() - 1;
-            size_t num_editor_objects = m_editor_objects.size();
-            this->LoadTerrainObject(entry.odef_name, entry.position, entry.rotation, entry.instance_name, entry.type, entry.rendering_distance);
-            m_tobj_cache_active_id = -1;
-            if (m_editor_objects.size() > num_editor_objects)
+            if (!this->RestoreEditorObject((int)m_tobj_cache.size() - 1, entry.odef_name, entry.position, entry.rotation,
+                entry.instance_name, entry.type, entry.comments, entry.rendering_distance))
             {
-                m_editor_objects.back()->tobj_comments = entry.comments;
+                tobj->unavailable_objects.push_back(entry); // Saving the terrain must not drop the line
             }
         }
         catch (...)
@@ -567,33 +557,136 @@ void TerrainObjectManager::destroyObject(const String& instancename)
     {
         // Static object: Destroy the scene node and everything attached to it.
         ROR_ASSERT(object->static_object_node);
-        for (Ogre::MovableObject* mova : object->static_object_node->getAttachedObjects())
-        {
-            App::GetGfxScene()->GetSceneManager()->destroyMovableObject(mova);
-        }
+        m_particle_effect_objects.erase(std::remove_if(m_particle_effect_objects.begin(), m_particle_effect_objects.end(),
+            [&object](ParticleEffectObject const& p) { return p.node->getParent() == object->static_object_node; }), m_particle_effect_objects.end());
         m_animated_objects.erase(std::remove_if(m_animated_objects.begin(), m_animated_objects.end(),
             [&object](AnimatedObject const& a) { return a.node == object->static_object_node; }), m_animated_objects.end());
+        object->static_object_node->destroyAllChildrenAndObjects(); // The mesh; lights and particles are on child nodes
         App::GetGfxScene()->GetSceneManager()->destroySceneNode(object->static_object_node);
+        object->static_object_node = nullptr; // Scripts and the editor may still hold the object
 
-        // Undo static collisions
-        for (int tri : object->static_collision_tris)
-        {
-            terrainManager->GetCollisions()->removeCollisionTri(tri);
-        }
-        for (int box : object->static_collision_boxes)
-        {
-            terrainManager->GetCollisions()->removeCollisionBox(box);
-        }
-    }
+        this->RemoveObjectCollisions(object);
 
-    // Release the object from editor, if active.
-    if (id == App::GetGameContext()->GetTerrain()->GetTerrainEditor()->GetSelectedObjectID())
-    {
-        App::GetGameContext()->GetTerrain()->GetTerrainEditor()->ClearSelectedObject();
+#ifdef USE_OPENAL
+        for (auto& pair : m_object_sounds)
+        {
+            if (pair.first == object.GetRef())
+            {
+                pair.second->kill();
+                App::GetSoundScriptManager()->removeInstance(pair.second);
+            }
+        }
+        m_object_sounds.erase(std::remove_if(m_object_sounds.begin(), m_object_sounds.end(),
+            [&object](std::pair<TerrainEditorObject*, SoundScriptInstancePtr> const& s) { return s.first == object.GetRef(); }), m_object_sounds.end());
+#endif // USE_OPENAL
+
+        // Registered where the object was loaded
+        const Vector3 loaded_at = object->initial_position;
+        m_localizers.erase(std::remove_if(m_localizers.begin(), m_localizers.end(),
+            [&loaded_at](Localizer const& l) { return l.position == loaded_at; }), m_localizers.end());
+        m_map_entities.erase(std::remove_if(m_map_entities.begin(), m_map_entities.end(),
+            [&loaded_at](SurveyMapEntity const& e) { return e.type != "telepoint" && e.pos == loaded_at; }), m_map_entities.end());
     }
 
     // Forget the object ever existed.
     m_editor_objects.erase(m_editor_objects.begin() + id);
+    App::GetGameContext()->GetTerrain()->GetTerrainEditor()->OnObjectRemoved(id);
+}
+
+static bool IsRaceObject(std::string const& instance_name)
+{
+    return !instance_name.compare(0, 10, "checkpoint") || !instance_name.compare(0, 4, "race");
+}
+
+void TerrainObjectManager::AddObjectCollisions(TerrainEditorObjectPtr const& object, ODefDocument* odef)
+{
+    this->ProcessODefCollisionBoxes(object, odef, object, IsRaceObject(object->instance_name));
+
+    for (ODefCollisionMesh& cmesh : odef->collision_meshes)
+    {
+        const std::string odefname = object->name + ".odef";
+        if (cmesh.mesh_name == "")
+        {
+            LOG("[ODEF] Skipping collision mesh with empty name. Object: " + odefname);
+            continue;
+        }
+
+        auto gm = terrainManager->GetCollisions()->getGroundModelByString(cmesh.groundmodel_name);
+        terrainManager->GetCollisions()->addCollisionMesh(
+            odefname,
+            cmesh.mesh_name, object->position, object->static_object_node->getOrientation(),
+            cmesh.scale, gm, &(object->static_collision_tris));
+    }
+}
+
+void TerrainObjectManager::RemoveObjectCollisions(TerrainEditorObjectPtr const& object)
+{
+    for (int tri : object->static_collision_tris)
+    {
+        terrainManager->GetCollisions()->removeCollisionTri(tri);
+    }
+    for (int box : object->static_collision_boxes)
+    {
+        terrainManager->GetCollisions()->removeCollisionBox(box);
+    }
+    object->static_collision_tris.clear();
+    object->static_collision_boxes.clear();
+}
+
+void TerrainObjectManager::RefreshMovedObjects()
+{
+    for (TerrainEditorObjectPtr& object : m_editor_objects)
+    {
+        if (!object->moved_in_editor)
+            continue;
+        object->moved_in_editor = false;
+
+#ifdef USE_OPENAL
+        for (auto& pair : m_object_sounds)
+        {
+            if (pair.first == object.GetRef()) { pair.second->setPosition(object->position); }
+        }
+#endif // USE_OPENAL
+
+        ODefDocument* odef = this->FetchODef(object->name);
+        if (!odef)
+            continue;
+        this->RemoveObjectCollisions(object);
+        try
+        {
+            this->AddObjectCollisions(object, odef);
+        }
+        catch (...)
+        {
+            RoR::HandleGenericException(fmt::format("Error updating collisions of object '{}'", object->name));
+        }
+    }
+}
+
+Ogre::Quaternion TerrainObjectManager::CalcObjectOrientation(Ogre::Vector3 const& rot, bool mode_standard)
+{
+    const Quaternion rotation = Quaternion(Degree(rot.x), Vector3::UNIT_X) * Quaternion(Degree(rot.y), Vector3::UNIT_Y) * Quaternion(Degree(rot.z), Vector3::UNIT_Z);
+    return mode_standard ? rotation : rotation * Quaternion(Degree(-90), Vector3::UNIT_X); // Meshes are Z-up unless the .odef says 'standard'
+}
+
+std::string TerrainObjectManager::MakeEditorInstanceName()
+{
+    std::string name;
+    do
+    {
+        name = fmt::format("auto^editor:{}", m_next_editor_instance++);
+    }
+    while (this->FindEditorObjectByInstanceName(name) != TERRAINEDITOROBJECTID_INVALID);
+    return name;
+}
+
+void TerrainObjectManager::EnsureUniqueInstanceName(TerrainEditorObjectPtr const& object)
+{
+    if (object->instance_name.empty() || std::count_if(m_editor_objects.begin(), m_editor_objects.end(),
+        [&object](TerrainEditorObjectPtr const& o) { return o->instance_name == object->instance_name; }) > 1)
+    {
+        object->instance_name = this->MakeEditorInstanceName();
+    }
 }
 
 ODefDocument* TerrainObjectManager::FetchODef(std::string const & odef_name)
@@ -735,8 +828,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
     tenode->setScale(odef->header.scale);
     tenode->setPosition(pos);
     Quaternion rotation = Quaternion(Degree(rot.x), Vector3::UNIT_X) * Quaternion(Degree(rot.y), Vector3::UNIT_Y) * Quaternion(Degree(rot.z), Vector3::UNIT_Z);
-    tenode->rotate(rotation);
-    tenode->pitch(Degree(-90));
+    tenode->setOrientation(CalcObjectOrientation(rot, odef->mode_standard));
     tenode->setVisible(true);
 
     TerrainEditorObjectPtr object = new TerrainEditorObject();
@@ -748,6 +840,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
     object->initial_position = pos;
     object->initial_rotation = rot;
     object->static_object_node = tenode;
+    object->mode_standard = odef->mode_standard;
     object->enable_collisions = enable_collisions;
     object->rendering_distance = rendering_distance;
     object->script_handler = scripthandler;
@@ -788,11 +881,6 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         m_localizers.push_back(loc);
     }
 
-    if (odef->mode_standard)
-    {
-        tenode->pitch(Degree(90));
-    }
-
 #ifdef USE_OPENAL
     if (!App::GetSoundScriptManager()->isDisabled())
     {
@@ -801,6 +889,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
             SoundScriptInstancePtr sound = App::GetSoundScriptManager()->createInstance(snd_name, SoundScriptInstance::ACTOR_ID_TERRAIN_OBJECT);
             sound->setPosition(tenode->getPosition());
             sound->start();
+            m_object_sounds.push_back(std::make_pair(object.GetRef(), sound));
         }
     }
 #endif //USE_OPENAL
@@ -810,10 +899,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         terrainManager->GetCollisions()->loadGroundModelsConfigFile(gmodel_file);
     }
 
-    bool race_event = !object->instance_name.compare(0, 10, "checkpoint") ||
-                        !object->instance_name.compare(0,  4, "race");
-
-    if (race_event)
+    if (IsRaceObject(object->instance_name))
     {
         String type = "checkpoint";
         auto res = StringUtil::split(object->instance_name, "|");
@@ -835,22 +921,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         m_map_entities.push_back(SurveyMapEntity(object->type, caption, fmt::format("icon_{}.dds", object->type), /*resource_group:*/"", object->position, Ogre::Radian(0), -1));
     }
 
-    this->ProcessODefCollisionBoxes(object, odef, object, race_event);
-
-    for (ODefCollisionMesh& cmesh : odef->collision_meshes)
-    {
-        if (cmesh.mesh_name == "")
-        {
-            LOG("[ODEF] Skipping collision mesh with empty name. Object: " + odefname);
-            continue;
-        }
-
-        auto gm = terrainManager->GetCollisions()->getGroundModelByString(cmesh.groundmodel_name);
-        terrainManager->GetCollisions()->addCollisionMesh(
-            odefname,
-            cmesh.mesh_name, pos, tenode->getOrientation(),
-            cmesh.scale, gm, &(object->static_collision_tris));
-    }
+    this->AddObjectCollisions(object, odef);
 
     for (ODefParticleSys& psys : odef->particle_systems)
     {
@@ -1496,17 +1567,25 @@ int TerrainObjectManager::GetEditorTobjIndex()
     return static_cast<int>(m_tobj_cache.size()) - 1;
 }
 
-void TerrainObjectManager::RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
+bool TerrainObjectManager::RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
     const std::string& instancename, const std::string& type, const std::string& comments, float rendering_distance)
 {
     const size_t count = m_editor_objects.size();
     m_tobj_cache_active_id = tobj_cache_id;
-    this->LoadTerrainObject(name, pos, rot, instancename, type, rendering_distance);
-    m_tobj_cache_active_id = -1;
-    if (m_editor_objects.size() > count)
+    try
     {
-        m_editor_objects.back()->tobj_comments = comments;
+        this->LoadTerrainObject(name, pos, rot, instancename, type, rendering_distance);
     }
+    catch (...) // Incomplete content, for example a missing collision mesh; what was loaded so far stays
+    {
+        RoR::HandleGenericException(fmt::format("Error loading object '{}'", name), HANDLEGENERICEXCEPTION_CONSOLE);
+    }
+    m_tobj_cache_active_id = -1;
+    if (m_editor_objects.size() == count)
+        return false;
+
+    m_editor_objects.back()->tobj_comments = comments;
+    return true;
 }
 
 TerrainObjectManager::TreeLayer* TerrainObjectManager::GetTreeLayer(std::string const& mesh)
@@ -1548,24 +1627,30 @@ int TerrainObjectManager::AddPaintedTree(TObjTreeInstance const& tree, int id)
     {
         id = m_next_tree_id++;
     }
-    PaintedTree painted;
+    // Listed first: a tree which can't be shown here (missing mesh) must still be saved with the terrain
+    PaintedTree& painted = m_painted_trees[id];
     painted.def = tree;
 
-    TreeLayer* layer = this->GetTreeLayer(tree.mesh);
-    if (layer)
+    try
     {
-        const Vector3 pos(tree.x, 0.f, tree.z);
-        layer->loader->addTree(layer->entity, pos, Ogre::Degree(tree.yaw), Ogre::Math::Clamp(tree.scale, 0.1f, 5.f));
-        layer->geom->reloadGeometryPage(pos);
+        TreeLayer* layer = this->GetTreeLayer(tree.mesh);
+        if (layer)
+        {
+            const Vector3 pos(tree.x, 0.f, tree.z);
+            layer->loader->addTree(layer->entity, pos, Ogre::Degree(tree.yaw), Ogre::Math::Clamp(tree.scale, 0.1f, 5.f));
+            layer->geom->reloadGeometryPage(pos);
+        }
+        if (!tree.collision_mesh.empty())
+        {
+            const Vector3 pos(tree.x, terrainManager->getHeightAt(tree.x, tree.z), tree.z);
+            terrainManager->GetCollisions()->addCollisionMesh(tree.mesh, tree.collision_mesh, pos,
+                Quaternion(Ogre::Degree(tree.yaw), Vector3::UNIT_Y), Vector3(tree.scale, tree.scale, tree.scale), nullptr, &painted.collision_tris);
+        }
     }
-    if (!tree.collision_mesh.empty())
+    catch (...)
     {
-        const Vector3 pos(tree.x, terrainManager->getHeightAt(tree.x, tree.z), tree.z);
-        terrainManager->GetCollisions()->addCollisionMesh(tree.mesh, tree.collision_mesh, pos,
-            Quaternion(Ogre::Degree(tree.yaw), Vector3::UNIT_Y), Vector3(tree.scale, tree.scale, tree.scale), nullptr, &painted.collision_tris);
+        RoR::HandleGenericException(fmt::format("Error adding tree '{}'", tree.mesh));
     }
-
-    m_painted_trees[id] = std::move(painted);
     return id;
 }
 
@@ -1575,10 +1660,10 @@ void TerrainObjectManager::RemovePaintedTree(int id)
     if (found == m_painted_trees.end())
         return;
 
-    TreeLayer* layer = this->GetTreeLayer(found->second.def.mesh);
-    if (layer)
+    auto layer = m_tree_layers.find(found->second.def.mesh); // None if the tree isn't shown
+    if (layer != m_tree_layers.end())
     {
-        layer->loader->deleteTrees(Vector3(found->second.def.x, 0.f, found->second.def.z), 0.1f);
+        layer->second.loader->deleteTrees(Vector3(found->second.def.x, 0.f, found->second.def.z), 0.1f);
     }
     for (int tri : found->second.collision_tris)
     {

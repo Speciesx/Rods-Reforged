@@ -35,7 +35,6 @@
 
 #include "PlatformUtils.h"
 #include "RoRVersion.h"
-#include "TerrainEditor.h"
 #include "RoRnet.h" // for version string
 
 using namespace RoR;

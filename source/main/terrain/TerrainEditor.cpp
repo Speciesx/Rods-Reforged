@@ -69,6 +69,111 @@ TerrainEditor::TerrainEditor():
 
 TerrainEditor::~TerrainEditor() = default;
 
+/// OIS key codes are physical positions. Follow the label instead: on a QWERTZ keyboard 'Y' and 'Z' trade places.
+static OIS::KeyCode GetKeyLabelled(OIS::KeyCode key)
+{
+    const bool swapped_yz = App::GetInputEngine()->GetOisKeyboard()->getAsString(OIS::KC_Y) == "Z";
+    if (swapped_yz && key == OIS::KC_Y)
+        return OIS::KC_Z;
+    if (swapped_yz && key == OIS::KC_Z)
+        return OIS::KC_Y;
+    return key;
+}
+
+static bool IsEitherKeyDown(OIS::KeyCode left, OIS::KeyCode right)
+{
+    return App::GetInputEngine()->isKeyDown(left) || App::GetInputEngine()->isKeyDown(right);
+}
+
+bool TerrainEditor::IsTogglePressed()
+{
+    // By position, the default Ctrl+Y would be the undo key Ctrl+Z of a QWERTZ keyboard
+    if (App::GetInputEngine()->getEventCommand(EV_COMMON_TOGGLE_TERRAIN_EDITOR) == "EXPL+CTRL+Y")
+    {
+        return IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL)
+            && !IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT) && !IsEitherKeyDown(OIS::KC_LMENU, OIS::KC_RMENU)
+            && App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(OIS::KC_Y));
+    }
+    return App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_TOGGLE_TERRAIN_EDITOR);
+}
+
+struct TerrainEditor::TransformCommand: public TerrainEditCommand
+{
+    void Undo() override { this->Apply(old_position, old_rotation); }
+    void Redo() override { this->Apply(new_position, new_rotation); }
+
+    void Apply(Vector3 const& position, Vector3 const& rotation)
+    {
+        // By name: deleting an object and undoing that makes a new one
+        for (TerrainEditorObjectPtr& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
+        {
+            if (object->instance_name == instance_name)
+            {
+                object->setPosition(position);
+                object->setRotation(rotation);
+                return;
+            }
+        }
+    }
+
+    std::string instance_name;
+    Vector3     old_position, old_rotation;
+    Vector3     new_position, new_rotation;
+};
+
+void TerrainEditor::CommitTransform()
+{
+    if (m_selected_object_id == TERRAINEDITOROBJECTID_INVALID)
+        return;
+
+    const TerrainEditorObjectPtr object = this->FetchSelectedObject();
+    if (object->position == m_tracked_position && object->rotation == m_tracked_rotation)
+        return;
+
+    App::GetGameContext()->GetTerrain()->getObjectManager()->EnsureUniqueInstanceName(object);
+    auto command = std::make_unique<TransformCommand>();
+    command->instance_name = object->instance_name;
+    command->old_position = m_tracked_position;
+    command->old_rotation = m_tracked_rotation;
+    command->new_position = object->position;
+    command->new_rotation = object->rotation;
+    m_history->Push(std::move(command));
+    this->TrackTransform();
+}
+
+void TerrainEditor::TrackTransform()
+{
+    if (m_selected_object_id == TERRAINEDITOROBJECTID_INVALID)
+        return;
+
+    m_tracked_position = this->FetchSelectedObject()->position;
+    m_tracked_rotation = this->FetchSelectedObject()->rotation;
+}
+
+void TerrainEditor::OnObjectRemoved(TerrainEditorObjectID_t id)
+{
+    if (id == m_selected_object_id)
+        m_selected_object_id = TERRAINEDITOROBJECTID_INVALID;
+    else if (id < m_selected_object_id)
+        m_selected_object_id--;
+}
+
+void TerrainEditor::Leave()
+{
+    this->ClearSelectedObject();
+    this->Deactivate();
+    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = m_is_flatten_requested = false;
+    m_is_finish_road_requested = false;
+    m_was_mouse_down = false;
+
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    if (m_sculptor->TakeGroundChange())
+    {
+        objects->ReloadVegetation();
+    }
+    objects->RefreshMovedObjects();
+}
+
 TerrainEditorMode TerrainEditor::GetMode() const
 {
     return (App::mp_state->getEnum<MpState>() == MpState::CONNECTED) ? TerrainEditorMode::SELECT : m_mode;
@@ -138,22 +243,6 @@ void TerrainEditor::UpdateToolMode(float dt)
 {
     this->ClearSelectedObject();
 
-    // OIS key codes are physical positions; follow the keyboard layout, so Ctrl+Z is the key labelled 'Z'
-    const bool swapped_yz = App::GetInputEngine()->GetOisKeyboard()->getAsString(OIS::KC_Y) == "Z";
-    const OIS::KeyCode undo_key = swapped_yz ? OIS::KC_Y : OIS::KC_Z;
-    const OIS::KeyCode redo_key = swapped_yz ? OIS::KC_Z : OIS::KC_Y;
-    if (!ImGui::GetIO().WantCaptureKeyboard // Ctrl+Z in a text field
-        && (App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) || App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL)))
-    {
-        m_is_undo_requested |= App::GetInputEngine()->isKeyDownValueBounce(undo_key);
-        m_is_redo_requested |= App::GetInputEngine()->isKeyDownValueBounce(redo_key);
-    }
-
-    if (this->GetMode() == TerrainEditorMode::PAINT && ImGui::GetIO().KeyAlt)
-    {
-        m_painter->picking = true; // Alt+click picks the texture
-    }
-
     TerrainEditorInput input;
     ImGuiIO& io = ImGui::GetIO();
     const bool save_prompt = App::GetGuiManager()->TerrainEditorWindow.IsSavePromptOpen();
@@ -178,7 +267,8 @@ void TerrainEditor::UpdateToolMode(float dt)
     m_is_stroke_held = mouse_down && (m_is_stroke_held || input.pressed);
     m_was_mouse_down = mouse_down;
     input.held = m_is_stroke_held;
-    input.shift = App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) || App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT);
+    input.shift = IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT);
+    input.alt = io.KeyAlt;
 
     this->GetActiveTool()->Update(input, dt);
 
@@ -194,6 +284,23 @@ void TerrainEditor::UpdateToolMode(float dt)
     }
 }
 
+/// Ctrl+Z, and Ctrl+Shift+Z to redo (Ctrl+Y leaves the editor)
+void TerrainEditor::UpdateHistoryKeys()
+{
+    if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED
+        || ImGui::GetIO().WantCaptureKeyboard // Ctrl+Z in a text field
+        || App::GetGuiManager()->TerrainEditorWindow.IsSavePromptOpen()
+        || !IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL)
+        || !App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(OIS::KC_Z)))
+    {
+        return;
+    }
+    if (IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT))
+        m_is_redo_requested = true;
+    else
+        m_is_undo_requested = true;
+}
+
 void TerrainEditor::HandleRequests()
 {
     if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested || m_is_flatten_requested
@@ -204,12 +311,21 @@ void TerrainEditor::HandleRequests()
             tool->EndStroke();
         }
     }
-    if (m_is_undo_requested)
-        m_history->Undo();
-    if (m_is_redo_requested)
-        m_history->Redo();
-    if (m_is_revert_requested)
-        m_history->RevertToSaved();
+    if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested)
+    {
+        this->CommitTransform();
+        if (m_is_undo_requested)
+            m_history->Undo();
+        if (m_is_redo_requested)
+            m_history->Redo();
+        if (m_is_revert_requested)
+            m_history->RevertToSaved();
+        this->TrackTransform();
+        if (m_object_tracking && m_selected_object_id != TERRAINEDITOROBJECTID_INVALID)
+        {
+            App::GetGameContext()->GetPlayerCharacter()->setPosition(m_tracked_position); // Else the object is pulled back
+        }
+    }
 
     ProceduralObjectPtr road = m_road_builder->GetCurrentRoad();
     if (m_is_flatten_requested && road)
@@ -231,6 +347,7 @@ void TerrainEditor::HandleRequests()
 
 void TerrainEditor::UpdateInputEvents(float dt)
 {
+    this->UpdateHistoryKeys();
     this->HandleRequests(); // From the GUI and keyboard
 
     // Rebuilding the vegetation is too slow to do while the ground is being shaped
@@ -243,7 +360,7 @@ void TerrainEditor::UpdateInputEvents(float dt)
     {
         this->UpdateToolMode(dt);
         App::GetGameContext()->GetCharacterFactory()->Update(dt);
-        if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_TOGGLE_TERRAIN_EDITOR))
+        if (IsTogglePressed())
         {
             App::GetGameContext()->PushMessage(MSG_EDI_LEAVE_TERRN_EDITOR_REQUESTED);
         }
@@ -362,6 +479,7 @@ void TerrainEditor::UpdateInputEvents(float dt)
         object_list[m_selected_object_id]->setPosition(object_list[m_selected_object_id]->initial_position);
         object_list[m_selected_object_id]->setRotation(object_list[m_selected_object_id]->initial_rotation);
     }
+    bool moved_by_keys = false;
     if (m_selected_object_id != -1 && App::GetCameraManager()->GetCurrentBehavior() != CameraManager::CAMERA_BEHAVIOR_FREE)
     {
         Vector3 translation = Vector3::ZERO;
@@ -402,6 +520,7 @@ void TerrainEditor::UpdateInputEvents(float dt)
 
         if (translation != Vector3::ZERO || rotation != 0.0f)
         {
+            moved_by_keys = true;
             float scale = App::GetInputEngine()->isKeyDown(OIS::KC_LMENU) ? 0.1f : 1.0f;
             scale *= App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) ? 3.0f : 1.0f;
             scale *= App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) ? 10.0f : 1.0f;
@@ -425,8 +544,8 @@ void TerrainEditor::UpdateInputEvents(float dt)
         }
         if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_REMOVE_CURRENT_TRUCK))
         {
+            this->CommitTransform();
             m_placer->Delete(m_selected_object_id);
-            this->ClearSelectedObject();
         }
     }
     else
@@ -434,7 +553,13 @@ void TerrainEditor::UpdateInputEvents(float dt)
         App::GetGameContext()->GetCharacterFactory()->Update(dt);
     }    
 
-    if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_TOGGLE_TERRAIN_EDITOR))
+    // One undo step per drag or key press
+    if (!moved_by_keys && !ImGui::IsMouseDown(0))
+    {
+        this->CommitTransform();
+    }
+
+    if (IsTogglePressed())
     {
         App::GetGameContext()->PushMessage(MSG_EDI_LEAVE_TERRN_EDITOR_REQUESTED);
     }
@@ -527,6 +652,7 @@ void TerrainEditor::SaveChanges()
     {
         tool->EndStroke();
     }
+    this->CommitTransform();
 
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
     const bool saved = (terrain->getCacheEntry()->resource_bundle_type == "FileSystem")
@@ -554,7 +680,8 @@ bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std
         m_painter->MarkSaved();
     }
 
-    this->WriteEditsToTobjFiles(resource_group);
+    if (!this->WriteEditsToTobjFiles(resource_group))
+        return false;
 
     // The .tobj file for new content must be listed in the .terrn2
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
@@ -635,7 +762,7 @@ bool TerrainEditor::SaveAsProject()
     return saved;
 }
 
-void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
+bool TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
 {
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
 
@@ -643,14 +770,14 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
     ROR_ASSERT(terrain);
     if (!terrain)
     {
-        return;
+        return false;
     }
 
     TerrainObjectManager* objects = terrain->getObjectManager();
     const int editor_index = objects->GetEditorTobjIndex();
     TObjDocumentPtr editor_tobj = objects->GetTobjCache()[editor_index];
 
-    // Roads made or removed with the road builder
+    // Roads made, removed or restored with the road builder
     ProceduralManagerPtr roads = terrain->getProceduralManager();
     auto is_on_terrain = [&roads](ProceduralObjectPtr const& road)
     {
@@ -668,7 +795,7 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
             [&is_on_terrain](ProceduralObjectPtr const& road) { return road->getNumPoints() < 2 && !is_on_terrain(road); }),
             tobj->proc_objects.end());
     }
-    for (ProceduralObjectPtr const& road : m_road_builder->GetNewRoads())
+    for (ProceduralObjectPtr const& road : m_road_builder->GetEditedRoads())
     {
         const bool listed = std::any_of(objects->GetTobjCache().begin(), objects->GetTobjCache().end(),
             [&road](TObjDocumentPtr const& tobj)
@@ -685,6 +812,7 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
         editor_tobj->tree_instances.push_back(tree.second.def);
     }
 
+    bool saved = true;
     // Loop over TOBJ files in cache, update editable elements and serialize.
     for (size_t i = 0; i < terrain->getObjectManager()->GetTobjCache().size(); i++)
     {
@@ -722,6 +850,8 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
             }
         }
 
+        tobj->objects.insert(tobj->objects.end(), tobj->unavailable_objects.begin(), tobj->unavailable_objects.end());
+
         try
         {
             Ogre::DataStreamPtr stream
@@ -734,8 +864,10 @@ void TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
             RoR::HandleGenericException(
                 fmt::format("Error saving file '{}' to resource group '{}'",
                     tobj->document_name, resource_group), HANDLEGENERICEXCEPTION_CONSOLE);
+            saved = false;
         }
     }
+    return saved;
 }
 
 void TerrainEditor::RotateSelectedObject(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation)
@@ -792,7 +924,9 @@ void TerrainEditor::SetSelectedObjectByID(TerrainEditorObjectID_t id)
         return;
     }
 
+    this->CommitTransform();
     m_selected_object_id = id;
+    this->TrackTransform();
 
     if (id == TERRAINEDITOROBJECTID_INVALID)
     {
@@ -883,6 +1017,7 @@ void TerrainEditorObject::setPosition(Ogre::Vector3 const& pos)
     if (static_object_node)
     {
         static_object_node->setPosition(pos);
+        moved_in_editor |= App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE;
     }
     else if (special_object_type != TObjSpecialObject::NONE)
     {
@@ -899,8 +1034,8 @@ void TerrainEditorObject::setRotation(Ogre::Vector3 const& rot)
     rotation = rot;
     if (static_object_node)
     {
-        static_object_node->setOrientation(Quaternion(Degree(rot.x), Vector3::UNIT_X) * Quaternion(Degree(rot.y), Vector3::UNIT_Y) * Quaternion(Degree(rot.z), Vector3::UNIT_Z));
-        static_object_node->pitch(Degree(-90));
+        static_object_node->setOrientation(TerrainObjectManager::CalcObjectOrientation(rot, mode_standard));
+        moved_in_editor |= App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE;
     }
     else if (special_object_type != TObjSpecialObject::NONE)
     {
@@ -950,8 +1085,6 @@ void TerrainEditorObject::setActorInstanceId(ActorInstanceID_t instance_id)
 namespace
 {
 
-bool s_open_after_load = false;
-
 bool WriteBinaryFile(std::string const& path, const void* data, size_t size)
 {
     std::ofstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc);
@@ -968,7 +1101,7 @@ bool WriteTextFile(std::string const& path, std::string const& text)
     return WriteBinaryFile(path, text.data(), text.size());
 }
 
-/// Smooth noise around a base colour, so the layers can be told apart.
+/// Grain around a base colour, so the layers can be told apart.
 bool WriteGroundTexture(std::string const& path, int r, int g, int b)
 {
     const int size = 256;
@@ -990,13 +1123,6 @@ bool WriteGroundTexture(std::string const& path, int r, int g, int b)
 }
 
 } // anonymous namespace
-
-bool TerrainEditor::ConsumeOpenAfterLoad()
-{
-    const bool result = s_open_after_load;
-    s_open_after_load = false;
-    return result;
-}
 
 std::string TerrainEditor::CreateFlatMap()
 {
@@ -1024,49 +1150,58 @@ std::string TerrainEditor::CreateFlatMap()
         {"flat_rock.png", 120, 118, 112, 12.f}, {"flat_dirt.png", 110, 80, 55, 8.f} };
 
     bool ok = true;
-    ok = ok && WriteBinaryFile(path(name + ".raw"), raw.data(), raw.size() * sizeof(uint16_t));
-    for (Layer const& layer : layers)
+    try
     {
-        ok = ok && WriteGroundTexture(path(layer.file), layer.r, layer.g, layer.b);
-    }
+        ok = ok && WriteBinaryFile(path(name + ".raw"), raw.data(), raw.size() * sizeof(uint16_t));
+        for (Layer const& layer : layers)
+        {
+            ok = ok && WriteGroundTexture(path(layer.file), layer.r, layer.g, layer.b);
+        }
 
-    // Normal map with height in alpha: flat
-    std::vector<uint8_t> flat(64 * 64 * 4);
-    for (size_t i = 0; i < 64 * 64; i++)
+        // Normal map with height in alpha: flat
+        std::vector<uint8_t> flat(64 * 64 * 4);
+        for (size_t i = 0; i < 64 * 64; i++)
+        {
+            flat[i * 4 + 0] = 128; flat[i * 4 + 1] = 128; flat[i * 4 + 2] = 255; flat[i * 4 + 3] = 128;
+        }
+        Ogre::Image normal;
+        normal.loadDynamicImage(flat.data(), 64, 64, 1, Ogre::PF_BYTE_RGBA);
+        normal.save(path("flat_normal.png"));
+
+        // Empty blend maps for the layers that can be painted
+        std::vector<uint8_t> empty(256 * 256, 0);
+        Ogre::Image blend;
+        blend.loadDynamicImage(empty.data(), 256, 256, 1, Ogre::PF_L8);
+        for (int i = 1; i < 4; i++)
+        {
+            blend.save(path(fmt::format("flat_blend{}.png", i)));
+        }
+
+        std::string page = fmt::format("{}.raw\n4\n", name);
+        page += fmt::format("{}, {}, flat_normal.png\n", layers[0].size, layers[0].file);
+        for (int i = 1; i < 4; i++)
+        {
+            page += fmt::format("{}, {}, flat_normal.png, flat_blend{}.png, R, 1\n", layers[i].size, layers[i].file, i);
+        }
+        ok = ok && WriteTextFile(path(name + "-page-0-0.otc"), page);
+
+        ok = ok && WriteTextFile(path(name + ".otc"), fmt::format(
+            "WorldSizeX=1024\nWorldSizeY=200\nWorldSizeZ=1024\nPageSize={0}\nPagesX=0\nPagesZ=0\n"
+            "PageFileFormat={1}-page-{{X}}-{{Z}}.otc\nHeightmap.0.0.raw.size={0}\nHeightmap.0.0.raw.bpp=2\n"
+            "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\nSpecularMappingEnabled=1\n"
+            "disableCaching=1\n", // The cache goes by name: an earlier, deleted map of this name would show up
+            page_size, name));
+
+        ok = ok && WriteTextFile(path(name + ".terrn2"), fmt::format(
+            "[General]\nName = {0}\nGeometryConfig = {0}.otc\nWater = 0\nAmbientColor = 1.0, 1.0, 1.0\n"
+            "StartPosition = 512.0, {1}, 512.0\nCategoryID = 129\nVersion = 1\n\n[Objects]\n\n[Scripts]\n",
+            name, height * 200.f + 1.f));
+    }
+    catch (...) // OGRE could not write an image
     {
-        flat[i * 4 + 0] = 128; flat[i * 4 + 1] = 128; flat[i * 4 + 2] = 255; flat[i * 4 + 3] = 128;
+        RoR::HandleGenericException("Creating a flat map");
+        ok = false;
     }
-    Ogre::Image normal;
-    normal.loadDynamicImage(flat.data(), 64, 64, 1, Ogre::PF_BYTE_RGBA);
-    normal.save(path("flat_normal.png"));
-
-    // Empty blend maps for the layers that can be painted
-    std::vector<uint8_t> empty(256 * 256, 0);
-    Ogre::Image blend;
-    blend.loadDynamicImage(empty.data(), 256, 256, 1, Ogre::PF_L8);
-    for (int i = 1; i < 4; i++)
-    {
-        blend.save(path(fmt::format("flat_blend{}.png", i)));
-    }
-
-    std::string page = fmt::format("{}.raw\n4\n", name);
-    page += fmt::format("{}, {}, flat_normal.png\n", layers[0].size, layers[0].file);
-    for (int i = 1; i < 4; i++)
-    {
-        page += fmt::format("{}, {}, flat_normal.png, flat_blend{}.png, R, 1\n", layers[i].size, layers[i].file, i);
-    }
-    ok = ok && WriteTextFile(path(name + "-page-0-0.otc"), page);
-
-    ok = ok && WriteTextFile(path(name + ".otc"), fmt::format(
-        "WorldSizeX=1024\nWorldSizeY=200\nWorldSizeZ=1024\nPageSize={0}\nPagesX=0\nPagesZ=0\n"
-        "PageFileFormat={1}-page-{{X}}-{{Z}}.otc\nHeightmap.0.0.raw.size={0}\nHeightmap.0.0.raw.bpp=2\n"
-        "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\nSpecularMappingEnabled=1\n",
-        page_size, name));
-
-    ok = ok && WriteTextFile(path(name + ".terrn2"), fmt::format(
-        "[General]\nName = {0}\nGeometryConfig = {0}.otc\nWater = 0\nAmbientColor = 1.0, 1.0, 1.0\n"
-        "StartPosition = 512.0, {1}, 512.0\nCategoryID = 129\nVersion = 1\n\n[Objects]\n\n[Scripts]\n",
-        name, height * 200.f + 1.f));
 
     if (!ok)
     {
@@ -1092,6 +1227,5 @@ std::string TerrainEditor::CreateFlatMap()
         return ""; // Reported by the cache system
     }
 
-    s_open_after_load = true;
     return project->fname;
 }

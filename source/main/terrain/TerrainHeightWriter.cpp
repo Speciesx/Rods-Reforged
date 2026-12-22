@@ -317,6 +317,10 @@ bool RoR::RegisterTObjFile(std::string const& resource_group, std::string const&
         {
             found |= (LineKey(line) == tobj_filename);
             terrn2 += line;
+            if (terrn2.back() != '\n') // End of the file
+            {
+                terrn2 += '\n';
+            }
             std::string trimmed = line;
             Ogre::StringUtil::trim(trimmed);
             if (trimmed == "[Objects]")

@@ -239,9 +239,6 @@ void ContentManager::InitContentManager()
     // streams path, to be processed later by the cache system
     LOG("RoR|ContentManager: Loading filesystems");
 
-    // Own objects for the terrain editor, available to every map
-    TerrainObjectPlacer::EnsureContentGroup();
-
     // set default mipmap level (NB some APIs ignore this)
     if (TextureManager::getSingletonPtr())
         TextureManager::getSingleton().setDefaultNumMipmaps(5);
@@ -267,6 +264,9 @@ void ContentManager::InitContentManager()
     {
         LOG("RoR|ContentManager: catched error while initializing Resource groups: " + e.getFullDescription());
     }
+
+    // Own objects for the terrain editor, available to every map; they may use the materials loaded above
+    TerrainObjectPlacer::EnsureContentGroup();
 #ifdef USE_OPENAL
     App::GetSoundScriptManager()->setLoadingBaseSounds(false);
 #endif // USE_OPENAL

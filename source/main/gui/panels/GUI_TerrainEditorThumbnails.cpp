@@ -58,7 +58,7 @@ Ogre::TexturePtr TerrainEditorThumbnails::Get(std::string const& odef_name)
             return Ogre::TexturePtr();
 
         return this->Render(odef->header.mesh_name, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME,
-            odef->header.scale, -90.f); // Pitched as terrain objects are placed
+            odef->header.scale, odef->mode_standard ? 0.f : -90.f); // Pitched as terrain objects are placed
     });
 }
 

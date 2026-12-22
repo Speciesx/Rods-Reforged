@@ -65,6 +65,8 @@ public:
     bool enable_collisions = true;
     float rendering_distance = 0.f; //!< As given in the .tobj file
     EvHandlerFuncID_t script_handler = EVHANDLERFUNCID_INVALID;
+    bool mode_standard = false;    //!< The mesh is Y-up ('standard' in the .odef file)
+    bool moved_in_editor = false;  //!< Collisions are updated when the editor is left
     bool static_geometry_candidate = false; //!< Plain mesh from a .tobj line (no instance name, animation, particles)
     bool static_geometry_baked = false;     //!< Rendered through a StaticGeometry batch (gfx_static_objects)
     // ~ only for preloaded actors:
@@ -101,10 +103,10 @@ public:
 
     void UpdateInputEvents(float dt);
     void WriteSeparateOutputFile(); //!< Writes 'editor_out.log' to 'config' directory - original solution, still used for zipped terrains.
-    void WriteEditsToTobjFiles(std::string const& resource_group); //!< Updates the TOBJ files of a terrain project.
+    bool WriteEditsToTobjFiles(std::string const& resource_group); //!< Updates the TOBJ files of a terrain project.
     void SaveChanges(); //!< Writes heights and objects; a zipped terrain goes into a new project.
     static std::string CreateFlatMap(); //!< Makes a flat terrain project; returns the .terrn2 file name, empty on failure.
-    static bool ConsumeOpenAfterLoad(); //!< True once after CreateFlatMap(): the editor opens when the map has loaded.
+    static bool IsTogglePressed(); //!< EV_COMMON_TOGGLE_TERRAIN_EDITOR, told apart from Ctrl+Z on all keyboard layouts
     /// Turns the selected object about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
     void RotateSelectedObject(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
     void MoveSelectedObject(Ogre::Vector3 const& position); //!< The player character follows, like with the keys
@@ -119,7 +121,8 @@ public:
     /// @{
     TerrainEditorMode GetMode() const; //!< In multiplayer only object selection is available
     void SetMode(TerrainEditorMode mode);
-    void Deactivate(); //!< When the editor is left
+    void Leave(); //!< Finishes everything pending, so the simulation can go on
+    void OnObjectRemoved(TerrainEditorObjectID_t id); //!< The IDs behind it have moved up
     TerrainBrush& GetBrush() { return *m_brush; }
     TerrainEditHistory& GetHistory() { return *m_history; }
     TerrainSculptor& GetSculptor() { return *m_sculptor; }
@@ -142,7 +145,12 @@ public:
 private:
 
     TerrainTool* GetActiveTool() const;
+    struct TransformCommand;
+    void Deactivate();         //!< The current tool
     void UpdateToolMode(float dt);
+    void UpdateHistoryKeys();
+    void CommitTransform();    //!< Makes an undo step if the selected object was moved or rotated since the last one
+    void TrackTransform();     //!< Takes the current place of the selected object as the starting point
     void HandleRequests();
     bool SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename);
     bool SaveAsProject();
@@ -175,6 +183,8 @@ private:
 
     // Use Get/Set/Clear`SelectedObject()` functions.
     TerrainEditorObjectID_t m_selected_object_id = TERRAINEDITOROBJECTID_INVALID;
+    Ogre::Vector3       m_tracked_position = Ogre::Vector3::ZERO; //!< Of the selected object, as the undo history knows it
+    Ogre::Vector3       m_tracked_rotation = Ogre::Vector3::ZERO;
 };
 
 /// @} // addtogroup Terrain

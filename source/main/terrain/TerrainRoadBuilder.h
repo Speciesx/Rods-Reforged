@@ -57,22 +57,27 @@ public:
     void ApplySettings(); //!< To all points of the current road
     void OnWheel(float) override {}
 
-    /// Roads made with the builder which aren't in a .tobj file yet
-    std::vector<ProceduralObjectPtr> const& GetNewRoads() const { return m_new_roads; }
+    /// All roads changed with the builder; some may not be in a .tobj file yet
+    std::vector<ProceduralObjectPtr> const& GetEditedRoads() const { return m_edited_roads; }
 
 private:
-    typedef std::vector<ProceduralPoint> PointList;
+    struct RoadState
+    {
+        std::vector<ProceduralPoint> points;
+        int                          smoothing = 0;
+        bool                         collision = true;
+    };
     struct RoadCommand;
 
-    static PointList CopyPoints(ProceduralObjectPtr const& road);
-    static void SetPoints(ProceduralObjectPtr road, PointList const& points);
+    static RoadState CopyState(ProceduralObjectPtr const& road);
+    static void SetState(ProceduralObjectPtr road, RoadState const& state);
     static void Refresh(ProceduralObjectPtr road);
-    static void AlignPoints(ProceduralObjectPtr road);
-    void Commit(PointList const& before);
+    static void AlignPoints(ProceduralObjectPtr road, int changed_point);
+    void Commit(RoadState const& before);
 
     ProceduralObjectPtr m_road;
-    std::vector<ProceduralObjectPtr> m_new_roads;
-    PointList           m_drag_before;
+    std::vector<ProceduralObjectPtr> m_edited_roads;
+    RoadState           m_drag_before;
     int                 m_drag_point = -1;
 };
 

@@ -127,31 +127,42 @@ std::string TerrainObjectPlacer::EnsureContentGroup()
     }
     try
     {
-        std::string user_dir = App::sys_projects_dir->getStr(); // '...\Rigs of Rods\projects' -> '...\Rigs of Rods'
-        while (!user_dir.empty() && (user_dir.back() == '/' || user_dir.back() == '\\'))
-        {
-            user_dir.pop_back();
-        }
-        user_dir.erase(user_dir.find_last_of("/\\") + 1);
-        const std::string folder = PathCombine(user_dir, "editor_content");
+        const std::string folder = PathCombine(App::sys_user_dir->getStr(), "editor_content");
         if (!FolderExists(folder))
         {
             CreateFolder(folder);
             const std::string readme = "Objects for the terrain editor.\r\n\r\n"
-                "Put .odef files here, with their meshes, materials and textures.\r\n"
-                "They show up in the object browser of the editor under 'All'.\r\n";
+                "Put .odef files here, with their meshes, materials and textures. Subfolders and .zip files work, too.\r\n"
+                "They are loaded when the game starts and show up in the object browser of the editor under 'All'.\r\n";
             std::ofstream(std::filesystem::u8path(PathCombine(folder, "README.txt")), std::ios::binary) << readme;
         }
+
         resources.createResourceGroup(GROUP, /*inGlobalPool:*/true);
-        resources.addResourceLocation(folder, "FileSystem", GROUP, /*recursive:*/true);
+        resources.addResourceLocation(folder, "FileSystem", GROUP);
+        // OGRE's recursive mode prepends the folder to the resource names, but the content refers to bare filenames
+        for (auto const& entry : std::filesystem::recursive_directory_iterator(std::filesystem::u8path(folder)))
+        {
+            const auto utf8 = entry.path().u8string();
+            const std::string path(utf8.begin(), utf8.end());
+            try
+            {
+                if (entry.is_directory())
+                    resources.addResourceLocation(path, "FileSystem", GROUP);
+                else if (entry.path().extension() == ".zip")
+                    resources.addResourceLocation(path, "Zip", GROUP);
+            }
+            catch (...) // A damaged .zip file must not take the others along
+            {
+                RoR::HandleGenericException(fmt::format("Terrain editor content '{}'", path));
+            }
+        }
         resources.initialiseResourceGroup(GROUP);
-        return GROUP;
     }
-    catch (...)
+    catch (...) // Keep what could be loaded
     {
         RoR::HandleGenericException("Terrain editor content folder");
     }
-    return "";
+    return resources.resourceGroupExists(GROUP) ? GROUP : "";
 }
 
 std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
@@ -245,13 +256,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
 
     if (input.pressed)
     {
-        // The prefix keeps the generated name out of the .tobj file
-        do
-        {
-            placement.instance_name = fmt::format("auto^editor:{}", m_next_instance++);
-        }
-        while (std::any_of(objects->GetEditorObjects().begin(), objects->GetEditorObjects().end(),
-            [&placement](TerrainEditorObjectPtr const& o) { return o->instance_name == placement.instance_name; }));
+        placement.instance_name = objects->MakeEditorInstanceName();
         placement.type = "";
         placement.tobj_cache_id = objects->GetEditorTobjIndex();
         const size_t count = objects->GetEditorObjects().size();
@@ -270,16 +275,7 @@ void TerrainObjectPlacer::Delete(TerrainEditorObjectID_t id)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     TerrainEditorObjectPtr object = objects->GetEditorObjects()[id];
-    if (!object->static_object_node)
-        return; // Preloaded vehicles are not handled here
-
-    // `destroyObject()` goes by name, so it must be this object's alone
-    TerrainEditorObjectPtrVec const& list = objects->GetEditorObjects();
-    if (object->instance_name.empty() || std::count_if(list.begin(), list.end(),
-        [&object](TerrainEditorObjectPtr const& o) { return o->instance_name == object->instance_name; }) > 1)
-    {
-        object->instance_name = fmt::format("auto^editor:{}", m_next_instance++);
-    }
+    objects->EnsureUniqueInstanceName(object);
 
     Placement placement;
     placement.odef = object->name;
@@ -290,6 +286,7 @@ void TerrainObjectPlacer::Delete(TerrainEditorObjectID_t id)
     placement.rotation = object->rotation;
     placement.rendering_distance = object->rendering_distance;
     placement.tobj_cache_id = object->tobj_cache_id;
+    placement.special_type = object->special_object_type;
 
     objects->destroyObject(placement.instance_name);
     m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/true));
@@ -298,6 +295,14 @@ void TerrainObjectPlacer::Delete(TerrainEditorObjectID_t id)
 void TerrainObjectPlacer::Place(Placement const& p)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    if (p.special_type != TObjSpecialObject::NONE)
+    {
+        objects->ProcessPredefinedActor(p.tobj_cache_id, p.odef, p.position, p.rotation, p.special_type);
+        TerrainEditorObjectPtr vehicle = objects->GetEditorObjects().back();
+        vehicle->instance_name = p.instance_name;
+        objects->SpawnSinglePredefinedActor(vehicle);
+        return;
+    }
     objects->RestoreEditorObject(p.tobj_cache_id, p.odef, p.position, p.rotation, p.instance_name, p.type, p.comments, p.rendering_distance);
 }
 
@@ -381,11 +386,9 @@ void TerrainObjectPlacer::UpdateGhost(Placement const& placement)
     if (m_ghost_node)
     {
         // Same transform as `TerrainObjectManager::LoadTerrainObject()`
-        Vector3 const& rot = placement.rotation;
+        ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(placement.odef); // Cached
         m_ghost_node->setPosition(placement.position);
-        m_ghost_node->setOrientation(Ogre::Quaternion(Ogre::Degree(rot.x), Vector3::UNIT_X) * YawRotation(rot.y)
-            * Ogre::Quaternion(Ogre::Degree(rot.z), Vector3::UNIT_Z));
-        m_ghost_node->pitch(Ogre::Degree(-90));
+        m_ghost_node->setOrientation(TerrainObjectManager::CalcObjectOrientation(placement.rotation, odef->mode_standard));
     }
 }
 

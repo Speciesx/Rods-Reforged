@@ -81,7 +81,12 @@ public:
     /// @name Terrain editor
     /// @{
     int            GetEditorTobjIndex(); //!< The .tobj file which receives new content, added to the cache on first use
-    void           RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
+    std::string    MakeEditorInstanceName(); //!< A free name; its prefix keeps it out of the .tobj file
+    void           EnsureUniqueInstanceName(TerrainEditorObjectPtr const& object); //!< `destroyObject()` and the undo history go by name
+    static Ogre::Quaternion CalcObjectOrientation(Ogre::Vector3 const& rot, bool mode_standard); //!< Of the scene node; `rot` in degrees
+    void           RefreshMovedObjects();    //!< Collisions and sounds of objects moved in the editor
+    /// Returns false if the object isn't available (reported)
+    bool           RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
                        const std::string& instancename, const std::string& type, const std::string& comments, float rendering_distance);
     RoR::ODefDocument* FetchODef(std::string const & odef_name);
     int            AddPaintedTree(TObjTreeInstance const& tree, int id = -1); //!< Returns the ID; pass it to restore a removed tree
@@ -139,6 +144,8 @@ protected:
 
     // ODef processing functions
 
+    void           AddObjectCollisions(TerrainEditorObjectPtr const& object, ODefDocument* odef);
+    void           RemoveObjectCollisions(TerrainEditorObjectPtr const& object);
     void           ProcessODefCollisionBoxes(TerrainEditorObjectPtr obj, ODefDocument* odef, const TerrainEditorObjectPtr& params, bool race_event);
     
     // Update functions
@@ -165,6 +172,10 @@ protected:
     Terrain*                  terrainManager = nullptr;
     ProceduralManagerPtr      m_procedural_manager;
     int                       m_entity_counter = 0;
+    int                       m_next_editor_instance = 1;
+#ifdef USE_OPENAL
+    std::vector<std::pair<TerrainEditorObject*, SoundScriptInstancePtr>> m_object_sounds;
+#endif // USE_OPENAL
     Ogre::SceneNode*          m_terrn2_grouping_node = nullptr; //!< For a readable scene graph (via inspector script)
     Ogre::SceneNode*          m_tobj_grouping_node = nullptr; //!< For even more readable scene graph (via inspector script)
     Ogre::SceneNode*          m_angelscript_grouping_node = nullptr; //!< For even more readable scene graph (via inspector script)

@@ -64,7 +64,6 @@ private:
     char                    m_search[100] = {};
     char                    m_project_name[100] = {};
     int                     m_category = 0;
-    int                     m_page = 0;
     bool                    m_flatten_under_road = true;
     float                   m_stroke_start_height = 0.f;
     int                     m_gizmo_axis = -1;          //!< Ring being dragged: 0=X, 1=Y, 2=Z

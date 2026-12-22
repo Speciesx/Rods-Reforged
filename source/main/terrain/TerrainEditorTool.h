@@ -55,6 +55,7 @@ struct TerrainEditorInput
     bool          pressed = false;          //!< Left button went down over the terrain in this frame
     bool          held = false;             //!< Left button is held since `pressed`
     bool          shift = false;            //!< Inverts the tool
+    bool          alt = false;              //!< Picks instead of applying
 };
 
 /// One undo step
