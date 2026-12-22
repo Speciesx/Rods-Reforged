@@ -32,7 +32,7 @@ namespace RoR {
 /// @{
 
 /// Where a side road opens into the main road. The main road runs through; its border, edge line and a strip of tarmac are left out here,
-/// the side road ends a bit before. The surface between is a grid with an edge line and a border on both sides.
+/// the side road ends a bit before. The surface between has an edge line and a border on both sides.
 struct ProceduralMouth
 {
     /// Beside the surface, from the side road to the main road. Index 0 is the one nearer to the start of the main road.
@@ -48,7 +48,9 @@ struct ProceduralMouth
     float                main_end = 0.f;
     float                road_cut = 0.f;    //!< Meters from the end of the side road: here its own mesh begins
     std::array<Edge, 2>  edges;
-    std::vector<std::vector<Ogre::Vector3>> rows; //!< The surface between the edge lines, first row at the side road, all from edge 0 to 1
+    std::vector<Ogre::Vector3> outline;           //!< Of the surface between the edge lines
+    std::vector<std::array<int, 3>> triangles;    //!< Its indices
+    std::array<Ogre::Vector3, 2> main_line;       //!< Where edge lines and main road meet, from edge 0 to 1
 };
 
 namespace ProceduralJunction {
@@ -69,10 +71,20 @@ struct Nearest
 };
 Nearest FindNearest(std::vector<ProceduralBlock> const& blocks, Ogre::Vector3 const& position);
 
+/// A road may join itself further back: all of it but the piece at that end.
+struct OtherPieces
+{
+    OtherPieces(std::vector<ProceduralBlock> const& road, bool is_start);
+
+    std::vector<ProceduralBlock> blocks; //!< Empty if the road has only one piece
+    float start = 0.f;                   //!< Meters from the start of the road to the first one
+};
+
 /// @param main Automatic types must be resolved, here and in `road`
-/// @param road Its first or last block is on the centre line of `main`
+/// @param road May be the same. Its first or last block is on the centre line of `main`
 /// @return False if there is no room: too narrow an angle, too close to the end of a road or in too tight a bend
 bool ComputeMouth(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth);
+bool ComputeMouthWithItself(std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth);
 
 } // namespace ProceduralJunction
 

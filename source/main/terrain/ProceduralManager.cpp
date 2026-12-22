@@ -490,16 +490,14 @@ ProceduralObjectPtr ProceduralManager::findMainRoad(ProceduralObjectPtr po, bool
     float nearest_distance = MAX_DISTANCE;
     for (ProceduralObjectPtr const& other : pObjects)
     {
-        if (other == po)
-            continue;
-
         // Quick check: a road stays near its points
         Ogre::AxisAlignedBox area;
         for (ProceduralPointPtr const& point : other->points) { area.merge(point->position); }
         if (area.isNull() || !Ogre::AxisAlignedBox(area.getMinimum() - Vector3(20.f), area.getMaximum() + Vector3(20.f)).contains(position))
             continue;
 
-        const std::vector<ProceduralBlock> blocks = ComputeBlocks(other);
+        std::vector<ProceduralBlock> blocks = ComputeBlocks(other);
+        if (other == po) { blocks = ProceduralJunction::OtherPieces(blocks, is_start).blocks; }
         const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(blocks, position);
         if (nearest.distance < nearest_distance && std::abs(nearest.position.y - position.y) < MAX_HEIGHT
             && nearest.along > END_DISTANCE && nearest.along < ProceduralJunction::GetLength(blocks) - END_DISTANCE)
@@ -518,10 +516,15 @@ bool ProceduralManager::ComputeMouth(ProceduralObjectPtr main, ProceduralObjectP
     if (main_blocks.size() < 2 || road_blocks.size() < 2 || !IsOnGround(is_road_start ? road_blocks[1] : road_blocks.back()))
         return false;
 
+    const std::vector<ProceduralBlock> joined_blocks = (main == road) ? ProceduralJunction::OtherPieces(road_blocks, is_road_start).blocks : main_blocks;
     const ProceduralJunction::Nearest nearest =
-        ProceduralJunction::FindNearest(main_blocks, (is_road_start ? road_blocks.front() : road_blocks.back()).position);
-    return IsOnGround(main_blocks[nearest.block])
-        && ProceduralJunction::ComputeMouth(main_blocks, road_blocks, is_road_start, mouth);
+        ProceduralJunction::FindNearest(joined_blocks, (is_road_start ? road_blocks.front() : road_blocks.back()).position);
+    if (joined_blocks.empty() || !IsOnGround(joined_blocks[nearest.block]))
+        return false;
+
+    return (main == road)
+        ? ProceduralJunction::ComputeMouthWithItself(road_blocks, is_road_start, mouth)
+        : ProceduralJunction::ComputeMouth(main_blocks, road_blocks, is_road_start, mouth);
 }
 
 std::vector<ProceduralManager::Junction> ProceduralManager::findJunctions()
@@ -557,7 +560,7 @@ std::vector<float> ProceduralManager::DescribeJunctions(ProceduralObjectPtr po, 
         if (junction.main != po && junction.road != po)
             continue;
 
-        description.push_back(junction.main == po ? 1.f : 2.f);
+        description.push_back((junction.main == po ? 1.f : 0.f) + (junction.road == po ? 2.f : 0.f));
         description.push_back(junction.is_road_start ? 1.f : 2.f);
         for (ProceduralMouth::Edge const& edge : junction.mouth->edges)
         {

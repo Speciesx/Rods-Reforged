@@ -30,7 +30,6 @@ static const float MIN_ANGLE_SINE = 0.7f;      // 45 degrees
 static const float END_CLEARANCE = 1.f;        // Of the main road, meters
 static const float SEARCH_STEP = 0.25f;
 static const float ROW_LENGTH = 1.f;
-static const float COLUMN_WIDTH = 2.2f;
 
 static Vector2 Flat(Vector3 const& v) { return Vector2(v.x, v.z); }
 
@@ -136,6 +135,37 @@ ProceduralJunction::Nearest ProceduralJunction::FindNearest(std::vector<Procedur
     return nearest;
 }
 
+ProceduralJunction::OtherPieces::OtherPieces(std::vector<ProceduralBlock> const& road, bool is_start)
+{
+    const int end_piece = is_start ? 1 : road.back().point_index;
+    for (size_t i = 1; i < road.size(); i++)
+    {
+        const float length = Flat(road[i - 1].position).distance(Flat(road[i].position));
+        if (road[i].point_index == end_piece || road[i].point_index == 0)
+        {
+            if (is_start) { start += length; }
+            continue;
+        }
+        if (blocks.empty()) { blocks.push_back(road[i - 1]); }
+        blocks.push_back(road[i]);
+    }
+}
+
+bool ProceduralJunction::ComputeMouthWithItself(std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth)
+{
+    if (road.size() < 2)
+        return false;
+
+    const OtherPieces main(road, is_road_start);
+    if (!ComputeMouth(main.blocks, road, is_road_start, mouth))
+        return false;
+
+    mouth.main_start += main.start;
+    mouth.main_end += main.start;
+    const float length = GetLength(road);
+    return is_road_start ? mouth.road_cut < mouth.main_start : length - mouth.road_cut > mouth.main_end;
+}
+
 /// The edge of the main road as a line
 struct EdgeLine
 {
@@ -203,6 +233,93 @@ static std::vector<Vector3> Resample(std::vector<Vector3> const& line, int count
         result.push_back(line[segment - 1] + (line[segment] - line[segment - 1]) * progress);
     }
     return result;
+}
+
+/// Seen from above, only between the given corners
+static std::vector<std::array<int, 3>> Triangulate(std::vector<Vector3> const& outline)
+{
+    const int count = static_cast<int>(outline.size());
+    std::vector<Vector2> points;
+    for (Vector3 const& point : outline) { points.push_back(Flat(point)); }
+    auto get_area = [&points](int a, int b, int c) { return (points[b] - points[a]).crossProduct(points[c] - points[a]); };
+
+    float outline_area = 0.f;
+    for (int i = 0; i < count; i++) { outline_area += points[i].crossProduct(points[(i + 1) % count]); }
+    const float sign = outline_area >= 0.f ? 1.f : -1.f;
+
+    // Cut off one corner after the other
+    std::vector<std::array<int, 3>> triangles;
+    std::vector<int> rest;
+    for (int i = 0; i < count; i++) { rest.push_back(i); }
+    while (rest.size() > 2)
+    {
+        const size_t size = rest.size();
+        size_t best = size;
+        float best_quality = 0.f;
+        for (size_t i = 0; i < size; i++)
+        {
+            const int a = rest[(i + size - 1) % size], b = rest[i], c = rest[(i + 1) % size];
+            const float area = get_area(a, b, c) * sign;
+            const float longest = std::max({ points[a].squaredDistance(points[b]), points[b].squaredDistance(points[c]), points[c].squaredDistance(points[a]) });
+            const float quality = area / std::max(longest, 1e-6f);
+            if (quality <= best_quality)
+                continue;
+
+            const bool is_free = std::none_of(rest.begin(), rest.end(), [&](int p)
+            {
+                return p != a && p != b && p != c
+                    && get_area(a, b, p) * sign > 1e-4f && get_area(b, c, p) * sign > 1e-4f && get_area(c, a, p) * sign > 1e-4f;
+            });
+            if (is_free)
+            {
+                best = i;
+                best_quality = quality;
+            }
+        }
+        if (best == size)
+            break; // Only corners on a line are left
+
+        triangles.push_back({ rest[(best + size - 1) % size], rest[best], rest[(best + 1) % size] });
+        rest.erase(rest.begin() + best);
+    }
+
+    // Swap the common edge of two triangles where that avoids long thin ones (Delaunay)
+    for (int pass = 0; pass < 10; pass++)
+    {
+        bool is_changed = false;
+        for (size_t i = 0; i < triangles.size(); i++)
+        {
+            for (size_t j = i + 1; j < triangles.size(); j++)
+            {
+                for (int corner = 0; corner < 3; corner++)
+                {
+                    const int a = triangles[i][corner], b = triangles[i][(corner + 1) % 3], c = triangles[i][(corner + 2) % 3];
+                    int d = -1;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        if (triangles[j][k] == c && triangles[j][(k + 1) % 3] == b) { d = triangles[j][(k + 2) % 3]; }
+                    }
+                    if (d == -1 || get_area(a, b, d) * sign <= 1e-4f || get_area(a, d, c) * sign <= 1e-4f)
+                        continue;
+
+                    const Vector2 ab = points[b] - points[a], ac = points[c] - points[a];
+                    const Vector2 db = points[b] - points[d], dc = points[c] - points[d];
+                    const float angle_a = std::atan2(std::abs(ab.crossProduct(ac)), ab.dotProduct(ac));
+                    const float angle_d = std::atan2(std::abs(db.crossProduct(dc)), db.dotProduct(dc));
+                    if (angle_a + angle_d > Ogre::Math::PI + 0.001f)
+                    {
+                        triangles[i] = { a, b, d };
+                        triangles[j] = { a, d, c };
+                        is_changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!is_changed)
+            break;
+    }
+    return triangles;
 }
 
 bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road_blocks, bool is_road_start, ProceduralMouth& mouth)
@@ -338,57 +455,23 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
         }
     }
 
-    // The last row lies on the main road, with a corner wherever that has one
-    std::vector<Vector3> last_row;
-    std::vector<float> fractions;
-    float along = mouth.main_start;
-    for (int i = main_indices[0]; i <= main_indices[1]; i++)
-    {
-        const Vector3 position = GetTarmacEdge(main_blocks[i], mouth.main_side, EDGE_LINE_PART);
-        if (i > main_indices[0])
-        {
-            const float length = Flat(main_blocks[i - 1].position).distance(Flat(main_blocks[i].position));
-            const Vector3 previous = last_row.back();
-            const int steps = std::max(1, static_cast<int>(std::ceil(length / COLUMN_WIDTH)));
-            for (int step = 1; step < steps; step++)
-            {
-                const float progress = static_cast<float>(step) / steps;
-                last_row.push_back(previous + (position - previous) * progress);
-                fractions.push_back((along + length * progress - mouth.main_start) / (mouth.main_end - mouth.main_start));
-            }
-            along += length;
-        }
-        last_row.push_back(position);
-        fractions.push_back((along - mouth.main_start) / (mouth.main_end - mouth.main_start));
-    }
-    fractions.back() = 1.f;
-
-    // From edge to edge the rows are straight, towards the main road they take on its bend
-    mouth.rows.assign(num_rows, std::vector<Vector3>());
+    // The edges must not cross
     for (int row = 0; row < num_rows; row++)
     {
-        const float progress = static_cast<float>(row) / (num_rows - 1);
-        for (size_t column = 0; column < last_row.size(); column++)
-        {
-            const Vector3 straight = mouth.edges[0].inner[row] + (mouth.edges[1].inner[row] - mouth.edges[0].inner[row]) * fractions[column];
-            const Vector3 last_straight = last_row.front() + (last_row.back() - last_row.front()) * fractions[column];
-            mouth.rows[row].push_back(straight + (last_row[column] - last_straight) * (progress * progress));
-        }
+        const Vector2 across = Flat(mouth.edges[1].inner[row]) - Flat(mouth.edges[0].inner[row]);
+        const Vector2 across_road = Flat(mouth.edges[1].inner[0]) - Flat(mouth.edges[0].inner[0]);
+        if (across.dotProduct(across_road) <= 0.f)
+            return false;
     }
 
-    // Folded? Then the bend of the main road is too tight here
-    float orientation = 0.f;
-    for (int row = 0; row + 1 < num_rows; row++)
+    // The surface: up one edge, along the main road with a corner wherever that has one, and down the other edge
+    mouth.outline = mouth.edges[0].inner;
+    for (int i = main_indices[0] + 1; i < main_indices[1]; i++)
     {
-        for (size_t column = 0; column + 1 < last_row.size(); column++)
-        {
-            const Vector2 diagonal = Flat(mouth.rows[row + 1][column + 1]) - Flat(mouth.rows[row][column]);
-            const Vector2 other = Flat(mouth.rows[row + 1][column]) - Flat(mouth.rows[row][column + 1]);
-            const float area = diagonal.crossProduct(other);
-            if (orientation == 0.f) { orientation = area; }
-            if (area * orientation < -1e-4f)
-                return false;
-        }
+        mouth.outline.push_back(GetTarmacEdge(main_blocks[i], mouth.main_side, EDGE_LINE_PART));
     }
-    return true;
+    mouth.outline.insert(mouth.outline.end(), mouth.edges[1].inner.rbegin(), mouth.edges[1].inner.rend());
+    mouth.main_line = { mouth.edges[0].inner.back(), mouth.edges[1].inner.back() };
+    mouth.triangles = Triangulate(mouth.outline);
+    return !mouth.triangles.empty();
 }

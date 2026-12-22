@@ -33,6 +33,9 @@
 
 #include <Ogre.h>
 
+#include <algorithm>
+#include <cmath>
+
 using namespace Ogre;
 using namespace RoR;
 
@@ -338,6 +341,60 @@ void ProceduralRoad::addFacingQuad(std::array<Vector3, 4> const& p, std::array<V
     }
 }
 
+void ProceduralRoad::addPlanarTriangle(std::array<Vector3, 3> const& triangle, Vector3 const& origin, Vector3 const& u_axis, Vector3 const& strip_axis, float v1, float v2)
+{
+    // Split where the texture turns
+    auto get_strip = [&origin, &strip_axis](Vector3 const& p) { return (p - origin).dotProduct(strip_axis); };
+    const std::array<float, 3> strips = { get_strip(triangle[0]), get_strip(triangle[1]), get_strip(triangle[2]) };
+    const int first = static_cast<int>(std::floor(*std::min_element(strips.begin(), strips.end())));
+    const int last = static_cast<int>(std::ceil(*std::max_element(strips.begin(), strips.end())));
+    for (int strip = first; strip < last; strip++)
+    {
+        std::vector<Vector3> polygon(triangle.begin(), triangle.end());
+        for (bool is_lower : {true, false})
+        {
+            auto get_inside = [&](Vector3 const& p) { return is_lower ? get_strip(p) - strip : strip + 1 - get_strip(p); };
+            std::vector<Vector3> clipped;
+            for (size_t i = 0; i < polygon.size(); i++)
+            {
+                Vector3 const& a = polygon[i];
+                Vector3 const& b = polygon[(i + 1) % polygon.size()];
+                const float inside_a = get_inside(a), inside_b = get_inside(b);
+                if (inside_a >= 0.f) { clipped.push_back(a); }
+                if ((inside_a > 0.f && inside_b < 0.f) || (inside_a < 0.f && inside_b > 0.f))
+                {
+                    clipped.push_back(a + (b - a) * (inside_a / (inside_a - inside_b)));
+                }
+            }
+            polygon = clipped;
+        }
+        float area = 0.f;
+        for (size_t i = 2; i < polygon.size(); i++)
+        {
+            area += (polygon[i - 1] - polygon[0]).crossProduct(polygon[i] - polygon[0]).length() * 0.5f;
+        }
+        if (area < 1e-4f)
+            continue;
+
+        // The mesh is made of quads; an odd number of corners gets one more on an edge
+        if (polygon.size() % 2 != 0) { polygon.insert(polygon.begin() + 1, (polygon[0] + polygon[1]) * 0.5f); }
+        auto get_texf = [&](Vector3 const& p)
+        {
+            const float progress = Math::Clamp(get_strip(p) - strip, 0.f, 1.f);
+            return Vector2((p - origin).dotProduct(u_axis), (strip % 2 == 0) ? Math::lerp(v1, v2, progress) : Math::lerp(v2, v1, progress));
+        };
+        for (size_t i = 1; i + 2 < polygon.size(); i += 2)
+        {
+            // Starts at the added corner, so that no triangle is flat
+            Vector3 const& p0 = polygon[1];
+            Vector3 const& p1 = polygon[i + 1];
+            Vector3 const& p2 = polygon[i + 2];
+            Vector3 const& p3 = polygon[(i + 3) % polygon.size()];
+            this->addFacingQuad({ p0, p1, p2, p3 }, { get_texf(p0), get_texf(p1), get_texf(p2), get_texf(p3) }, TextureFit::TEXFIT_ROAD, Vector3::UNIT_Y);
+        }
+    }
+}
+
 void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main)
 {
     // Parts of the texture, see `textureFit()`
@@ -347,23 +404,17 @@ void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut,
     static const float LINE_END = TARMAC_EDGE + (TARMAC_END - TARMAC_EDGE) * ProceduralJunction::EDGE_LINE_PART;
     static const float PLAIN_END = 0.125f; // Tarmac without any marks
 
-    const int num_rows = static_cast<int>(mouth.rows.size());
-
-    // Tarmac
-    float u = 0.f;
-    for (int row = 0; row + 1 < num_rows; row++)
+    // Tarmac: seen from above the texture lies flat, along the main road. Only a narrow part of it has no marks: strips of that, back and forth
+    static const float STRIP_WIDTH = 10.f * (PLAIN_END - LINE_END) / (TARMAC_END - TARMAC_EDGE); // Same scale as a road of usual width
+    const Vector3 origin = mouth.main_line[0];
+    Vector3 along_main = mouth.main_line[1] - origin;
+    along_main.y = 0.f;
+    along_main.normalise();
+    const Vector3 across_main(-along_main.z, 0.f, along_main.x);
+    for (std::array<int, 3> const& triangle : mouth.triangles)
     {
-        std::vector<Vector3> const& near_row = mouth.rows[row];
-        std::vector<Vector3> const& far_row = mouth.rows[row + 1];
-        const float next_u = u + near_row[near_row.size() / 2].distance(far_row[far_row.size() / 2]) / TEXTURE_LENGTH;
-        for (size_t i = 0; i + 1 < near_row.size(); i++)
-        {
-            const float v1 = (i % 2 == 0) ? LINE_END : PLAIN_END; // Back and forth, so that it has no seams
-            const float v2 = (i % 2 == 0) ? PLAIN_END : LINE_END;
-            this->addFacingQuad({ near_row[i], far_row[i], far_row[i + 1], near_row[i + 1] },
-                { Vector2(u, v1), Vector2(next_u, v1), Vector2(next_u, v2), Vector2(u, v2) }, TextureFit::TEXFIT_ROAD, Vector3::UNIT_Y);
-        }
-        u = next_u;
+        this->addPlanarTriangle({ mouth.outline[triangle[0]], mouth.outline[triangle[1]], mouth.outline[triangle[2]] },
+            origin, along_main / TEXTURE_LENGTH, across_main / STRIP_WIDTH, LINE_END, PLAIN_END);
     }
 
     // Edge line and border. The border changes from the shape at the side road to that at the main road.
@@ -390,8 +441,9 @@ void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut,
         const Profile to = get_profile(main[side], edge.outward.back());
         const bool is_curb = from.up[1] > 0.f;
 
+        const int num_rows = static_cast<int>(edge.points.size());
         std::array<Vector3, 4> last_points;
-        std::array<Vector2, 5> last_texf; // The first one is the inner side of the edge line
+        std::array<Vector2, 3> last_texf; // Inner side of the edge line, edge of the tarmac, bottom of the wall
         float along = 0.f;
         for (int row = 0; row < num_rows; row++)
         {
@@ -409,8 +461,8 @@ void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut,
             points[3] = this->baseOf(points[2]);
 
             static const float WALL_SCALE = 0.25f / 4.5f;
-            const std::array<Vector2, 5> texf = {
-                Vector2(along, LINE_END), Vector2(along, TARMAC_EDGE), Vector2(along, 0.036f), Vector2(along, 0.001f),
+            const std::array<Vector2, 3> texf = {
+                Vector2(along, LINE_END), Vector2(along, TARMAC_EDGE),
                 Vector2(along, std::min(1.f, 0.746f + (points[2].y - points[3].y) * WALL_SCALE)) };
             if (row > 0)
             {
@@ -430,13 +482,17 @@ void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut,
                 }
                 else
                 {
+                    // In the order of `addBlock()`: both parts of the texture run outwards
+                    const float last_along = last_texf[0].x;
                     this->addFacingQuad({ last_points[0], points[0], points[1], last_points[1] },
-                        { last_texf[1], texf[1], texf[2], last_texf[2] }, TextureFit::TEXFIT_ROADS2, Vector3::UNIT_Y);
+                        { Vector2(last_along, 0.036f), Vector2(along, 0.036f), Vector2(along, 0.072f), Vector2(last_along, 0.072f) },
+                        TextureFit::TEXFIT_ROADS2, Vector3::UNIT_Y);
                     this->addFacingQuad({ last_points[1], points[1], points[2], last_points[2] },
-                        { last_texf[2], texf[2], texf[3], last_texf[3] }, TextureFit::TEXFIT_ROADS1, Vector3::UNIT_Y);
+                        { Vector2(last_along, 0.001f), Vector2(along, 0.001f), Vector2(along, 0.036f), Vector2(last_along, 0.036f) },
+                        TextureFit::TEXFIT_ROADS1, Vector3::UNIT_Y);
                 }
                 this->addFacingQuad({ last_points[2], points[2], points[3], last_points[3] },
-                    { Vector2(last_texf[0].x, 0.746f), Vector2(along, 0.746f), texf[4], last_texf[4] }, TextureFit::TEXFIT_BRICKWALL, out);
+                    { Vector2(last_texf[0].x, 0.746f), Vector2(along, 0.746f), texf[2], last_texf[2] }, TextureFit::TEXFIT_BRICKWALL, out);
             }
             last_points = points;
             last_texf = texf;

@@ -165,9 +165,9 @@ private:
     void UpdatePreview(TerrainEditorInput const& input);
     Handle FindSnapTarget(TerrainEditorInput const& input) const;
     /// The piece of a road under the mouse, `position` is on its surface
-    static Handle FindPiece(std::vector<ProceduralObjectPtr> const& roads, TerrainEditorInput const& input, Ogre::Vector3& position);
+    static Handle FindPiece(std::vector<ProceduralObjectPtr> const& roads, TerrainEditorInput const& input, Ogre::Vector3& position, Handle const& ignored);
 
-    /// Where the moved or next point would open into the side of another road
+    /// Where the moved or next point would open into the side of a road
     struct JunctionTarget
     {
         ProceduralObjectPtr main;
@@ -175,9 +175,11 @@ private:
         float               half_width = 0.f;
     };
     JunctionTarget FindJunctionTarget(TerrainEditorInput const& input) const;
-    static JunctionTarget GetPlaceOnRoad(ProceduralObjectPtr const& main, Ogre::Vector3 const& position); //!< `main` is empty if there can't be a junction
-    /// Is there enough room? `ignored`: the road as it is now
-    static bool CanJoin(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start, ProceduralObjectPtr const& ignored);
+    /// `main` is empty if there can't be a junction. `ignored_piece`: the one which would join, if it's the same road
+    static JunctionTarget GetPlaceOnRoad(ProceduralObjectPtr const& main, Ogre::Vector3 const& position, int ignored_piece = -1);
+    /// Is there enough room? `current`: the road as it is on the terrain, while `road` may be a preview
+    static bool CanJoin(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start, ProceduralObjectPtr const& current);
+    static int GetEndPiece(ProceduralObjectPtr const& road, bool is_start) { return is_start ? 1 : road->getNumPoints() - 1; }
     void Press(TerrainEditorInput const& input);
     void Drag(TerrainEditorInput const& input);
     void SelectRoad(ProceduralObjectPtr road, int point);
@@ -202,8 +204,10 @@ private:
         ProceduralObjectPtr road;
         RoadState           before;
     };
-    static void AttachEnds(ProceduralObjectPtr road); //!< Exactly to the road which they join; if there's none any more they become plain ends
+    static void AttachEnds(ProceduralObjectPtr road, RoadState const& before); //!< Exactly to the road which they join; if there's none any more they become plain ends
     /// Roads which join the changed ones move along. Adds them to `parts` and where they were to `old_segments`
+    /// The same place between the same two points, else (points were added or removed) `position` itself
+    static Ogre::Vector3 FollowRoad(ProceduralObjectPtr const& before, ProceduralObjectPtr const& after, Ogre::Vector3 const& position, int ignored_piece = -1);
     void MoveJoinedRoads(std::vector<ChangedRoad> const& changed, std::vector<RoadPart>& parts, std::vector<Segment>& old_segments, int depth = 0);
     static void RefreshAll(std::vector<RoadPart> const& parts);
     /// Trees and ground for the changed parts and where road was before

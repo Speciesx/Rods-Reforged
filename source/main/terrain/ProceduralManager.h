@@ -159,7 +159,7 @@ public:
     /// Same, but with the actual type and size where it's automatic
     static std::vector<ProceduralBlock> ComputeResolvedBlocks(ProceduralObjectPtr po);
 
-    /// The road which this end would join, if any
+    /// The road which this end would join, if any. May be the same one, further back
     ProceduralObjectPtr findMainRoad(ProceduralObjectPtr po, bool is_start);
 
     static bool ComputeMouth(ProceduralObjectPtr main, ProceduralObjectPtr road, bool is_road_start, ProceduralMouth& mouth);

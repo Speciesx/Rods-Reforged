@@ -103,6 +103,9 @@ private:
     void addTexturedQuad(std::array<Ogre::Vector3, 4> const& p, Ogre::Vector2 const* texf, TextureFit texfit, bool flip);
     /// Turned so that its front faces `direction`
     void addFacingQuad(std::array<Ogre::Vector3, 4> const& p, std::array<Ogre::Vector2, 4> const& texf, TextureFit texfit, Ogre::Vector3 const& direction);
+    /// Texture projected from above: `u_axis` per repetition, `strip_axis` per strip which goes from `v1` to `v2` or back
+    void addPlanarTriangle(std::array<Ogre::Vector3, 3> const& triangle, Ogre::Vector3 const& origin,
+        Ogre::Vector3 const& u_axis, Ogre::Vector3 const& strip_axis, float v1, float v2);
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
     void createMaterial(); //!< Clones the submesh material and enables RTSS on it.
 

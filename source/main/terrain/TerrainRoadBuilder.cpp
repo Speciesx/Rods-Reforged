@@ -349,10 +349,10 @@ void TerrainRoadBuilder::UpdateHover(TerrainEditorInput const& input)
         roads.assign(1, m_road);
     }
     Vector3 position;
-    m_hovered_piece = FindPiece(roads, input, position);
+    m_hovered_piece = FindPiece(roads, input, position, Handle());
 }
 
-TerrainRoadBuilder::Handle TerrainRoadBuilder::FindPiece(std::vector<ProceduralObjectPtr> const& roads, TerrainEditorInput const& input, Vector3& position)
+TerrainRoadBuilder::Handle TerrainRoadBuilder::FindPiece(std::vector<ProceduralObjectPtr> const& roads, TerrainEditorInput const& input, Vector3& position, Handle const& ignored)
 {
     // Where does the line of sight meet the plane of a segment?
     Handle piece;
@@ -361,6 +361,9 @@ TerrainRoadBuilder::Handle TerrainRoadBuilder::FindPiece(std::vector<ProceduralO
     {
         for (Segment const& segment : GetSegments(road))
         {
+            if (road == ignored.road && segment.point_index == ignored.point)
+                continue;
+
             const Vector3 path = segment.end - segment.start;
             const Ogre::Plane plane(Vector3(-path.z, 0.f, path.x).crossProduct(path), segment.start);
             const std::pair<bool, float> hit = input.ray.intersects(plane);
@@ -456,10 +459,11 @@ static std::vector<TerrainRoadBuilder::Segment> CutSegments(std::vector<TerrainR
     return rest;
 }
 
-TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::GetPlaceOnRoad(ProceduralObjectPtr const& main, Vector3 const& position)
+TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::GetPlaceOnRoad(ProceduralObjectPtr const& main, Vector3 const& position, int ignored_piece)
 {
     JunctionTarget target;
-    const std::vector<ProceduralBlock> blocks = ProceduralManager::ComputeResolvedBlocks(main);
+    std::vector<ProceduralBlock> blocks = ProceduralManager::ComputeResolvedBlocks(main);
+    if (ignored_piece > 0 && !blocks.empty()) { blocks = ProceduralJunction::OtherPieces(blocks, ignored_piece == 1).blocks; }
     if (blocks.size() < 2)
         return target;
 
@@ -486,42 +490,46 @@ TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::FindJunctionTarget(Terrai
         return junction.road->points[junction.is_road_start ? 0 : junction.road->getNumPoints() - 1]->position;
     };
 
+    // The road can also join itself, but not with the piece at this end
+    const bool is_start = (m_drag_point >= 0) ? m_drag_point == 0 : m_builds_at_front;
+    const Handle end_piece = { m_road, GetEndPiece(m_road, is_start), false };
     std::vector<ProceduralObjectPtr> roads = this->GetRoads();
-    roads.erase(std::remove(roads.begin(), roads.end(), m_road), roads.end());
     JunctionTarget target;
     while (!target.main)
     {
         Vector3 position;
-        const Handle piece = FindPiece(roads, input, position);
+        const Handle piece = FindPiece(roads, input, position, end_piece);
         if (!piece.road)
             return JunctionTarget();
 
         // In the mouth of a side road its main road is meant
         const bool is_in_mouth = std::any_of(junctions.begin(), junctions.end(), [&](ProceduralManager::Junction const& junction)
         {
-            return junction.road == piece.road && junction.road != m_road
+            return junction.road == piece.road && (junction.road != m_road || junction.is_road_start != is_start)
                 && Ogre::Vector2(get_end(junction).x - position.x, get_end(junction).z - position.z).length() < junction.mouth->road_cut;
         });
-        if (!is_in_mouth) { target = GetPlaceOnRoad(piece.road, position); }
+        if (!is_in_mouth) { target = GetPlaceOnRoad(piece.road, position, piece.road == m_road ? end_piece.point : -1); }
         roads.erase(std::remove(roads.begin(), roads.end(), piece.road), roads.end());
     }
     for (ProceduralManager::Junction const& junction : junctions)
     {
-        if (junction.main == target.main && junction.road != m_road && get_end(junction).distance(target.position) < SAME_PLACE)
-            return GetPlaceOnRoad(target.main, get_end(junction));
+        if (junction.main == target.main && (junction.road != m_road || junction.is_road_start != is_start)
+            && get_end(junction).distance(target.position) < SAME_PLACE)
+            return GetPlaceOnRoad(target.main, get_end(junction), target.main == m_road ? end_piece.point : -1);
     }
     return target;
 }
 
-bool TerrainRoadBuilder::CanJoin(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start, ProceduralObjectPtr const& ignored)
+bool TerrainRoadBuilder::CanJoin(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start, ProceduralObjectPtr const& current)
 {
     ProceduralMouth mouth;
-    if (!ProceduralManager::ComputeMouth(main, road, is_road_start, mouth))
+    if (!ProceduralManager::ComputeMouth(main == current ? road : main, road, is_road_start, mouth))
         return false;
 
     for (ProceduralManager::Junction const& junction : App::GetGameContext()->GetTerrain()->getProceduralManager()->findJunctions())
     {
-        if (junction.main == main && junction.road != ignored && junction.mouth->main_side == mouth.main_side
+        const bool is_this_one = junction.road == current && junction.is_road_start == is_road_start;
+        if (junction.main == main && !is_this_one && junction.mouth->main_side == mouth.main_side
             && junction.mouth->main_start < mouth.main_end && mouth.main_start < junction.mouth->main_end)
             return false;
     }
@@ -565,7 +573,7 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
     // The points further away don't matter
     RoadState state = CopyState(m_road);
     const size_t count = state.points.size();
-    if (count > 4)
+    if (count > 4 && m_junction_target.main != m_road)
     {
         if (m_builds_at_front)
             state.points.resize(4);
@@ -599,9 +607,10 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
     {
         m_preview.snaps = true;
         const bool is_start = m_builds_at_front && m_road->getNumPoints() > 0;
-        m_preview.is_possible = m_preview.is_possible && CanJoin(m_junction_target.main, road, is_start, nullptr);
+        m_preview.is_possible = m_preview.is_possible && CanJoin(m_junction_target.main, road, is_start, m_road);
         ProceduralMouth mouth;
-        if (m_preview.is_possible && ProceduralManager::ComputeMouth(m_junction_target.main, road, is_start, mouth))
+        if (m_preview.is_possible
+            && ProceduralManager::ComputeMouth(m_junction_target.main == m_road ? road : m_junction_target.main, road, is_start, mouth))
         {
             std::vector<Segment> surface = GetMouthSegments(mouth);
             m_preview.segments = CutSegments(m_preview.segments, is_start ? mouth.road_cut : 0.f, is_start ? 0.f : mouth.road_cut);
@@ -1202,7 +1211,7 @@ void TerrainRoadBuilder::PushChange(ProceduralObjectPtr road, RoadState const& b
 
 void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra)
 {
-    AttachEnds(road);
+    AttachEnds(road, before);
     const RoadState after = CopyState(road);
     m_history.BeginGroup();
     this->PushChange(road, before);
@@ -1256,8 +1265,9 @@ void TerrainRoadBuilder::RefreshAll(std::vector<RoadPart> const& parts)
     }
 }
 
-void TerrainRoadBuilder::AttachEnds(ProceduralObjectPtr road)
+void TerrainRoadBuilder::AttachEnds(ProceduralObjectPtr road, RoadState const& before)
 {
+    ProceduralObjectPtr old_road = MakeRoad(before);
     ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
     for (bool is_start : {true, false})
     {
@@ -1269,8 +1279,19 @@ void TerrainRoadBuilder::AttachEnds(ProceduralObjectPtr road)
         if (end->joined_half_width <= 0.f)
             continue;
 
+        // If it joins itself and was moved elsewhere, the end moves along
+        const int end_piece = GetEndPiece(road, is_start);
+        const int old_end_piece = GetEndPiece(old_road, is_start);
+        if (old_road->getNumPoints() > 2 && (is_start ? old_road->points.front() : old_road->points.back())->position == end->position
+            && ProceduralJunction::FindNearest(ProceduralJunction::OtherPieces(ProceduralManager::ComputeBlocks(old_road), is_start).blocks, end->position).distance < 0.05f)
+        {
+            const Vector3 position = FollowRoad(old_road, road, end->position, old_end_piece);
+            const JunctionTarget place = GetPlaceOnRoad(road, position, end_piece);
+            if (place.main) { end->position = place.position; }
+        }
+
         ProceduralObjectPtr main = manager->findMainRoad(road, is_start);
-        const JunctionTarget target = main ? GetPlaceOnRoad(main, end->position) : JunctionTarget();
+        const JunctionTarget target = main ? GetPlaceOnRoad(main, end->position, main == road ? end_piece : -1) : JunctionTarget();
         end->joined_half_width = target.half_width;
         if (target.main)
         {
@@ -1281,6 +1302,43 @@ void TerrainRoadBuilder::AttachEnds(ProceduralObjectPtr road)
     }
 }
 
+Vector3 TerrainRoadBuilder::FollowRoad(ProceduralObjectPtr const& before, ProceduralObjectPtr const& after, Vector3 const& position, int ignored_piece)
+{
+    if (before->getNumPoints() != after->getNumPoints())
+        return position;
+
+    auto get_piece = [](std::vector<ProceduralBlock> const& blocks, int piece)
+    {
+        std::vector<ProceduralBlock> picked;
+        for (size_t i = 1; i < blocks.size(); i++)
+        {
+            if (blocks[i].point_index != piece)
+                continue;
+            if (picked.empty()) { picked.push_back(blocks[i - 1]); }
+            picked.push_back(blocks[i]);
+        }
+        return picked;
+    };
+    const std::vector<ProceduralBlock> old_blocks = ProceduralManager::ComputeBlocks(before);
+    const std::vector<ProceduralBlock> new_blocks = ProceduralManager::ComputeBlocks(after);
+    float nearest_distance = std::numeric_limits<float>::max();
+    Vector3 new_position = position;
+    for (int piece = 1; piece < before->getNumPoints(); piece++)
+    {
+        const std::vector<ProceduralBlock> old_piece = get_piece(old_blocks, piece);
+        std::vector<ProceduralBlock> new_piece = get_piece(new_blocks, piece);
+        const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(old_piece, position);
+        if (piece == ignored_piece || new_piece.empty() || nearest.distance >= nearest_distance)
+            continue;
+
+        nearest_distance = nearest.distance;
+        const float progress = nearest.along / std::max(ProceduralJunction::GetLength(old_piece), 0.01f);
+        const int index = ProceduralJunction::InsertBlocks(new_piece, { progress * ProceduralJunction::GetLength(new_piece) })[0];
+        new_position = new_piece[index].position;
+    }
+    return new_position;
+}
+
 void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed, std::vector<RoadPart>& parts, std::vector<Segment>& old_segments, int depth)
 {
     static const int MAX_DEPTH = 3; // Two roads may join each other
@@ -1289,14 +1347,10 @@ void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed
     if (depth == MAX_DEPTH)
         return;
 
-    struct Shape
-    {
-        std::vector<ProceduralBlock> before, after;
-    };
-    std::vector<Shape> shapes;
+    std::vector<std::vector<ProceduralBlock>> old_blocks;
     for (ChangedRoad const& road : changed)
     {
-        shapes.push_back({ ProceduralManager::ComputeBlocks(MakeRoad(road.before)), ProceduralManager::ComputeBlocks(road.road) });
+        old_blocks.push_back(ProceduralManager::ComputeBlocks(MakeRoad(road.before)));
     }
 
     std::vector<ChangedRoad> moved;
@@ -1314,9 +1368,9 @@ void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed
             ProceduralJunction::Nearest old_place;
             for (size_t i = 0; i < changed.size(); i++)
             {
-                const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(shapes[i].before, position);
+                const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(old_blocks[i], position);
                 if (changed[i].road != road && nearest.distance < TOLERANCE && nearest.distance < old_place.distance
-                    && nearest.along > END_DISTANCE && nearest.along < ProceduralJunction::GetLength(shapes[i].before) - END_DISTANCE
+                    && nearest.along > END_DISTANCE && nearest.along < ProceduralJunction::GetLength(old_blocks[i]) - END_DISTANCE
                     && std::abs(nearest.position.y - position.y) < ROAD_HEIGHT)
                 {
                     main = static_cast<int>(i);
@@ -1326,35 +1380,12 @@ void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed
             if (main == -1)
                 continue;
 
-            // The same place between the same two points, else (points were added or removed) the nearest one
-            Vector3 new_position = position;
-            Shape const& shape = shapes[main];
-            if (changed[main].before.points.size() == static_cast<size_t>(changed[main].road->getNumPoints()))
-            {
-                const int piece = shape.before[old_place.block].point_index;
-                auto get_piece = [piece](std::vector<ProceduralBlock> const& blocks)
-                {
-                    std::vector<ProceduralBlock> picked;
-                    for (size_t i = 1; i < blocks.size(); i++)
-                    {
-                        if (blocks[i].point_index != piece)
-                            continue;
-                        if (picked.empty()) { picked.push_back(blocks[i - 1]); }
-                        picked.push_back(blocks[i]);
-                    }
-                    return picked;
-                };
-                const std::vector<ProceduralBlock> old_piece = get_piece(shape.before);
-                std::vector<ProceduralBlock> new_piece = get_piece(shape.after);
-                const float progress = ProceduralJunction::FindNearest(old_piece, position).along / std::max(ProceduralJunction::GetLength(old_piece), 0.01f);
-                const int index = ProceduralJunction::InsertBlocks(new_piece, { progress * ProceduralJunction::GetLength(new_piece) })[0];
-                new_position = new_piece[index].position;
-            }
+            const Vector3 new_position = FollowRoad(MakeRoad(changed[main].before), changed[main].road, position);
             JunctionTarget target;
             float nearest_distance = std::numeric_limits<float>::max();
             for (ChangedRoad const& candidate : changed)
             {
-                const JunctionTarget place = GetPlaceOnRoad(candidate.road, new_position);
+                const JunctionTarget place = GetPlaceOnRoad(candidate.road, new_position, candidate.road == road ? GetEndPiece(road, is_start) : -1);
                 const float distance = place.position.distance(new_position);
                 if (place.main && distance < nearest_distance)
                 {
@@ -1451,6 +1482,9 @@ void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std
     {
         for (ProceduralManager::Junction const& junction : group_junctions)
         {
+            if (junction.road == junction.main)
+                continue;
+
             int& rank = ranks[junction.road.GetRef()];
             rank = std::max(rank, ranks[junction.main.GetRef()] + 2);
         }
@@ -1462,27 +1496,35 @@ void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std
         {
             if (junction.road == road) { (junction.is_road_start ? start : end) = junction.mouth->road_cut; }
         }
-        add_beds(CutSegments(GetSegments(road), start, end), beds, false, ranks[road.GetRef()]);
+        const std::vector<Segment> segments = CutSegments(GetSegments(road), start, end);
+        const int rank = ranks[road.GetRef()];
+        int first_piece = 1, last_piece = road->getNumPoints() - 1;
+        for (ProceduralManager::Junction const& junction : junctions)
+        {
+            if (junction.road == road && junction.main == road) // Joins itself: that end counts as a side road
+            {
+                const int piece = GetEndPiece(road, junction.is_road_start);
+                add_beds(Pick(segments, {piece, piece}), beds, false, rank + 2);
+                if (junction.is_road_start) { first_piece++; } else { last_piece--; }
+            }
+        }
+        add_beds(Pick(segments, {first_piece, last_piece}), beds, false, rank);
     }
     for (ProceduralManager::Junction const& junction : group_junctions)
     {
-        // Across the mouth from edge to edge, because it leans and bends with the main road
-        static const size_t COLUMN_STEP = 2;
-        std::vector<Vector3> const& a = junction.mouth->edges[0].points;
-        std::vector<Vector3> const& b = junction.mouth->edges[1].points;
-        const int rank = ranks[junction.road.GetRef()] - 1;
+        ProceduralMouth const& mouth = *junction.mouth;
+        const int rank = ranks[junction.road.GetRef()] + (junction.road == junction.main ? 1 : -1);
         const float half_width = junction.road->points[junction.is_road_start ? 0 : junction.road->getNumPoints() - 1]->bwidth + 0.5f;
-        for (size_t i = 0; i < a.size(); i++)
+        for (std::array<int, 3> const& triangle : mouth.triangles)
         {
-            area.push_back({ a[i] - depth, b[i] - depth, half_width, false, rank });
-            std::vector<Vector3> const& row = junction.mouth->rows[i];
-            Vector3 previous = a[i];
-            for (size_t column = COLUMN_STEP; column + 1 < row.size(); column += COLUMN_STEP)
+            for (int i = 0; i < 3; i++)
             {
-                beds.push_back({ previous - depth, row[column] - depth, half_width, false, rank });
-                previous = row[column];
+                beds.push_back({ mouth.outline[triangle[i]] - depth, mouth.outline[triangle[(i + 1) % 3]] - depth, half_width, false, rank });
             }
-            beds.push_back({ previous - depth, b[i] - depth, half_width, false, rank });
+        }
+        for (size_t i = 0; i < mouth.edges[0].points.size(); i++)
+        {
+            area.push_back({ mouth.edges[0].points[i] - depth, mouth.edges[1].points[i] - depth, half_width, false, rank });
         }
     }
     for (ProceduralObjectPtr const& road : listed_roads)
