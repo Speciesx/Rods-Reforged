@@ -340,6 +340,7 @@ void TerrainEditor::UpdateToolMode(float dt)
             input.cursor = result.position;
             input.cursor_valid = true;
         }
+        input.finish = ImGui::IsMouseClicked(2);
     }
     m_cursor = input.cursor;
     m_is_cursor_valid = input.cursor_valid;

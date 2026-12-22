@@ -57,6 +57,7 @@ struct TerrainEditorInput
     bool          pressed = false;          //!< Left button went down over the terrain in this frame
     bool          double_click = false;     //!< `pressed` for the second time
     bool          held = false;             //!< Left button is held since `pressed`
+    bool          finish = false;           //!< Middle button went down, not on a window
     bool          shift = false;            //!< Inverts the tool
     bool          alt = false;              //!< Picks instead of applying
 

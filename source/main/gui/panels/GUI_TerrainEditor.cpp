@@ -1486,6 +1486,10 @@ void TerrainEditorPanel::DrawHintBar()
         Hint(lmb.c_str(), _LC("TerrainEditor", "set point, pick end or piece"), true);
         Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "move point"));
         Hint("Shift + click", _LC("TerrainEditor", "remove point"));
+        if (GetEditor()->GetRoadBuilder().IsBuilding())
+        {
+            Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "finish road"));
+        }
         break;
     case TerrainEditorMode::TREES:
         Hint(lmb.c_str(), _LC("TerrainEditor", "plant"), true);

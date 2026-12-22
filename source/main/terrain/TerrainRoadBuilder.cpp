@@ -645,6 +645,11 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
         }
         this->UpdateHandles();
     }
+    if (input.finish && m_is_building)
+    {
+        this->FinishRoad();
+        this->UpdateHandles();
+    }
 
     this->UpdateHover(input);
     if (input.pressed)

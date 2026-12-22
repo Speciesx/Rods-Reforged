@@ -84,7 +84,8 @@ public:
     bool UsesBrush() const override { return false; }
 
     ProceduralObjectPtr const& GetCurrentRoad() const { return m_road; }
-    void FinishRoad(); //!< The next click starts a new one
+    void FinishRoad(); //!< The next click starts a new one. Also with the middle mouse button while building
+    bool IsBuilding() const { return m_is_building; } //!< A click on the terrain adds a point to the current road
     void DeleteRoad();
     void DeleteEndPoint(); //!< Where the road is being built
     void DeleteSelectedPiece(); //!< In the middle this leaves two roads
