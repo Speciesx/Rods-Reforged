@@ -61,8 +61,7 @@ bool IsShadowCasterMaterial(const Material& mat)
     const String& name = mat.getName();
     return name == SHADOW_CASTER_MAT || name == NO_SHADOW_CASTER_MAT
         || StringUtil::endsWith(name, ALPHA_CASTER_SUFFIX, false)
-        || StringUtil::endsWith(name, "/ShadowCaster", false)
-        || StringUtil::endsWith(name, "/D3D11ShadowCaster", false);
+        || StringUtil::endsWith(name, "/ShadowCaster", false);
 }
 
 /// Shared caster for everything without an own caster: depth only, with depth bias. Shaded by the RTSS
@@ -169,7 +168,7 @@ bool RTSSManager::SetupShadowCaster(Material& mat)
         if (tech->getSchemeName() != MaterialManager::DEFAULT_SCHEME_NAME || tech->getNumPasses() == 0)
             continue;
 
-        // Keep the author's shadow_caster_material and the D3D11 PagedGeometry casters
+        // Keep the author's shadow_caster_material
         const MaterialPtr& cur = tech->getShadowCasterMaterial();
         if (cur && !StringUtil::endsWith(cur->getName(), ALPHA_CASTER_SUFFIX, false))
             continue;

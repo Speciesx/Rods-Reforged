@@ -39,17 +39,12 @@ inline bool IsActive()
     return rs && rs->getName().find("Direct3D11") != Ogre::String::npos;
 }
 
-/// Render systems whose default shadow caster ignores the alpha test of PagedGeometry foliage (solid leaf quads).
-/// OpenGL 3+ and Vulkan get their alpha tested casters from RTSSManager::SetupShadowCaster() (RTSS shaded) - the
-/// legacy GLSL 1.20 caster below does not compile in the core profile.
+/// The old OpenGL: its default shadow caster ignores the alpha test of PagedGeometry foliage (solid leaf quads). The
+/// render systems with unified shaders get their casters from RTSSManager::SetupShadowCaster(), see PagedShadows.h.
 inline bool NeedsAlphaShadowCaster()
 {
     Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();
-    if (!rs)
-        return false;
-    const Ogre::String& n = rs->getName();
-    return n.find("Direct3D11") != Ogre::String::npos
-        || (n.find("OpenGL") != Ogre::String::npos && n.find("3+") == Ogre::String::npos);
+    return rs && rs->getName().find("OpenGL") != Ogre::String::npos && rs->getName().find("3+") == Ogre::String::npos;
 }
 
 /// Direct3D 9: vs_2_0 for the loop over the lights (PagedLighting.glsl)
@@ -214,7 +209,7 @@ inline void ApplyFragmentProgram(Ogre::Pass* pass)
     RoR::SceneFog::Attach(pass->getFragmentProgramParameters());
 }
 
-/// D3D11: the default shadow caster has no alpha test, so alpha-tested foliage casts solid quads.
+/// The default shadow caster has no alpha test, so alpha-tested foliage casts solid quads.
 /// Gives the technique its own caster material: texture alpha + alpha test, nothing else (depth only).
 inline void ApplyAlphaShadowCaster(Ogre::Technique* tech)
 {
@@ -227,11 +222,11 @@ inline void ApplyAlphaShadowCaster(Ogre::Technique* tech)
     if (src->getAlphaRejectFunction() == CMPF_ALWAYS_PASS || src->getNumTextureUnitStates() == 0)
         return;
 
-    const bool glsl = !IsActive(); // OpenGL: legacy-style GLSL, like the BatchPage vertex shaders
-    const String vsName = glsl ? "Paged_ShadowCaster_VS_glsl" : "Paged_ShadowCaster_VS_d3d11";
-    const String psName = glsl ? "Paged_ShadowCaster_PS_glsl" : "Paged_ShadowCaster_PS_d3d11";
+    // Legacy-style GLSL, like the BatchPage vertex shaders
+    const String vsName = "Paged_ShadowCaster_VS_glsl";
+    const String psName = "Paged_ShadowCaster_PS_glsl";
     HighLevelGpuProgramManager& hmgr = HighLevelGpuProgramManager::getSingleton();
-    if (glsl && !hmgr.getByName(vsName))
+    if (!hmgr.getByName(vsName))
     {
         HighLevelGpuProgramPtr vs = hmgr.createProgram(vsName, ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME, "glsl", GPT_VERTEX_PROGRAM);
         vs->setSource(
@@ -258,37 +253,8 @@ inline void ApplyAlphaShadowCaster(Ogre::Technique* tech)
             "}");
         ps->load();
     }
-    else if (!glsl && !hmgr.getByName(vsName))
-    {
-        HighLevelGpuProgramPtr vs = hmgr.createProgram(vsName, ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME, "hlsl", GPT_VERTEX_PROGRAM);
-        vs->setSource(
-            "float4x4 worldViewProj; \n"
-            "void main(float4 iPos : POSITION, float2 iUv : TEXCOORD0, \n"
-            "\tout float4 oPos : SV_Position, out float2 oUv : TEXCOORD0) \n"
-            "{ \n"
-            "\toPos = mul(worldViewProj, iPos); \n"
-            "\toUv = iUv; \n"
-            "}");
-        vs->setParameter("target", "vs_4_0");
-        vs->setParameter("entry_point", "main");
-        vs->load();
 
-        HighLevelGpuProgramPtr ps = hmgr.createProgram(psName, ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME, "hlsl", GPT_FRAGMENT_PROGRAM);
-        ps->setSource(
-            "Texture2D diffuseMap : register(t0); \n"
-            "SamplerState diffuseSampler : register(s0); \n"
-            "float alphaRef; \n"
-            "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target \n"
-            "{ \n"
-            "\tclip(diffuseMap.Sample(diffuseSampler, uv).a - alphaRef); \n"
-            "\treturn float4(0, 0, 0, 1); \n"
-            "}");
-        ps->setParameter("target", "ps_4_0");
-        ps->setParameter("entry_point", "main");
-        ps->load();
-    }
-
-    const String casterName = tech->getParent()->getName() + "/D3D11ShadowCaster";
+    const String casterName = tech->getParent()->getName() + "/ShadowCaster";
     MaterialPtr caster = MaterialManager::getSingleton().getByName(casterName);
     const bool created = !caster;
     if (!caster)
@@ -303,23 +269,22 @@ inline void ApplyAlphaShadowCaster(Ogre::Technique* tech)
         p->setFragmentProgram(psName);
         p->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
         p->getFragmentProgramParameters()->setNamedConstant("alphaRef", src->getAlphaRejectValue() / 255.f);
-        if (glsl)
-            p->getFragmentProgramParameters()->setNamedConstant("diffuseMap", 0);
+        p->getFragmentProgramParameters()->setNamedConstant("diffuseMap", 0);
     }
     // Must be loaded (compiled) - the shadow renderer uses its best technique directly, an unloaded material has none.
     caster->load();
     if (!caster->getBestTechnique())
     {
-        LogManager::getSingleton().logMessage("[RoR|D3D11] alpha shadow caster '" + casterName + "' has no usable technique - skipped");
+        LogManager::getSingleton().logMessage("[RoR|Gfx] alpha shadow caster '" + casterName + "' has no usable technique - skipped");
         return;
     }
     tech->setShadowCasterMaterial(caster);
     if (created)
-        LogManager::getSingleton().logMessage("[RoR|D3D11] alpha shadow caster created: " + casterName);
+        LogManager::getSingleton().logMessage("[RoR|Gfx] alpha shadow caster created: " + casterName);
     }
     catch (Ogre::Exception& e)
     {
-        LogManager::getSingleton().logMessage("[RoR|D3D11] alpha shadow caster failed: " + e.getFullDescription());
+        LogManager::getSingleton().logMessage("[RoR|Gfx] alpha shadow caster failed: " + e.getFullDescription());
     }
 }
 

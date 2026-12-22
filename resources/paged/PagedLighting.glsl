@@ -25,7 +25,8 @@
 #define PAGED_LIGHT_LOOP
 #endif
 
-vec3 pagedLighting(vec3 pos, vec3 normal)
+// firstLightFactor: 0 = the first light (sun) is in the shadow here, 1 = lit
+vec3 pagedLighting(vec3 pos, vec3 normal, float firstLightFactor)
 {
     vec3 sum = vec3(0.0, 0.0, 0.0);
     PAGED_LIGHT_LOOP for (int i = 0; i < PAGED_MAX_LIGHTS; ++i)
@@ -51,7 +52,7 @@ vec3 pagedLighting(vec3 pos, vec3 normal)
         float cone = clamp((rho - spot.y) / max(spot.x - spot.y, 0.0001), 0.0, 1.0);
         float spotFactor = pow(max(cone, 0.0001), spot.z);
 
-        sum += lightDiffuseColour[i].xyz * (diffuse * attenuation * spotFactor);
+        sum += lightDiffuseColour[i].xyz * (diffuse * attenuation * spotFactor * ((i == 0) ? firstLightFactor : 1.0));
     }
     return sum;
 }

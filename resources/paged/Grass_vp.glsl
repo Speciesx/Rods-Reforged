@@ -31,7 +31,7 @@ OUT(vec4 oColour, TEXCOORD1)
 OUT(float oFogCoord, TEXCOORD2)
 #ifdef LIGHTING
 // lit per pixel, see Default_fp.glsl
-OUT(vec3 oPosition, TEXCOORD3)
+OUT(vec4 oPosition, TEXCOORD3) // w = distance from the camera along its view
 OUT(vec3 oNormal, TEXCOORD4)
 #endif
 
@@ -43,7 +43,6 @@ MAIN_DECLARATION
 
 #ifdef LIGHTING
     // grass is lit like the ground it grows on (normal up)
-    oPosition = vertex.xyz;
     oNormal = vec3(0.0, 1.0, 0.0);
 #endif
 
@@ -90,4 +89,7 @@ MAIN_DECLARATION
     oColour = color;
     oUV = uv0;
     oFogCoord = gl_Position.z;
+#ifdef LIGHTING
+    oPosition = vec4(vertex.xyz, gl_Position.w);
+#endif
 }

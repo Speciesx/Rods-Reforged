@@ -238,6 +238,7 @@ set(SOURCE_FILES
         terrain/paged/PagedGeometry.{h,cpp}
         terrain/paged/PagedD3D11.h
         terrain/paged/PagedGeometryConfig.h
+        terrain/paged/PagedShadows.{h,cpp}
         terrain/paged/PropertyMaps.{h,cpp}
         terrain/paged/RandomTable.h
         terrain/paged/StaticBillboardSet.{h,cpp}

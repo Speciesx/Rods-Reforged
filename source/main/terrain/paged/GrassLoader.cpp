@@ -39,6 +39,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "PagedGeometry.h"
 #include "PagedD3D11.h"
 #include "PagedLighting.h"
+#include "PagedShadows.h"
 #include "PropertyMaps.h"
 #include "RandomTable.h"
 
@@ -1135,7 +1136,7 @@ void GrassLayer::_updateShaders()
 			const String vsName = tmpName.str();
 
 			//Generate a string ID that identifies the material combined with the vertex shader
-			const String matName = material->getName() + "_" + vsName;
+			const String matName = material->getName() + "_" + (lighting ? PagedShadows::GetSignature() : "") + vsName;
 
 			//Check if the desired material already exists (if not, create it)
 			MaterialPtr tmpMat = MaterialManager::getSingleton().getByName(matName);
@@ -1242,7 +1243,7 @@ void GrassLayer::_updateShaders()
 						{
 							vertexProgSource +=
 							// grass is lit like the ground it grows on (normal up)
-							"   oColor = float4(lightAmbient.xyz + pagedLighting(iPosition.xyz, float3(0, 1, 0)), 1.0) * iColor; \n";
+							"   oColor = float4(lightAmbient.xyz + pagedLighting(iPosition.xyz, float3(0, 1, 0), 1.0), 1.0) * iColor; \n";
 						}
 						else
 						{
@@ -1331,7 +1332,7 @@ void GrassLayer::_updateShaders()
 						{
 							vertexProgSource +=
 							// grass is lit like the ground it grows on (normal up)
-							"    color = vec4(lightAmbient.xyz + pagedLighting(gl_Vertex.xyz, vec3(0.0, 1.0, 0.0)), 1.0) * gl_Color; \n";
+							"    color = vec4(lightAmbient.xyz + pagedLighting(gl_Vertex.xyz, vec3(0.0, 1.0, 0.0), 1.0), 1.0) * gl_Color; \n";
 						}
 						else
 						{
@@ -1439,11 +1440,15 @@ void GrassLayer::_updateShaders()
 				String fragmentDefines = "ALPHA_TEST,";
 				if (lighting)
 				{
-					fragmentDefines += "LIGHTING," + PagedLighting::Defines();
+					fragmentDefines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines();
 				}
 				if (!unifiedLanguage.empty() && !PagedD3D11::ApplyUnifiedFragmentProgram(pass, fragmentDefines))
 				{
 					OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log", "GrassLayer::_updateShaders()");
+				}
+				if (lighting)
+				{
+					PagedShadows::SetupReceiver(pass);
 				}
 
 				GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();

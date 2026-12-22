@@ -1,5 +1,5 @@
 OGRE_NATIVE_GLSL_VERSION_DIRECTIVE
-// PagedGeometry pixel shader: texture * vertex colour, per-pixel lighting, alpha test (also for the distance fading), scene fog.
+// PagedGeometry pixel shader: texture * vertex colour, per-pixel lighting and shadows, alpha test (also for the distance fading), scene fog.
 // Unified shader (OgreUnifiedShader.h): GLSL (OpenGL 3+), HLSL and GLSL via glslang (Vulkan).
 
 #include <OgreUnifiedShader.h>
@@ -19,6 +19,11 @@ OGRE_UNIFORMS_BEGIN
     uniform vec4 spotlightParams[PAGED_MAX_LIGHTS];
     uniform vec4 lightAmbient;
 #endif
+#ifdef SHADOWS
+    uniform mat4 shadowMatrix[PSSM_NUM_SPLITS];
+    uniform vec4 shadowSplits;
+    uniform vec4 invShadowMapSize;
+#endif
 OGRE_UNIFORMS_END
 
 SAMPLER2D(texMap, 0);
@@ -27,13 +32,16 @@ SAMPLER2D(texMap, 0);
 #define PAGED_SKIP_FAR_LIGHTS
 #include "PagedLighting.glsl"
 #endif
+#ifdef SHADOWS
+#include "PagedShadows.glsl"
+#endif
 
 MAIN_PARAMETERS
 IN(vec4 oUV, TEXCOORD0)
 IN(vec4 oColour, TEXCOORD1)
 IN(float oFogCoord, TEXCOORD2)
 #ifdef LIGHTING
-IN(vec3 oPosition, TEXCOORD3)
+IN(vec4 oPosition, TEXCOORD3)
 IN(vec3 oNormal, TEXCOORD4)
 #endif
 MAIN_DECLARATION
@@ -47,7 +55,16 @@ MAIN_DECLARATION
     vec4 colour = texColour * saturate(oColour);
 #ifdef LIGHTING
     // no specular; not clamped before the texture is applied, like the materials of vehicles and objects
-    colour.rgb *= lightAmbient.xyz + pagedLighting(oPosition, oNormal / max(length(oNormal), 0.0001));
+    vec3 normal = oNormal / max(length(oNormal), 0.0001);
+    float sunFactor = 1.0;
+#ifdef SHADOWS
+    // only the sun casts shadows, it is the first light; nothing to look up where it doesn't shine
+    if (lightPosition[0].w == 0.0 && dot(normal, lightPosition[0].xyz) > 0.0)
+    {
+        sunFactor = pagedShadow(oPosition.xyz, oPosition.w);
+    }
+#endif
+    colour.rgb *= lightAmbient.xyz + pagedLighting(oPosition.xyz, normal, sunFactor);
 #endif
     // FOG_EXP = 1, FOG_EXP2 = 2, FOG_LINEAR = 3; FOG_NONE (0) keeps the colour
     float32_t dist = abs(oFogCoord);

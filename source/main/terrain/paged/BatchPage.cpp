@@ -28,6 +28,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "BatchedGeometry.h"
 #include "PagedD3D11.h"
 #include "PagedLighting.h"
+#include "PagedShadows.h"
 
 
 using namespace Ogre;
@@ -356,7 +357,7 @@ void BatchPage::_updateShaders()
             {
 					//Perform lighting calculations (no specular)
 					vertexProgSource +=
-					"	float4 lit = float4(lightAmbient.xyz + pagedLighting(iPosition.xyz, normal), 1.0); \n";
+					"	float4 lit = float4(lightAmbient.xyz + pagedLighting(iPosition.xyz, normal, 1.0), 1.0); \n";
 					if (subBatch->m_pVertexData->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != NULL)
 						vertexProgSource += "oColor = lit * iColor; \n";
 					else
@@ -413,7 +414,7 @@ void BatchPage::_updateShaders()
 				{
 					//Perform lighting calculations (no specular)
 					vertexProgSource +=
-					"   vec4 lit = vec4(lightAmbient.xyz + pagedLighting(gl_Vertex.xyz, gl_Normal), 1.0); \n";
+					"   vec4 lit = vec4(lightAmbient.xyz + pagedLighting(gl_Vertex.xyz, gl_Normal, 1.0), 1.0); \n";
 					if (subBatch->m_pVertexData->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != NULL)
 					{
 						vertexProgSource += "   gl_FrontColor = lit * gl_Color; \n";
@@ -486,6 +487,10 @@ void BatchPage::_updateShaders()
 		Ogre::StringStream materialSignature;
 		materialSignature << "BatchMat|";
 		materialSignature << ptrMat->getName() << "|";
+		if (lightingEnabled)
+		{
+			materialSignature << PagedShadows::GetSignature();
+		}
 		if (m_bFadeEnabled)
       {
 			materialSignature << m_fVisibleDist << "|";
@@ -498,6 +503,8 @@ void BatchPage::_updateShaders()
       {
 			//Clone the material
 			generatedMaterial = ptrMat->clone(materialSignature.str());
+
+			PagedShadows::SetupCaster(*generatedMaterial);
 
 			//And apply the fade shader
 			for (unsigned short t = 0, tCnt = generatedMaterial->getNumTechniques(); t < tCnt; ++t)
@@ -520,11 +527,15 @@ void BatchPage::_updateShaders()
                      String defines = isAlphaTested ? "ALPHA_TEST," : "";
                      if (lightingEnabled)
                      {
-                        defines += "LIGHTING," + PagedLighting::Defines();
+                        defines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines();
                      }
                      if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, defines))
                      {
                         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log", "BatchPage::_updateShaders()");
+                     }
+                     if (lightingEnabled)
+                     {
+                        PagedShadows::SetupReceiver(pass);
                      }
                   }
                }
