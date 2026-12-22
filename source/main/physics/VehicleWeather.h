@@ -23,6 +23,10 @@
 
 #include "ForwardDeclarations.h"
 
+#include <Ogre.h>
+
+#include <vector>
+
 namespace RoR {
 
 /// @addtogroup Physics
@@ -47,7 +51,15 @@ public:
 private:
     void UpdateSnow(SkyXManager& sky, float speed, float dt);
     void UpdateGrip(SkyXManager& sky);
+    void PressSnow(Actor& actor, SnowTracks& tracks, float dt);
 
+    struct WheelContact
+    {
+        Ogre::Vector3 position = Ogre::Vector3::ZERO;
+        float         age = 1.0e6f;      //!< Seconds
+    };
+
+    std::vector<WheelContact> m_wheel_contacts; //!< The last ones
     WeatherGrip m_grip;
     float       m_roof_check_time = 0.f; //!< Until the next one, seconds
     float       m_snow = 0.f;

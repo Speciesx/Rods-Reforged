@@ -8,6 +8,7 @@
 #define WET_REFLECTANCE 0.04
 #define WET_ROUGHNESS 0.35      // These materials don't tell theirs
 #define PUDDLE_ROUGHNESS 0.06
+#define SNOW_HEIGHT 0.03         // Only what tracks look like, the surface stays where it is
 
 // `water`: see RoR_WaterAt()
 void RoR_WetSurface(
@@ -18,6 +19,8 @@ void RoR_WetSurface(
                 in float lyingSnow,
                 in sampler2D rainShelter,
                 in f32vec4 shelterArea,
+                in sampler2D snowTracks,
+                in f32vec4 tracksArea,
                 in vec4 ambient,
                 in samplerCube skyLight,
                 in f32mat4 inverseView,
@@ -51,6 +54,13 @@ void RoR_WetSurface(
     waterHere.x *= smoothstep(-0.3, 0.6, up) * openSky;
     waterHere.y *= openSky;
     float snow = RoR_SnowAt(lyingSnow * openSky, water, pos, up);
+    vec3 track = vec3(0.0, 0.0, 0.0);
+    if (snow > 0.0)
+    {
+        track = RoR_SnowTrack(snowTracks, tracksArea, SNOW_HEIGHT * lyingSnow, inverseView, pos);
+        snow *= 1.0 - 0.5 * track.x;
+        normal = normalize(normal + mul(FULL_VEC4(track.y, 0.0, track.z, 0.0), inverseView).xyz * snow);
+    }
     vec3 amount = RoR_WaterAt(waterHere, pos, up, 0.9);
     float wetness = amount.x;
     float puddle = amount.y;
@@ -98,5 +108,5 @@ void RoR_WetSurface(
     }
 
     colour.rgb = colour.rgb * mix(1.0 - 0.36 * wetness, 0.45, puddle) + reflection * (max(wetness, puddle) * (1.0 - amount.z));
-    colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(irradiance), snow);
+    colour.rgb = mix(colour.rgb, RoR_SnowColour(track.x) * saturate(irradiance), snow);
 }

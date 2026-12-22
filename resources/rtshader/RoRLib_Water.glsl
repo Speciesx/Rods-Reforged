@@ -80,6 +80,46 @@ float RoR_SnowAt(in float snow, in f32vec4 water, in f32vec3 pos, in float up)
     return smoothstep(pattern, pattern + 0.35, amount);
 }
 
+// How much the snow is pressed down, 0 - 1. The texture repeats itself. `area`: see `SnowTracks::GetArea()`
+float RoR_TrackAt(in sampler2D snowTracks, in f32vec4 area, in f32vec2 pos)
+{
+    return texture2DLod(snowTracks, fract(pos * area.z), 0.0).x;
+}
+
+// Tracks in the snow, `depth` meters deep. Returns x = pressed, yz = the slope of the snow there.
+// Looks along the view into the snow for where it meets the ground of the track.
+vec3 RoR_SnowTrack(in sampler2D snowTracks, in f32vec4 area, in float depth, in f32mat4 inverseView, in f32vec3 pos)
+{
+    f32vec2 fromCentre = abs(pos.xz - area.xy) * area.z;
+    float near = 1.0 - smoothstep(0.4, 0.46, max(fromCentre.x, fromCentre.y));
+    if (near <= 0.0)
+    {
+        return vec3(0.0, 0.0, 0.0);
+    }
+    f32vec3 view = pos - mul(inverseView, FULL_VEC4(0.0, 0.0, 0.0, 1.0)).xyz;
+    f32vec2 stepAlong = view.xz * (depth / (8.0 * max(-view.y, 0.12 * length(view))));
+    f32vec2 p = pos.xz + (RoR_ValueNoise(pos.xz * 11.0) - 0.5) * 0.05; // Crumbled edges
+    float level = 0.0;
+    for (int i = 0; i < 8; ++i)
+    {
+        if (RoR_TrackAt(snowTracks, area, p) > level)
+        {
+            level += 0.125;
+            p += stepAlong;
+        }
+    }
+    float e = 0.1; // One point of the map
+    float dx = RoR_TrackAt(snowTracks, area, p + vec2(e, 0.0)) - RoR_TrackAt(snowTracks, area, p - vec2(e, 0.0));
+    float dz = RoR_TrackAt(snowTracks, area, p + vec2(0.0, e)) - RoR_TrackAt(snowTracks, area, p - vec2(0.0, e));
+    return vec3(RoR_TrackAt(snowTracks, area, p), dx * depth / (2.0 * e), dz * depth / (2.0 * e)) * near;
+}
+
+// Pressed snow is thinner and darker
+vec3 RoR_SnowColour(in float pressed)
+{
+    return SNOW_COLOUR * (1.0 - 0.22 * pressed);
+}
+
 // Returns x = wetness, y = puddle, z = under the surface of the sea, all 0 - 1.
 // `water`: x = wetness and y = puddles from the rain, z = height of the sea, w = how far above it the waves wet the shore.
 // `up` is the vertical part of the normal. Everything uses the same pattern, so a puddle goes on where the road meets the ground.

@@ -23,8 +23,10 @@
 #include "Collisions.h"
 #include "GameContext.h"
 #include "SkyXManager.h"
+#include "SnowTracks.h"
 #include "Terrain.h"
 
+#include <algorithm>
 #include <limits>
 
 using namespace RoR;
@@ -49,6 +51,45 @@ void VehicleWeather::Update(Actor& actor, float dt)
 
     this->UpdateSnow(*sky, actor.getSpeed(), dt);
     this->UpdateGrip(*sky);
+    if (sky->GetLyingSnow() > 0.05f && !m_is_under_roof)
+    {
+        this->PressSnow(actor, sky->GetSnowTracks(), dt);
+    }
+}
+
+void VehicleWeather::PressSnow(Actor& actor, SnowTracks& tracks, float dt)
+{
+    const float MAX_GAP = 0.15f; // Seconds. The few nodes of a rolling wheel don't touch the ground all the time
+    const float MAX_STEP = 6.f;  // Meters, more is a reset
+
+    m_wheel_contacts.resize(actor.ar_num_wheels);
+    for (int i = 0; i < actor.ar_num_wheels; i++)
+    {
+        wheel_t const& wheel = actor.ar_wheels[i];
+        WheelContact& last = m_wheel_contacts[i];
+        last.age += dt;
+        const bool has_contact = std::any_of(wheel.wh_nodes, wheel.wh_nodes + wheel.wh_num_nodes,
+            [](node_t const* node) { return node->nd_has_ground_contact; });
+        if (!has_contact || wheel.wh_axis_node_0 == nullptr || wheel.wh_axis_node_1 == nullptr)
+            continue;
+
+        const Ogre::Vector3 axle = wheel.wh_axis_node_1->AbsPosition - wheel.wh_axis_node_0->AbsPosition;
+        const Ogre::Vector3 position = (wheel.wh_axis_node_0->AbsPosition + wheel.wh_axis_node_1->AbsPosition) * 0.5f;
+        const bool is_rolling = last.age < MAX_GAP && last.position.squaredDistance(position) < MAX_STEP * MAX_STEP;
+        tracks.Press(is_rolling ? last.position : position, position, axle, std::max(axle.length(), 0.1f), 0.6f * wheel.wh_radius);
+        last.position = position;
+        last.age = 0.f;
+    }
+
+    // Crawler tracks, skids, wrecks
+    for (int i = 0; i < actor.ar_num_nodes; i++)
+    {
+        node_t const& node = actor.ar_nodes[i];
+        if (node.nd_has_ground_contact && !node.nd_tyre_node && !node.nd_rim_node)
+        {
+            tracks.Press(node.AbsPosition, node.AbsPosition, Ogre::Vector3::UNIT_X, 0.3f, 0.3f);
+        }
+    }
 }
 
 void VehicleWeather::UpdateSnow(SkyXManager& sky, float speed, float dt)

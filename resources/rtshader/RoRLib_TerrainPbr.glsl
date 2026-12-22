@@ -68,7 +68,8 @@ void RoR_TerrainNormal(in sampler2D globalNormal, in f32vec2 uv, in mat3 normalM
 
 #ifdef TERRAIN_SKY
 // `water`: see RoR_WaterAt(). Damp ground is darker and glossier, puddles lie in the hollows of level ground, snow covers it.
-void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShelter, in f32vec4 shelterArea, in f32vec3 groundNormal, in f32vec3 viewPos, in f32mat4 inverseView,
+void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShelter, in f32vec4 shelterArea,
+                      in sampler2D snowTracks, in f32vec4 tracksArea, in float snowHeight, in f32vec3 groundNormal, in f32vec3 viewPos, in f32mat4 inverseView,
                       inout vec4 colour, inout vec3 orm, inout f32vec3 normal)
 {
     f32vec3 pos = RoR_WorldPosition(inverseView, viewPos);
@@ -91,9 +92,17 @@ void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShe
         normal = normalize(mix(normal, groundNormal, puddle * 0.97));
 
         float snow = RoR_SnowAt(lyingSnow * openSky, water, pos, worldNormal.y);
-        colour.rgb = mix(colour.rgb, SNOW_COLOUR * coverage, snow);
-        orm = mix(orm, vec3(1.0, 0.75, 0.0) * coverage, snow);
+        vec3 track = vec3(0.0, 0.0, 0.0);
+        TERRAIN_BRANCH if (snow > 0.0)
+        {
+            // A bit deeper than the snow was raised, see RoRLib_SnowHeight.glsl
+            track = RoR_SnowTrack(snowTracks, tracksArea, max(1.25 * snowHeight, 0.03 * lyingSnow), inverseView, pos);
+            snow *= 1.0 - 0.5 * track.x;
+        }
+        colour.rgb = mix(colour.rgb, RoR_SnowColour(track.x) * coverage, snow);
+        orm = mix(orm, vec3(1.0 - 0.3 * track.x, 0.75, 0.0) * coverage, snow);
         normal = normalize(mix(normal, groundNormal, snow * 0.8));
+        normal = normalize(normal + mul(FULL_VEC4(track.y, 0.0, track.z, 0.0), inverseView).xyz * snow);
     }
 }
 #endif

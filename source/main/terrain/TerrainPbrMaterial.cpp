@@ -24,6 +24,7 @@
 #include "RainShelter.h"
 #include "SkyLight.h"
 #include "SkyXManager.h"
+#include "SnowTracks.h"
 #include "Terrain.h"
 
 #include <Ogre.h>
@@ -87,6 +88,10 @@ public:
             exact->setAddressingMode(TAM_CLAMP);
             exact->setFiltering(TFO_NONE);
             add_unit(sky->GetRainShelter().GetTexture())->setSampler(exact);
+            SamplerPtr repeating = TextureManager::getSingleton().createSampler();
+            repeating->setAddressingMode(TAM_WRAP);
+            repeating->setFiltering(TFO_BILINEAR);
+            add_unit(sky->GetSnowTracks().GetTexture())->setSampler(repeating);
             m_has_sky = true;
         }
         return true;
@@ -179,8 +184,14 @@ public:
             m_ground_water = ps_program->resolveParameter(GCT_FLOAT4, "groundWater");
             m_snow = ps_program->resolveParameter(GCT_FLOAT1, "lyingSnow");
             m_shelter_area = ps_program->resolveParameter(GCT_FLOAT4, "shelterArea");
+            m_tracks_area = ps_program->resolveParameter(GCT_FLOAT4, "tracksArea");
+            const int shelter_unit = unit++;
+            const int tracks_unit = unit++;
+            ParameterPtr vs_snow_height = this->AddSnowHeight(vs_program, vs_position, shelter_unit);
             stage.callFunction("RoR_TerrainWater", { In(m_ground_water), In(m_snow),
-                In(ps_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", unit++)), In(m_shelter_area), In(ground_normal), In(view_position), In(inverse_view),
+                In(ps_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", shelter_unit)), In(m_shelter_area),
+                In(ps_program->resolveParameter(GCT_SAMPLER2D, "snowTracks", tracks_unit)), In(m_tracks_area),
+                In(ps_main->resolveInputParameter(vs_snow_height)), In(ground_normal), In(view_position), In(inverse_view),
                 InOut(colour), InOut(orm), InOut(view_normal) });
         }
 
@@ -221,7 +232,11 @@ public:
         sky->MarkWeatherTexturesUsed();
         m_snow->setGpuParameter(sky->GetLyingSnow());
         m_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
+        m_tracks_area->setGpuParameter(sky->GetSnowTracks().GetArea());
         m_ground_water->setGpuParameter(sky->GetWaterForShaders());
+        m_vs_snow->setGpuParameter(sky->GetLyingSnow());
+        m_vs_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
+        m_vs_ground_water->setGpuParameter(sky->GetWaterForShaders());
     }
 
     void UpdateLayerSizes()
@@ -239,6 +254,27 @@ public:
     }
 
 private:
+    /// @return How far the snow lifts the picture of the ground there
+    ParameterPtr AddSnowHeight(Program* vs_program, ParameterPtr const& position, int shelter_unit)
+    {
+        Function* vs_main = vs_program->getMain();
+        ParameterPtr height = vs_main->resolveOutputParameter(Parameter::SPC_CUSTOM_CONTENT_BEGIN, GCT_FLOAT1);
+        m_vs_snow = vs_program->resolveParameter(GCT_FLOAT1, "lyingSnow");
+        m_vs_shelter_area = vs_program->resolveParameter(GCT_FLOAT4, "shelterArea");
+        m_vs_ground_water = vs_program->resolveParameter(GCT_FLOAT4, "groundWater");
+        const float spacing = Math::Clamp(2.f * m_terrain->getWorldSize() / (m_terrain->getSize() - 1), 2.f, 10.f); // Of the second level of detail
+        vs_program->addDependency("RoRLib_SnowHeight");
+        vs_main->getStage(FFP_VS_LIGHTING).callFunction("RoR_SnowHeight", {
+            In(vs_program->resolveParameter(GpuProgramParameters::ACT_WORLD_MATRIX)),
+            In(vs_program->resolveParameter(GpuProgramParameters::ACT_VIEWPROJ_MATRIX)),
+            In(vs_program->resolveParameter(GpuProgramParameters::ACT_CAMERA_POSITION)), In(position), In(m_vs_ground_water), In(m_vs_snow),
+            In(vs_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", shelter_unit)), In(m_vs_shelter_area),
+            In(vs_program->resolveParameter(GCT_SAMPLER2D, "globalNormal", m_first_unit)),
+            In(vs_main->resolveOutputParameter(Parameter::SPC_TEXTURE_COORDINATE0, GCT_FLOAT2)), In(spacing),
+            InOut(vs_main->resolveOutputParameter(Parameter::SPC_POSITION_PROJECTIVE_SPACE)), Out(height) });
+        return height;
+    }
+
     const Ogre::Terrain*             m_terrain = nullptr;
     TerrainPbrMaterial const*        m_material = nullptr;
     int                              m_light_count = 0;
@@ -246,7 +282,9 @@ private:
     bool                             m_has_sky = false;
     UniformParameterPtr              m_snow;
     UniformParameterPtr              m_shelter_area; //!< See `RainShelter::GetArea()`
+    UniformParameterPtr              m_tracks_area; //!< See `SnowTracks::GetArea()`
     UniformParameterPtr              m_ground_water; //!< See `SkyXManager::GetWaterForShaders()`
+    UniformParameterPtr              m_vs_snow, m_vs_shelter_area, m_vs_ground_water; //!< The same for the vertex shader
     std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
 };
 
@@ -264,7 +302,7 @@ static const int MAX_SHADOW_MAPS = 4; // See `RTSSManager::SetupRTSS()`
 
 static int CountTextures(int num_layers)
 {
-    return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + 2 + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each, sky, rain shelter
+    return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + 3 + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each, sky, rain shelter, snow tracks
 }
 
 TerrainPbrMaterial::TerrainPbrMaterial(OTCDocument const& spec, std::string const& resource_group)

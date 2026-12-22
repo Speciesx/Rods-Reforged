@@ -35,6 +35,7 @@
 #include "SkyLight.h"
 #include "SkyXRainParticles.h"
 #include "SkyXWeatherAudio.h"
+#include "SnowTracks.h"
 #include "Terrain.h"
 #include "TerrainGeometryManager.h"
 
@@ -148,6 +149,7 @@ SkyXManager::~SkyXManager()
     // Must happen before SkyX is removed (unregisters from the clouds and the lightning manager)
     mSkyLight.reset();
     mRainShelter.reset();
+    mSnowTracks.reset();
     SceneSnow::Set(0.f); // The next map may have no SkyX
     this->UpdateUnderwaterView(false);
     mWeatherAudio.reset();
@@ -215,6 +217,16 @@ bool SkyXManager::update(float dt, float audio_dt)
 		mWaterForShaders.z = water->GetStaticWaterHeight();
 		mWaterForShaders.w = WET_SHORE + 0.6f * Ogre::Math::Clamp(water->GetHydraxMaxWaveAmplitude(), 0.f, 1.5f);
 	}
+	if (mSnowTracks != nullptr)
+	{
+		const float SECONDS_TO_FILL_TRACKS = 120.f; // In heavy snowfall
+		if (mLyingSnow <= 0.01f)
+		{
+			mSnowTracks->Clear();
+		}
+		mSnowTracks->Fill(mSnowfall * (audio_dt < 0.f ? dt : audio_dt) / SECONDS_TO_FILL_TRACKS);
+		mSnowTracks->Update(camPos);
+	}
 	if (mRainShelter != nullptr)
 	{
 		mRainShelter->Update(dt, camPos);
@@ -243,6 +255,15 @@ RainShelter& SkyXManager::GetRainShelter()
 		mRainShelter.reset(new RainShelter(App::GetGfxScene()->GetSceneManager()));
 	}
 	return *mRainShelter;
+}
+
+SnowTracks& SkyXManager::GetSnowTracks()
+{
+	if (mSnowTracks == nullptr)
+	{
+		mSnowTracks.reset(new SnowTracks());
+	}
+	return *mSnowTracks;
 }
 
 void SkyXManager::MarkWeatherTexturesUsed()

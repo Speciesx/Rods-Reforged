@@ -183,6 +183,7 @@ namespace RoR
     struct SkinDocument;
     class  SkinManager;
     class  SkyXManager;
+    class  SnowTracks;
     class  SlideNode;
     class  Sound;
     class  SoundManager;

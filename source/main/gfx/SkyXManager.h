@@ -32,6 +32,7 @@ namespace RoR {
 
 class RainShelter;
 class SkyLight;
+class SnowTracks;
 class SkyXWeatherAudio;
 class SkyXRainParticles;
 
@@ -121,6 +122,8 @@ public:
 	SkyLight& GetSkyLight();
 	/// Where rain and snow don't get to, created on first use
 	RainShelter& GetRainShelter();
+	/// What vehicles leave in the lying snow, created on first use
+	SnowTracks& GetSnowTracks();
 	void MarkWeatherTexturesUsed(); //!< To be called whenever something with them is drawn
 
 	/// Water on the ground, roads and terrain objects, 0 - 1. Rain wets the ground first and fills puddles later, both dry up again.
@@ -167,6 +170,7 @@ protected:
 
 	std::unique_ptr<SkyLight> mSkyLight;
 	std::unique_ptr<RainShelter> mRainShelter;
+	std::unique_ptr<SnowTracks> mSnowTracks;
 
 	void UpdateGroundWater(float dt);
 	float mGroundWetness = 0.f;
