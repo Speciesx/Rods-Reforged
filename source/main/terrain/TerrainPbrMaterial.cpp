@@ -20,6 +20,10 @@
 
 #include "Application.h"
 #include "ContentManager.h"
+#include "GameContext.h"
+#include "SkyLight.h"
+#include "SkyXManager.h"
+#include "Terrain.h"
 
 #include <Ogre.h>
 #include <RTShaderSystem/OgreRTShaderSystem.h>
@@ -72,6 +76,14 @@ public:
         {
             add_unit(m_material->GetTextureArray(static_cast<TerrainPbrMaterial::TextureKind>(kind)));
         }
+        if (SkyXManager* sky = App::GetGameContext()->GetTerrain()->getSkyXManager())
+        {
+            SamplerPtr smooth = TextureManager::getSingleton().createSampler();
+            smooth->setAddressingMode(TAM_CLAMP);
+            smooth->setFiltering(TFO_TRILINEAR);
+            add_unit(sky->GetSkyLight().GetTexture())->setSampler(smooth);
+            m_has_sky = true;
+        }
         return true;
     }
 
@@ -86,6 +98,10 @@ public:
         vs_program->addDependency("FFPLib_Transform");
         ps_program->addDependency("RoRLib_TerrainPbr");
         ps_program->addPreprocessorDefines("LIGHT_COUNT=" + std::to_string(m_light_count));
+        if (m_has_sky)
+        {
+            ps_program->addPreprocessorDefines("TERRAIN_SKY");
+        }
         if (App::gfx_ground_variation->getBool())
         {
             ps_program->addPreprocessorDefines("TERRAIN_VARIATION");
@@ -150,10 +166,25 @@ public:
         stage.callFunction("RoR_TerrainNormal", { In(global_normal), In(uv),
             In(ps_program->resolveParameter(GpuProgramParameters::ACT_NORMAL_MATRIX)), In(layer_normal), Out(view_normal), Out(ground_normal) });
 
+        UniformParameterPtr sky, inverse_view;
+        if (m_has_sky)
+        {
+            sky = ps_program->resolveParameter(GCT_SAMPLERCUBE, "skyLight", unit++);
+            inverse_view = ps_program->resolveParameter(GpuProgramParameters::ACT_INVERSE_VIEW_MATRIX);
+            m_ground_water = ps_program->resolveParameter(GCT_FLOAT2, "groundWater");
+            stage.callFunction("RoR_TerrainWater", { In(m_ground_water), In(ground_normal), In(view_position), In(inverse_view),
+                InOut(colour), InOut(orm), InOut(view_normal) });
+        }
+
         std::vector<Operand> lighting;
         if (ParameterPtr shadow_factor = ps_main->getLocalParameter("lShadowFactor"))
         {
             lighting.push_back(In(shadow_factor));
+        }
+        if (m_has_sky)
+        {
+            lighting.push_back(In(sky));
+            lighting.push_back(In(inverse_view));
         }
         for (ParameterPtr const& parameter : { colour, orm, view_normal, ground_normal, view_position })
         {
@@ -170,6 +201,17 @@ public:
         lighting.push_back(Out(ps_main->resolveOutputParameter(Parameter::SPC_COLOR_DIFFUSE)));
         stage.callFunction("RoR_TerrainLighting", lighting);
         return true;
+    }
+
+    void updateGpuProgramsParams(Renderable* renderable, const Pass* pass, const AutoParamDataSource* source, const LightList* lights) override
+    {
+        TerrainPtr const& terrain = App::GetGameContext()->GetTerrain();
+        if (!m_has_sky || terrain == nullptr || terrain->getSkyXManager() == nullptr)
+            return;
+
+        SkyXManager* sky = terrain->getSkyXManager();
+        sky->GetSkyLight().MarkUsed();
+        m_ground_water->setGpuParameter(Vector2(sky->GetGroundWetness(), sky->GetPuddles()));
     }
 
     void UpdateLayerSizes()
@@ -191,6 +233,8 @@ private:
     TerrainPbrMaterial const*        m_material = nullptr;
     int                              m_light_count = 0;
     int                              m_first_unit = 0;
+    bool                             m_has_sky = false;
+    UniformParameterPtr              m_ground_water; //!< Wetness, puddles
     std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
 };
 
@@ -208,7 +252,7 @@ static const int MAX_SHADOW_MAPS = 4; // See `RTSSManager::SetupRTSS()`
 
 static int CountTextures(int num_layers)
 {
-    return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each
+    return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + 1 + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each, sky
 }
 
 TerrainPbrMaterial::TerrainPbrMaterial(OTCDocument const& spec, std::string const& resource_group)

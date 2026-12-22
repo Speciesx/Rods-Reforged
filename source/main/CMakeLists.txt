@@ -46,6 +46,7 @@ set(SOURCE_FILES
         gfx/SceneFog.h
         gfx/SimBuffers.{h,cpp}
         gfx/Skidmark.{h,cpp}
+        gfx/SkyLight.{h,cpp}
         gfx/SkyXManager.{h,cpp}
         gfx/SkyXRainParticles.{h,cpp}
         gfx/SkyXWeatherAudio.{h,cpp}

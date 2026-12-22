@@ -737,6 +737,25 @@ void SkyControlsPanel::Draw()
                 }
             }
 
+            // Only the physically based ground gets wet
+            if (skyx_mgr != nullptr)
+            {
+                bool auto_wet = skyx_mgr->IsGroundWaterAutomatic();
+                if (ImGui::Checkbox(_LC("SkySettings", "Rain wets the ground (PBR maps)"), &auto_wet))
+                {
+                    skyx_mgr->SetGroundWaterAutomatic(auto_wet);
+                }
+                float wetness_pct = skyx_mgr->GetGroundWetness() * 100.f;
+                float puddles_pct = skyx_mgr->GetPuddles() * 100.f;
+                bool changed = ImGui::SliderFloat(_LC("SkySettings", "Ground wetness:"), &wetness_pct, 0.f, 100.f, "%.0f %%");
+                changed |= ImGui::SliderFloat(_LC("SkySettings", "Puddles:"), &puddles_pct, 0.f, 100.f, "%.0f %%");
+                if (changed)
+                {
+                    skyx_mgr->SetGroundWaterAutomatic(false);
+                    skyx_mgr->SetGroundWater(wetness_pct / 100.f, puddles_pct / 100.f);
+                }
+            }
+
             float speed = (prec != nullptr) ? prec->getSpeed() : 0.85f;
             if (ImGui::SliderFloat(_LC("SkySettings", "Falling speed:"), &speed, 0.05f, 2.f, "%.2f") && prec != nullptr)
             {

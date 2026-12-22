@@ -30,6 +30,7 @@ along with Rigs of Rods.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace RoR {
 
+class SkyLight;
 class SkyXWeatherAudio;
 class SkyXRainParticles;
 
@@ -115,6 +116,17 @@ public:
 	void SetNightBrightness(float value) { mNightBrightness = std::max(0.f, value); }
 	float GetNightBrightness() const { return mNightBrightness; }
 
+	/// The sky as a light source for physically based materials, created with the first one
+	SkyLight& GetSkyLight();
+
+	/// Water on physically based ground, 0 - 1. Rain wets the ground first and fills puddles later, both dry up again.
+	float GetGroundWetness() const { return mGroundWetness; }
+	float GetPuddles() const { return mPuddles; }
+	void SetGroundWater(float wetness, float puddles) { mGroundWetness = wetness; mPuddles = puddles; }
+	/// If not automatic, the ground stays as it is.
+	void SetGroundWaterAutomatic(bool v) { mGroundWaterAutomatic = v; }
+	bool IsGroundWaterAutomatic() const { return mGroundWaterAutomatic; }
+
 	/// Restores the sky settings that the map (terrn2/SkyX config) created the sky with.
 	void ResetToMapDefaults();
 
@@ -143,6 +155,14 @@ protected:
 
 	/// Rain/wind/thunder sounds
 	std::unique_ptr<SkyXWeatherAudio> mWeatherAudio;
+
+	std::unique_ptr<SkyLight> mSkyLight;
+
+	void UpdateGroundWater(float dt);
+	float mGroundWetness = 0.f;
+	float mPuddles = 0.f;
+	bool mGroundWaterAutomatic = true;
+	bool mGroundWaterStarted = false; //!< Maps which start with rain are wet already
 
 	/// 3D rain streaks around the camera
 	std::unique_ptr<SkyXRainParticles> mRainParticles;

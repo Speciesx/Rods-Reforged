@@ -30,6 +30,7 @@
 #include "GameContext.h"
 #include "GfxScene.h"
 #include "HydraxWater.h"
+#include "SkyLight.h"
 #include "SkyXRainParticles.h"
 #include "SkyXWeatherAudio.h"
 #include "Terrain.h"
@@ -142,7 +143,8 @@ SkyXManager::SkyXManager(Ogre::String configFile)
 
 SkyXManager::~SkyXManager()
 {
-    // Must happen before SkyX is removed (unregisters from the lightning manager)
+    // Must happen before SkyX is removed (unregisters from the clouds and the lightning manager)
+    mSkyLight.reset();
     this->UpdateUnderwaterView(false);
     mWeatherAudio.reset();
     mRainParticles.reset();
@@ -199,7 +201,67 @@ bool SkyXManager::update(float dt, float audio_dt)
 	if (!mUwActive)
 		this->UpdateAltitudeFog(camPos);
 	mSkyX->getPrecipitationController()->setScreenEffectShelter(mRainParticles->GetShelter());
+
+	this->UpdateGroundWater(audio_dt < 0.f ? dt : audio_dt);
+	if (mSkyLight != nullptr)
+	{
+		const float elevation = 0.5f - 0.5f * getMainLightDirection().y;
+		mSkyLight->Update(dt, App::GetCameraManager()->GetCamera(), GetCaelumFogColour(elevation) * GetNightScale(1.f - elevation));
+	}
 	return true;
+}
+
+SkyLight& SkyXManager::GetSkyLight()
+{
+	if (mSkyLight == nullptr)
+	{
+		mSkyLight.reset(new SkyLight(mSkyX, App::GetGfxScene()->GetSceneManager(), mSkyLightColour));
+	}
+	return *mSkyLight;
+}
+
+void SkyXManager::UpdateGroundWater(float dt)
+{
+	if (!mGroundWaterAutomatic)
+		return;
+
+	const float SECONDS_TO_WET = 40.f;      // In heavy rain
+	const float SECONDS_TO_FILL = 150.f;    // Puddles, also in heavy rain
+	const float SECONDS_TO_EMPTY = 200.f;   // Puddles
+	const float SECONDS_TO_DRY = 200.f;     // The ground, once the puddles are nearly gone
+
+	SkyX::PrecipitationController* prec = mSkyX->getPrecipitationController();
+	const std::string texture = prec->getTextureName();
+	const bool is_frozen = texture.find("snow") != std::string::npos || texture.find("icecrystals") != std::string::npos;
+	const float rain = is_frozen ? 0.f : Ogre::Math::Clamp(prec->getIntensity(), 0.f, 1.f);
+
+	// Drizzle leaves damp ground, and only heavy rain fills all the puddles
+	const float wetness = std::min(1.f, rain * 3.f);
+	const float puddles = rain;
+	if (!mGroundWaterStarted)
+	{
+		mGroundWaterStarted = true;
+		mGroundWetness = wetness;
+		mPuddles = puddles;
+		return;
+	}
+
+	if (mPuddles < puddles)
+	{
+		mPuddles = std::min(puddles, mPuddles + dt * rain / SECONDS_TO_FILL);
+	}
+	else
+	{
+		mPuddles = std::max(puddles, mPuddles - dt / SECONDS_TO_EMPTY);
+	}
+	if (mGroundWetness < wetness)
+	{
+		mGroundWetness = std::min(wetness, mGroundWetness + dt * wetness / SECONDS_TO_WET);
+	}
+	else if (mPuddles < 0.1f)
+	{
+		mGroundWetness = std::max(wetness, mGroundWetness - dt / SECONDS_TO_DRY);
+	}
 }
 
 void SkyXManager::UpdateAltitudeFog(const Ogre::Vector3& camPos)
@@ -534,6 +596,8 @@ void SkyXManager::ResetToMapDefaults()
 	prec->setColour(d.precipColour);
 	prec->setSpeed(d.precipSpeed);
 	prec->setIntensity(d.precipIntensity);
+	mGroundWaterAutomatic = true;
+	mGroundWaterStarted = false;
 	mBasicController->setLatitude(d.latitude);
 	mBasicController->setDayOfYear(d.dayOfYear);
 	mBasicController->setAstronomical(d.astronomical);

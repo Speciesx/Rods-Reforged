@@ -18,8 +18,8 @@
 #define TERRAIN_REFLECTANCE 0.04    // Of anything that isn't metal
 #define TERRAIN_MAX_HIGHLIGHT 5.0   // Of the sun in water: it may shine, but not turn whole puddles white
 #define TERRAIN_BUMP_LIGHT 3.0      // How much brighter than level ground a bump can be
+#define TERRAIN_SKY_BLUR 5.0        // Mipmap for the roughest ground: 4 x 4 pixels per face
 
-#ifdef TERRAIN_VARIATION
 // Dave Hoskins, "Hash without Sine"
 float RoR_Hash(in f32vec2 p)
 {
@@ -37,7 +37,6 @@ float RoR_ValueNoise(in f32vec2 p)
     return mix(mix(RoR_Hash(cell), RoR_Hash(cell + vec2(1.0, 0.0)), f.x),
                mix(RoR_Hash(cell + vec2(0.0, 1.0)), RoR_Hash(cell + vec2(1.0, 1.0)), f.x), f.y);
 }
-#endif
 
 // From the top layer down: `rest` is what the layers above leave visible. Hidden layers cost nothing.
 void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, in sampler2DArray ormTex,
@@ -86,6 +85,41 @@ void RoR_TerrainNormal(in sampler2D globalNormal, in f32vec2 uv, in mat3 normalM
     groundNormal = normalize(mul(normalMatrix, n)); // Without the bumps of the layers
 }
 
+#ifdef TERRAIN_SKY
+// `water`: x = wetness, y = puddles, both 0 - 1. Damp ground is darker and glossier, puddles lie in the hollows of level ground.
+void RoR_TerrainWater(in vec2 water, in vec3 groundNormal, in f32vec3 viewPos, in mat4 inverseView,
+                      inout vec4 colour, inout vec3 orm, inout vec3 normal)
+{
+    TERRAIN_BRANCH if (water.x + water.y > 0.0)
+    {
+        float coverage = max(colour.a, TERRAIN_MIN_COVERAGE);
+        float occlusion = orm.x / coverage;
+        float roughness = orm.y / coverage;
+
+        f32vec2 pos = mul(inverseView, vec4(viewPos, 1.0)).xz; // World, in meters
+        float slope = mul(inverseView, vec4(groundNormal, 0.0)).y;
+        float height = 0.55 * RoR_ValueNoise(pos * 0.13) + 0.25 * RoR_ValueNoise(pos * 0.61 + 3.7) + 0.2 * occlusion;
+        float level = mix(0.3, 0.52, water.y) * smoothstep(0.96, 0.998, slope); // Runs off from 16 to 4 degrees
+        float puddle = smoothstep(0.0, 0.05, level - height + 0.025) * saturate(water.y * 10.0);
+
+        // Water fills the pores: the rougher the ground, the darker it gets
+        colour.rgb *= mix(1.0 - 0.45 * water.x * roughness, 0.45, puddle);
+        roughness = mix(roughness * (1.0 - 0.5 * water.x), 0.06, puddle);
+        orm = vec3(mix(occlusion, 1.0, puddle), roughness, orm.z / coverage * (1.0 - puddle)) * coverage;
+        normal = normalize(mix(normal, groundNormal, puddle * 0.97));
+    }
+}
+
+// What the ground reflects of the sky. The mipmaps are blurred like a rough surface does it.
+vec3 RoR_TerrainSky(in samplerCube skyLight, in mat4 inverseView, in vec3 normal, in vec3 view, in float roughness)
+{
+    vec3 dir = mix(reflect(-view, normal), normal, roughness * roughness * roughness * roughness);
+    dir = mul(inverseView, vec4(dir, 0.0)).xyz;
+    dir.y = max(dir.y, 0.02); // There is only sky, no ground
+    return textureCubeLod(skyLight, normalize(vec3(dir.x, dir.y, -dir.z)), TERRAIN_SKY_BLUR * roughness * (2.0 - roughness)).rgb;
+}
+#endif
+
 // Karis 2014, "Physically Based Shading on Mobile"
 vec3 RoR_EnvironmentReflectance(in vec3 f0, in float roughness, in float NoV)
 {
@@ -99,6 +133,10 @@ vec3 RoR_EnvironmentReflectance(in vec3 f0, in float roughness, in float NoV)
 void RoR_TerrainLighting(
 #ifdef SHADOWLIGHT_COUNT
                 in float shadowFactor[SHADOWLIGHT_COUNT],
+#endif
+#ifdef TERRAIN_SKY
+                in samplerCube skyLight,
+                in mat4 inverseView,
 #endif
                 in vec4 colour,
                 in vec3 orm,
@@ -124,7 +162,12 @@ void RoR_TerrainLighting(
     float a2 = a * a;
 
     vec3 diffuse = ambient.rgb * surface.x;
-    vec3 specular = ambient.rgb * surface.x * RoR_EnvironmentReflectance(f0, roughness, NoV);
+#ifdef TERRAIN_SKY
+    vec3 surroundings = RoR_TerrainSky(skyLight, inverseView, normal, view, roughness);
+#else
+    vec3 surroundings = ambient.rgb;
+#endif
+    vec3 specular = surroundings * surface.x * RoR_EnvironmentReflectance(f0, roughness, NoV);
 
     for (int i = 0; i < LIGHT_COUNT; ++i)
     {
