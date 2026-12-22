@@ -221,6 +221,7 @@ set(SOURCE_FILES
         terrain/TerrainEditorTool.{h,cpp}
         terrain/TerrainPainter.{h,cpp}
         terrain/TerrainObjectPlacer.{h,cpp}
+        terrain/TerrainExporter.{h,cpp}
         terrain/TerrainPicker.{h,cpp}
         terrain/TerrainTreePainter.{h,cpp}
         terrain/TerrainRoadBuilder.{h,cpp}
@@ -253,6 +254,7 @@ set(SOURCE_FILES
         utils/Utils.{h,cpp}
         utils/Vec3.h
         utils/WriteTextToTexture.{h,cpp}
+        utils/ZipWriter.{h,cpp}
         utils/memory/RefCountingObject.h
         utils/memory/RefCountingObjectPtr.h
         utils/bbcode/BBDocument.{h,cpp}

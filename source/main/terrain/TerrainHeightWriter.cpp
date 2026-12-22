@@ -265,14 +265,13 @@ bool RoR::WriteTerrainData(std::string const& resource_group, bool write_heights
     return true;
 }
 
-bool RoR::RenameTerrainProject(std::string const& resource_group, std::string const& name)
+bool RoR::RenameTerrainProject(std::string const& resource_group, std::string const& source_filename, std::string const& name)
 {
-    const std::string source = App::GetGameContext()->GetTerrain()->getCacheEntry()->fname;
     try
     {
         std::string terrn2;
         std::string section;
-        for (std::string const& line : SplitLines(ReadTextFile(source, resource_group)))
+        for (std::string const& line : SplitLines(ReadTextFile(source_filename, resource_group)))
         {
             std::string trimmed = line;
             Ogre::StringUtil::trim(trimmed);

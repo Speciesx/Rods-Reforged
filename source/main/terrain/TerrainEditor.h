@@ -42,6 +42,8 @@ class TerrainTool;
 class TerrainTreePainter;
 struct TerrainBrush;
 struct TerrainEditorBox;
+struct TerrainExportRequest;
+struct TerrainPackage;
 struct TObjTreeInstance;
 
 enum class TerrainEditorMode { SELECT, SHAPE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS };
@@ -106,8 +108,15 @@ public:
     void UpdateInputEvents(float dt);
     void WriteSeparateOutputFile(); //!< Writes 'editor_out.log' to 'config' directory - original solution, still used for zipped terrains.
     bool WriteEditsToTobjFiles(std::string const& resource_group); //!< Updates the TOBJ files of a terrain project.
-    void SaveChanges(); //!< Writes heights and objects; a zipped terrain goes into a new project.
+    bool SaveChanges(); //!< Writes heights and objects; a zipped terrain goes into a new project.
+    void RequestSaveAs(std::string const& name) { m_new_project_name = name; m_is_save_as_requested = true; } //!< The next save makes a new project, which is then the one being edited
+    bool Export(TerrainExportRequest const& request); //!< Saves, then packs the terrain with its content into a ZIP file
+    TerrainPackage CollectPackage(); //!< What `Export()` would pack
+    CacheEntryPtr GetSavedEntry() const; //!< Where changes are saved: the project, or the loaded terrain
+    bool IsReadOnly() const; //!< A zipped terrain which wasn't saved as a project yet
+    void ShowObject(std::string const& instance_name); //!< Selects it and moves the camera there
     static std::string CreateFlatMap(); //!< Makes a flat terrain project; returns the .terrn2 file name, empty on failure.
+    static std::vector<std::string> GetRecentTerrains(); //!< File names for `CacheSystem::FindEntryByFilename()`, the latest first
     static bool IsTogglePressed(); //!< EV_COMMON_TOGGLE_TERRAIN_EDITOR, told apart from Ctrl+Z on all keyboard layouts
     /// Turns the selection about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
     void RotateSelection(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
@@ -163,6 +172,7 @@ private:
     void Deactivate();         //!< The current tool
     void UpdateToolMode(float dt);
     void UpdateHistoryKeys();
+    void UpdateFileKeys();
     void CommitTransform();    //!< Makes an undo step if the selected object was moved or rotated since the last one
     void UpdateHighlight();    //!< Makes the selected static object glow
     void TrackTransform();     //!< Takes the current place of the selected object as the starting point
@@ -171,7 +181,9 @@ private:
     bool SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename);
     bool SaveAsProject();
 
-    std::string         m_project_name;          //!< Project created from this zipped terrain, empty before the first save
+    std::string         m_project_name;          //!< Project created from this terrain, empty before the first save
+    CacheEntryPtr       m_project_entry;
+    bool                m_is_save_as_requested = false;
 
     std::string         m_new_project_name;
 

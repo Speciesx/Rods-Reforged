@@ -35,6 +35,7 @@
 #include "Terrain.h"
 #include "ProceduralManager.h"
 #include "TerrainEditorTool.h"
+#include "TerrainExporter.h"
 #include "TerrainGeometryManager.h"
 #include "TerrainHeightWriter.h"
 #include "TerrainObjectManager.h"
@@ -171,10 +172,33 @@ void TerrainEditor::OnObjectRemoved(TerrainEditorObjectID_t id)
         m_selected_object_id--;
 }
 
+std::vector<std::string> TerrainEditor::GetRecentTerrains()
+{
+    return Ogre::StringUtil::split(App::app_recent_editor_terrains->getStr(), "|");
+}
+
+static void RememberRecentTerrain(CacheEntryPtr const& entry)
+{
+    const size_t max_count = 8;
+    const std::string filename = App::GetCacheSystem()->GetQualifiedFilename(entry);
+    std::string list = filename;
+    size_t count = 1;
+    for (std::string const& other : TerrainEditor::GetRecentTerrains())
+    {
+        if (other != filename && count < max_count)
+        {
+            list += "|" + other;
+            count++;
+        }
+    }
+    App::app_recent_editor_terrains->setStr(list);
+}
+
 void TerrainEditor::Enter()
 {
     m_placer->GetObjectNames(); // Takes a moment, better now than on the first use
     m_is_camera_switched = App::GetCameraManager()->StartFreeCamera();
+    RememberRecentTerrain(this->GetSavedEntry());
 }
 
 void TerrainEditor::Leave()
@@ -276,7 +300,7 @@ void TerrainEditor::UpdateToolMode(float dt)
 
     TerrainEditorInput input;
     ImGuiIO& io = ImGui::GetIO();
-    const bool save_prompt = App::GetGuiManager()->TerrainEditorWindow.IsSavePromptOpen();
+    const bool save_prompt = App::GetGuiManager()->TerrainEditorWindow.IsDialogOpen();
     if (!save_prompt && !io.WantCaptureMouse && !App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Right))
     {
         const ImVec2 mouse = io.MousePos / io.DisplaySize;
@@ -315,7 +339,7 @@ void TerrainEditor::UpdateHistoryKeys()
 {
     if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED
         || ImGui::GetIO().WantCaptureKeyboard // Ctrl+Z in a text field
-        || App::GetGuiManager()->TerrainEditorWindow.IsSavePromptOpen()
+        || App::GetGuiManager()->TerrainEditorWindow.IsDialogOpen()
         || !IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL)
         || !App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(OIS::KC_Z)))
     {
@@ -325,6 +349,31 @@ void TerrainEditor::UpdateHistoryKeys()
         m_is_redo_requested = true;
     else
         m_is_undo_requested = true;
+}
+
+/// See the 'Map' menu
+void TerrainEditor::UpdateFileKeys()
+{
+    GUI::TerrainEditorPanel& panel = App::GetGuiManager()->TerrainEditorWindow;
+    if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED || ImGui::GetIO().WantCaptureKeyboard
+        || panel.IsDialogOpen() || !IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL))
+    {
+        return;
+    }
+    InputEngine* input = App::GetInputEngine();
+    if (input->isKeyDownValueBounce(OIS::KC_N))
+        panel.RequestNewMap();
+    else if (input->isKeyDownValueBounce(OIS::KC_O))
+        panel.OpenLoadDialog();
+    else if (input->isKeyDownValueBounce(OIS::KC_E))
+        panel.OpenExportDialog();
+    else if (input->isKeyDownValueBounce(OIS::KC_S))
+    {
+        if (IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT))
+            panel.OpenSaveDialog(/*save_as:*/true);
+        else
+            panel.Save();
+    }
 }
 
 void TerrainEditor::HandleRequests()
@@ -365,6 +414,7 @@ void TerrainEditor::HandleRequests()
 void TerrainEditor::UpdateInputEvents(float dt)
 {
     this->UpdateHistoryKeys();
+    this->UpdateFileKeys();
     this->HandleRequests(); // From the GUI and keyboard
 
     // Rebuilding the vegetation is too slow to do while the ground is being shaped
@@ -653,10 +703,10 @@ void TerrainEditor::WriteSeparateOutputFile()
 
 static const char* SAVE_RESOURCE_GROUP = "TerrainEditorSaveRG";
 
-void TerrainEditor::SaveChanges()
+bool TerrainEditor::SaveChanges()
 {
     if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED)
-        return;
+        return false;
 
     if (TerrainTool* tool = this->GetActiveTool())
     {
@@ -665,9 +715,11 @@ void TerrainEditor::SaveChanges()
     this->CommitTransform();
 
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
-    const bool saved = (terrain->getCacheEntry()->resource_bundle_type == "FileSystem")
+    const bool is_in_place = !m_is_save_as_requested && !m_project_entry && !this->IsReadOnly();
+    const bool saved = is_in_place
         ? this->SaveIntoResourceGroup(terrain->getTerrainFileResourceGroup(), terrain->getCacheEntry()->fname)
         : this->SaveAsProject();
+    m_is_save_as_requested = false;
 
     if (saved)
     {
@@ -675,6 +727,107 @@ void TerrainEditor::SaveChanges()
             ? _L("Terrain files have been updated")
             : fmt::format(fmt::runtime(_L("Saved as project '{}', load it from the terrain selector")), m_project_name);
         App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE, message);
+    }
+    return saved;
+}
+
+CacheEntryPtr TerrainEditor::GetSavedEntry() const
+{
+    return m_project_entry ? m_project_entry : App::GetGameContext()->GetTerrain()->getCacheEntry();
+}
+
+bool TerrainEditor::IsReadOnly() const
+{
+    return this->GetSavedEntry()->resource_bundle_type != "FileSystem";
+}
+
+TerrainPackage TerrainEditor::CollectPackage()
+{
+    CacheEntryPtr entry = this->GetSavedEntry();
+    return CollectTerrainPackage(entry->resource_bundle_path, entry->resource_bundle_type);
+}
+
+bool TerrainEditor::Export(TerrainExportRequest const& request)
+{
+    const std::string title = _LC("TerrainEditor", "Export map as ZIP");
+    const std::string zip_path = PathCombine(PathCombine(App::sys_user_dir->getStr(), "mods"), request.filename);
+
+    // The map or one of its vehicles may be from the file which is about to be replaced
+    bool is_in_use = App::GetGameContext()->GetTerrain()->getCacheEntry()->resource_bundle_path == zip_path;
+    for (ActorPtr& actor : App::GetGameContext()->GetActorManager()->GetActors())
+    {
+        is_in_use |= actor->getUsedActorEntry() && actor->getUsedActorEntry()->resource_bundle_path == zip_path;
+    }
+    if (is_in_use)
+    {
+        App::GetGuiManager()->ShowMessageBox(title.c_str(), _LC("TerrainEditor", "This file is in use at the moment. Choose another name."));
+        return false;
+    }
+
+    if (m_history->HasUnsavedChanges())
+    {
+        if (this->IsReadOnly())
+        {
+            m_new_project_name = request.filename.substr(0, request.filename.rfind('.'));
+        }
+        if (!this->SaveChanges())
+        {
+            App::GetGuiManager()->ShowMessageBox(title.c_str(), _LC("TerrainEditor", "The map could not be saved, so nothing was exported. See the console for details."));
+            return false;
+        }
+    }
+
+    const TerrainPackage package = this->CollectPackage();
+    std::vector<std::string> problems;
+    App::GetCacheSystem()->ForgetBundle(zip_path);
+    CreateFolder(PathCombine(App::sys_user_dir->getStr(), "mods"));
+    const bool written = WriteTerrainPackage(package, request, zip_path, problems);
+    if (FileExists(zip_path))
+    {
+        App::GetCacheSystem()->ParseSingleZip(zip_path); // Available without a restart
+    }
+
+    for (TerrainPackage::Problem const& problem : package.problems)
+    {
+        problems.push_back(problem.text);
+    }
+    std::string text = written
+        ? fmt::format(fmt::runtime(_LC("TerrainEditor", "The map was packed into '{}'.")), zip_path)
+        : std::string(_LC("TerrainEditor", "The ZIP file could not be written."));
+    const size_t max_lines = 12;
+    for (size_t i = 0; i < std::min(problems.size(), max_lines); i++)
+    {
+        text += (i == 0 ? "\n\n- " : "\n- ") + problems[i];
+    }
+    if (problems.size() > max_lines)
+    {
+        text += fmt::format("\n... +{}", problems.size() - max_lines);
+    }
+    for (std::string const& problem : problems)
+    {
+        LOG("[RoR|TerrainEditor] Export: " + problem);
+    }
+    App::GetGuiManager()->ShowMessageBox(title.c_str(), text.c_str());
+    return written;
+}
+
+void TerrainEditor::ShowObject(std::string const& instance_name)
+{
+    TerrainEditorObjectPtrVec const& objects = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
+    for (int i = 0; i < static_cast<int>(objects.size()); i++)
+    {
+        if (objects[i]->instance_name != instance_name)
+            continue;
+
+        this->SetMode(TerrainEditorMode::SELECT);
+        this->SetSelectedObjectByID(i);
+        App::GetCameraManager()->StartFreeCamera();
+        const TerrainEditorBox bounds = this->GetSelectionBox();
+        const float distance = std::max(10.f, static_cast<float>(bounds.box.getSize().length()) * 1.5f);
+        const Vector3 target = objects[i]->getPosition();
+        App::GetCameraManager()->GetCameraNode()->setPosition(target + Vector3(0.f, 0.5f, 0.8f) * distance);
+        App::GetCameraManager()->GetCameraNode()->lookAt(target, Ogre::Node::TS_WORLD);
+        return;
     }
 }
 
@@ -710,8 +863,9 @@ bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std
 bool TerrainEditor::SaveAsProject()
 {
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
-    CacheEntryPtr project;
-    const bool is_new = m_project_name.empty();
+    const bool is_new = !m_project_entry || m_is_save_as_requested;
+    CacheEntryPtr project = m_project_entry;
+    const CacheEntryPtr source = this->GetSavedEntry(); // Has the changes saved so far
     std::string name = m_project_name;
     if (is_new)
     {
@@ -729,12 +883,8 @@ bool TerrainEditor::SaveAsProject()
         CreateProjectRequest request;
         request.cpr_type = CreateProjectRequestType::DEFAULT;
         request.cpr_name = name;
-        request.cpr_source_entry = terrain->getCacheEntry();
+        request.cpr_source_entry = source;
         project = App::GetCacheSystem()->CreateProject(&request);
-    }
-    else
-    {
-        project = App::GetCacheSystem()->FindEntryByFilename(LT_Terrain, /*partial:*/false, name + ".terrn2");
     }
 
     if (!project)
@@ -755,9 +905,11 @@ bool TerrainEditor::SaveAsProject()
         resources.createResourceGroup(SAVE_RESOURCE_GROUP, /*inGlobalPool:*/false);
         resources.addResourceLocation(project_path, "FileSystem", SAVE_RESOURCE_GROUP, /*recursive:*/false, /*readOnly:*/false);
 
-        if (!is_new || RenameTerrainProject(SAVE_RESOURCE_GROUP, name))
+        if (!is_new || RenameTerrainProject(SAVE_RESOURCE_GROUP, source->fname, name))
         {
             m_project_name = name;
+            m_project_entry = project;
+            RememberRecentTerrain(project);
             saved = this->SaveIntoResourceGroup(SAVE_RESOURCE_GROUP, name + ".terrn2");
         }
     }

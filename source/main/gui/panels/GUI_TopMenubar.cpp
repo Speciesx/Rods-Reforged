@@ -167,6 +167,7 @@ void TopMenubar::Draw(float dt)
         }
     }
 
+    std::string map_title =         _LC("TopMenubar", "Map");
     std::string sim_title =         _LC("TopMenubar", "Simulation");
     std::string actors_title = fmt::format("{} ({})", _LC("TopMenubar", "Vehicles"), num_playable_actors);
     std::string savegames_title =   _LC("TopMenubar", "Saves");
@@ -182,6 +183,16 @@ void TopMenubar::Draw(float dt)
         ImGui::CalcTextSize(savegames_title.c_str()).x +
         ImGui::CalcTextSize(settings_title.c_str()).x +
         ImGui::CalcTextSize(tools_title.c_str()).x;
+
+    if (this->IsMenuEnabled(TopMenu::TOPMENU_MAP))
+    {
+        menubar_num_buttons += 1;
+        menubar_content_width += ImGui::CalcTextSize(map_title.c_str()).x;
+    }
+    else if (m_open_menu == TopMenu::TOPMENU_MAP)
+    {
+        m_open_menu = TopMenu::TOPMENU_NONE; // Left the editor
+    }
 
     if (this->IsMenuEnabled(TopMenu::TOPMENU_AI))
     {
@@ -223,8 +234,22 @@ void TopMenubar::Draw(float dt)
         ai_menu = false;
     }
 
-    // The 'simulation' button
     ImVec2 window_pos = ImGui::GetWindowPos();
+
+    // The 'map' button - only in the terrain editor
+    ImVec2 map_cursor = ImVec2(0, 0);
+    if (this->IsMenuEnabled(TopMenu::TOPMENU_MAP))
+    {
+        map_cursor = ImGui::GetCursorPos();
+        ImGui::Button(map_title.c_str());
+        if ((m_open_menu != TopMenu::TOPMENU_MAP) && ImGui::IsItemHovered())
+        {
+            m_open_menu = TopMenu::TOPMENU_MAP;
+        }
+        ImGui::SameLine();
+    }
+
+    // The 'simulation' button
     ImVec2 sim_cursor = ImGui::GetCursorPos();
     ImGui::Button(sim_title.c_str());
     if ((m_open_menu != TopMenu::TOPMENU_SIM) && ImGui::IsItemHovered())
@@ -316,6 +341,25 @@ void TopMenubar::Draw(float dt)
     ActorPtr current_actor = App::GetGameContext()->GetPlayerActor();
     switch (m_open_menu)
     {
+    case TopMenu::TOPMENU_MAP:
+        menu_pos.y = window_pos.y + map_cursor.y + MENU_Y_OFFSET * ImGui::GetFontSize();
+        menu_pos.x = map_cursor.x + window_pos.x - ImGui::GetStyle().WindowPadding.x;
+        ImGui::SetNextWindowPos(menu_pos);
+        if (ImGui::Begin(_LC("TopMenubar", "Map menu"), nullptr, static_cast<ImGuiWindowFlags_>(flags)))
+        {
+            if (App::GetGuiManager()->TerrainEditorWindow.DrawMapMenu())
+            {
+                m_open_menu = TopMenu::TOPMENU_NONE;
+            }
+
+            m_open_menu_hoverbox_min = menu_pos - MENU_HOVERBOX_PADDING * ImGui::GetFontSize();
+            m_open_menu_hoverbox_max.x = menu_pos.x + ImGui::GetWindowWidth() + MENU_HOVERBOX_PADDING.x * ImGui::GetFontSize();
+            m_open_menu_hoverbox_max.y = menu_pos.y + ImGui::GetWindowHeight() + MENU_HOVERBOX_PADDING.y * ImGui::GetFontSize();
+            App::GetGuiManager()->RequestGuiCaptureKeyboard(ImGui::IsWindowHovered());
+            ImGui::End();
+        }
+        break;
+
     case TopMenu::TOPMENU_SIM:
         menu_pos.y = window_pos.y + sim_cursor.y + MENU_Y_OFFSET * ImGui::GetFontSize();
         menu_pos.x = sim_cursor.x + window_pos.x - ImGui::GetStyle().WindowPadding.x;
@@ -2092,6 +2136,20 @@ void TopMenubar::Draw(float dt)
 
 bool TopMenubar::ShouldDisplay(ImVec2 window_pos)
 {
+    if (this->IsMenuEnabled(TopMenu::TOPMENU_MAP))
+    {
+        // Always there in the terrain editor, so the 'Map' menu can be found
+        if (App::GetGuiManager()->TerrainEditorWindow.IsDialogOpen())
+        {
+            return false;
+        }
+        if (!this->IsMouseNear())
+        {
+            m_open_menu = TopMenu::TOPMENU_NONE;
+        }
+        return true;
+    }
+
     if (!App::GetGuiManager()->AreStaticMenusAllowed())
     {
         return false;
@@ -2108,6 +2166,11 @@ bool TopMenubar::ShouldDisplay(ImVec2 window_pos)
         return true;
     }
 
+    return this->IsMouseNear();
+}
+
+bool TopMenubar::IsMouseNear()
+{
     ImVec2 box_min(0,0);
     ImVec2 box_max(ImGui::GetIO().DisplaySize.x, ImGui::GetStyle().WindowPadding.y + PANEL_HOVERBOX_HEIGHT * ImGui::GetFontSize());
     ImVec2 mouse_pos = ImGui::GetIO().MousePos;
@@ -2548,7 +2611,7 @@ void TopMenubar::DrawSpecialStateBox(float top_offset)
             else if (m_state_box == StateBox::STATEBOX_OVERWRITE_TERRAIN)
             {
                 // Info text
-                std::string lbl_usemenu = _LC("TopMenubar", "Use 'Simulation' menu to save changes.");
+                std::string lbl_usemenu = _LC("TopMenubar", "Use the 'Map' menu to save changes.");
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX()
                     + (ImGui::GetWindowContentRegionWidth() / 2 - ImGui::CalcTextSize(lbl_usemenu.c_str()).x / 2));
                 ImGui::TextDisabled("%s", lbl_usemenu.c_str());
@@ -2847,6 +2910,8 @@ bool TopMenubar::IsMenuEnabled(TopMenu which)
 {
     switch (which)
     {
+    case TopMenu::TOPMENU_MAP:
+        return App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE && App::mp_state->getEnum<MpState>() != MpState::CONNECTED;
     case TopMenu::TOPMENU_AI:
         return App::mp_state->getEnum<MpState>() != MpState::CONNECTED;
     case TopMenu::TOPMENU_TUNING:

@@ -38,7 +38,7 @@ public:
     /// Renders at most one preview per frame; returns null until it's ready or if the object has no mesh
     Ogre::TexturePtr Get(std::string const& odef_name);
     Ogre::TexturePtr GetMesh(std::string const& mesh_name);        //!< An upright mesh, like the trees
-    Ogre::TexturePtr GetVehicle(std::string const& preview_filename); //!< The preview image from the mod cache
+    Ogre::TexturePtr GetPreview(std::string const& preview_filename); //!< The preview image from the mod cache
     Ogre::TexturePtr GetSwatch(std::string const& texture_name);   //!< Small copy without alpha, for the texture layers
     void NewFrame() { m_can_render = true; }
     void Clear();

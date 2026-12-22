@@ -70,12 +70,12 @@ Ogre::TexturePtr TerrainEditorThumbnails::GetMesh(std::string const& mesh_name)
     });
 }
 
-Ogre::TexturePtr TerrainEditorThumbnails::GetVehicle(std::string const& preview_filename)
+Ogre::TexturePtr TerrainEditorThumbnails::GetPreview(std::string const& preview_filename)
 {
     if (preview_filename.empty())
         return Ogre::TexturePtr();
 
-    return this->Cached("vehicle:" + preview_filename, [&preview_filename]
+    return this->Cached("preview:" + preview_filename, [&preview_filename]
     {
         try
         {

@@ -58,6 +58,7 @@
 #include "SoundScriptManager.h"
 #include "Terrain.h"
 #include "TerrainEditor.h"
+#include "TerrainExporter.h"
 #include "TerrainObjectPlacer.h"
 #include "Utils.h"
 #include <Overlay/OgreOverlaySystem.h>
@@ -1929,12 +1930,16 @@ int main(int argc, char *argv[])
                     {
                         if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
                         {
-                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->SaveChanges();
+                            if (!App::GetGameContext()->GetTerrain()->GetTerrainEditor()->SaveChanges())
+                            {
+                                failed_m = true; // Don't go on to load another terrain
+                            }
                         }
                     }
                     catch (...)
                     {
                         HandleMsgQueueException(m.type);
+                        failed_m = true;
                     }
                     break;
                 }
@@ -2155,6 +2160,25 @@ int main(int argc, char *argv[])
                     {
                         HandleMsgQueueException(m.type);
                     }
+                    break;
+                }
+
+                case MSG_EDI_EXPORT_TERRN_REQUESTED:
+                {
+                    TerrainExportRequest* request = static_cast<TerrainExportRequest*>(m.payload);
+                    try
+                    {
+                        if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
+                        {
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->Export(*request);
+                        }
+                    }
+                    catch (...)
+                    {
+                        App::GetGuiManager()->LoadingWindow.SetVisible(false);
+                        HandleMsgQueueException(m.type);
+                    }
+                    delete request;
                     break;
                 }
 

@@ -56,7 +56,7 @@ public:
     const ImVec2  MENU_HOVERBOX_PADDING = ImVec2(1.5625f, 0.625f); //!< Relative to font size
     const int     TUNING_SUBJECTID_USE_NAME = -2;
 
-    enum class TopMenu { TOPMENU_NONE, TOPMENU_SIM, TOPMENU_ACTORS, TOPMENU_SAVEGAMES, TOPMENU_SETTINGS, TOPMENU_TOOLS, TOPMENU_AI, TOPMENU_TUNING };
+    enum class TopMenu { TOPMENU_NONE, TOPMENU_MAP, TOPMENU_SIM, TOPMENU_ACTORS, TOPMENU_SAVEGAMES, TOPMENU_SETTINGS, TOPMENU_TOOLS, TOPMENU_AI, TOPMENU_TUNING };
     enum class StateBox { STATEBOX_NONE, STATEBOX_REPLAY, STATEBOX_RACE, STATEBOX_LIVE_REPAIR, STATEBOX_QUICK_REPAIR, STATEBOX_IMPORT_TERRAIN, STATEBOX_OVERWRITE_TERRAIN };
 
     TopMenubar();
@@ -124,6 +124,7 @@ public:
 
 private:
     bool IsMenuEnabled(TopMenu which);
+    bool IsMouseNear(); //!< At the menubar, the open menu or the state box; may close the menu
 
     void DrawActorListSinglePlayer();
     void DrawMpUserToActorList(RoRnet::UserInfo &user); // Multiplayer

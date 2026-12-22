@@ -38,9 +38,9 @@ namespace RoR {
 bool WriteTerrainData(std::string const& resource_group, bool write_heights,
     std::set<TerrainPainter::MapKey> const& painted_maps);
 
-/// Turns a fresh copy of the loaded terrain into a terrain of its own: writes `<name>.terrn2`
+/// Turns a fresh copy of a terrain (`source_filename`: its .terrn2 file) into a terrain of its own: writes `<name>.terrn2`
 /// with `Name = <name>` and removes the other .terrn2 files. Reports errors to the console.
-bool RenameTerrainProject(std::string const& resource_group, std::string const& name);
+bool RenameTerrainProject(std::string const& resource_group, std::string const& source_filename, std::string const& name);
 
 /// Adds the .tobj file to the [Objects] section of the .terrn2 file, if missing
 bool RegisterTObjFile(std::string const& resource_group, std::string const& terrn2_filename, std::string const& tobj_filename);

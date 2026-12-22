@@ -94,6 +94,7 @@ CVar* app_disable_online_api;
 CVar* app_config_long_names;
 CVar* app_custom_scripts;
 CVar* app_recent_scripts;
+CVar* app_recent_editor_terrains;
 
 // Simulation
 CVar* sim_state;
@@ -706,6 +707,7 @@ const char* MsgTypeToString(MsgType type)
     case MSG_EDI_UNLOAD_BUNDLE_REQUESTED      : return "MSG_EDI_UNLOAD_BUNDLE_REQUESTED";
     case MSG_EDI_CREATE_PROJECT_REQUESTED     : return "MSG_EDI_CREATE_PROJECT_REQUESTED";
     case MSG_EDI_NEW_FLAT_MAP_REQUESTED       : return "MSG_EDI_NEW_FLAT_MAP_REQUESTED";
+    case MSG_EDI_EXPORT_TERRN_REQUESTED       : return "MSG_EDI_EXPORT_TERRN_REQUESTED";
     case MSG_EDI_MODIFY_PROJECT_REQUESTED     : return "MSG_EDI_MODIFY_PROJECT_REQUESTED";
     case MSG_EDI_DELETE_PROJECT_REQUESTED     : return "MSG_EDI_DELETE_PROJECT_REQUESTED";
     case MSG_EDI_ADD_FREEBEAMGFX_REQUESTED    : return "MSG_EDI_ADD_FREEBEAMGFX_REQUESTED";
