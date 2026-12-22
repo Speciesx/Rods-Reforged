@@ -38,6 +38,8 @@
 #include <OgreSceneManager.h>
 #include <MeshLodGenerator/OgreMeshLodGenerator.h>
 
+#include <algorithm>
+
 //#define FLEXFACTORY_DEBUG_LOGGING
 
 #ifdef FLEXFACTORY_DEBUG_LOGGING
@@ -78,7 +80,11 @@ FlexBody* FlexFactory::CreateFlexBody(
     const std::string flexbody_name = m_rig_spawner->ComposeName("Flexbody", flexbody_id);
     Ogre::Entity* entity = App::GetGfxScene()->GetSceneManager()->createEntity(flexbody_name, mesh_unique_name, resource_group_name);
     m_rig_spawner->SetupNewEntity(entity, Ogre::ColourValue(0.5, 0.5, 1));
-    m_rig_spawner->AddToSnowCover(entity);
+
+    // Many wheels have their tyre as a flexbody
+    const size_t num_wheel_nodes = std::count_if(node_indices.begin(), node_indices.end(),
+        [this](unsigned int node) { return m_rig_spawner->IsWheelNode(static_cast<NodeNum_t>(node)); });
+    m_rig_spawner->AddToSnowCover(entity, /*is_wheel=*/2 * num_wheel_nodes > node_indices.size());
 
     FLEX_DEBUG_LOG(__FUNCTION__);
     FlexBodyCacheData* from_cache = nullptr;
@@ -133,6 +139,7 @@ FlexMeshWheel* FlexFactory::CreateFlexMeshWheel(
     const std::string rim_entity_name = m_rig_spawner->ComposeName("rim @ *wheel*", wheel_index);
     Ogre::Entity* rim_prop_entity = App::GetGfxScene()->GetSceneManager()->createEntity(rim_entity_name, rim_mesh_name, rim_mesh_rg);
     m_rig_spawner->SetupNewEntity(rim_prop_entity, Ogre::ColourValue(0, 0.5, 0.8));
+    m_rig_spawner->AddToSnowCover(rim_prop_entity, /*is_wheel=*/true);
 
     // Create dynamic mesh for tire (always located in the actor resource group)
     const std::string tire_mesh_name = m_rig_spawner->ComposeName("tire @ *wheel*", wheel_index);
@@ -148,6 +155,7 @@ FlexMeshWheel* FlexFactory::CreateFlexMeshWheel(
     Ogre::Entity *tire_entity = App::GetGfxScene()->GetSceneManager()->createEntity(
         tire_instance_name, tire_mesh_name, actor->GetGfxActor()->GetResourceGroup());
     m_rig_spawner->SetupNewEntity(tire_entity, Ogre::ColourValue(0, 0.5, 0.8));
+    m_rig_spawner->AddToSnowCover(tire_entity, /*is_wheel=*/true);
     flex_mesh_wheel->m_tire_entity = tire_entity; // Friend access.
 
     return flex_mesh_wheel;

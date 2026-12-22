@@ -46,6 +46,7 @@ public:
 
     static void Install();                 //!< Call it once the shader generator has its scheme
     void AddEntity(Ogre::Entity* entity);  //!< Once it has the materials of the vehicle. Must live as long as the vehicle
+    void AddWheel(Ogre::Entity* entity);   //!< The same for what turns with a wheel: it stays free of snow
 
     /// Call it when the entities have their shape for this frame
     /// @param amount 0 - 1
@@ -69,6 +70,7 @@ private:
 
     static constexpr float NEAR_DISTANCE = 12.f; //!< Meters around the vehicle
 
+    void SeparateWheelMaterials();
     void AddPasses();
     void RemovePasses();
 
@@ -76,6 +78,7 @@ private:
     std::shared_ptr<State>         m_state = std::make_shared<State>();
     std::unique_ptr<HeightMap>     m_map;
     std::vector<Ogre::Entity*>     m_entities;
+    std::vector<Ogre::Entity*>     m_wheels;
     std::vector<Ogre::MaterialPtr> m_materials;
     float                          m_time = 0.f; //!< Since the map was drawn
     bool                           m_has_passes = false;

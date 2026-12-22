@@ -385,7 +385,8 @@ private:
     void                          CreateVideoCamera(RigDef::VideoCamera* def);
     void                          CreateMirrorPropVideoCam(Ogre::MaterialPtr custom_mat, CustomMaterial::MirrorPropType type, Ogre::SceneNode* prop_scenenode);
     void                          SetupNewEntity(Ogre::Entity* e, Ogre::ColourValue simple_color); //!< Full texture and material setup
-    void                          AddToSnowCover(Ogre::Entity* e); //!< Call it after `SetupNewEntity()`. Not for wheels, they turn
+    void                          AddToSnowCover(Ogre::Entity* e, bool is_wheel); //!< Call it after `SetupNewEntity()`
+    bool                          IsWheelNode(NodeNum_t node) const; //!< Tyre or rim
     Ogre::MaterialPtr             InstantiateManagedMaterial(Ogre::String const & rg_name, Ogre::String const & source_name, Ogre::String const & clone_name);
     void                          CreateCabVisual();
     void                          CreateMaterialFlare(int flare_index, Ogre::MaterialPtr mat);

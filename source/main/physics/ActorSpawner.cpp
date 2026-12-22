@@ -1021,7 +1021,7 @@ void ActorSpawner::ProcessWing(RigDef::Wing & def)
         entity = App::GetGfxScene()->GetSceneManager()->createEntity(wing_instance_name, wing_name);
         m_actor->m_deletion_entities.emplace_back(entity);
         this->SetupNewEntity(entity, Ogre::ColourValue(0.5, 1, 0));
-        this->AddToSnowCover(entity);
+        this->AddToSnowCover(entity, /*is_wheel=*/false);
     }
     catch (...)
     {
@@ -1933,7 +1933,8 @@ void ActorSpawner::ProcessProp(RigDef::Prop & def)
     }
 
     this->SetupNewEntity(prop.pp_mesh_obj->getEntity(), Ogre::ColourValue(1.f, 1.f, 0.f));
-    this->AddToSnowCover(prop.pp_mesh_obj->getEntity());
+    const bool turns_with_wheel = this->IsWheelNode(prop.pp_node_ref) || this->IsWheelNode(prop.pp_node_x) || this->IsWheelNode(prop.pp_node_y);
+    this->AddToSnowCover(prop.pp_mesh_obj->getEntity(), turns_with_wheel);
 
     m_curr_mirror_prop_scenenode = nullptr;
     m_curr_mirror_prop_type = CustomMaterial::MirrorPropType::MPROP_NONE;
@@ -5369,6 +5370,7 @@ void ActorSpawner::CreateWheelVisuals(
         const std::string instance_name = this->ComposeName("entity @ wheel*", wheel_index);
         Ogre::Entity *ec = App::GetGfxScene()->GetSceneManager()->createEntity(instance_name, wheel_mesh_name);
         this->SetupNewEntity(ec, Ogre::ColourValue(0, 0.5, 0.5));
+        this->AddToSnowCover(ec, /*is_wheel=*/true);
         visual_wheel.wx_scenenode = m_wheels_parent_scenenode->createChildSceneNode(this->ComposeName("wheel", wheel_index));
         m_actor->m_deletion_entities.emplace_back(ec);
         visual_wheel.wx_scenenode->attachObject(ec);
@@ -6924,11 +6926,24 @@ Ogre::MaterialPtr ActorSpawner::FindOrCreateCustomizedMaterial(const std::string
     return Ogre::MaterialPtr(); // NULL
 }
 
-void ActorSpawner::AddToSnowCover(Ogre::Entity* ent)
+bool ActorSpawner::IsWheelNode(NodeNum_t node) const
 {
-    if (ent != nullptr && !m_apply_simple_materials)
+    return m_actor->ar_nodes[node].nd_tyre_node || m_actor->ar_nodes[node].nd_rim_node;
+}
+
+void ActorSpawner::AddToSnowCover(Ogre::Entity* ent, bool is_wheel)
+{
+    if (ent == nullptr || m_apply_simple_materials)
+        return;
+
+    SnowCover& snow_cover = m_actor->GetGfxActor()->GetSnowCover();
+    if (is_wheel)
     {
-        m_actor->GetGfxActor()->GetSnowCover().AddEntity(ent);
+        snow_cover.AddWheel(ent);
+    }
+    else
+    {
+        snow_cover.AddEntity(ent);
     }
 }
 
@@ -7585,7 +7600,7 @@ void ActorSpawner::CreateCabVisual()
         if (ec)
         {
             cab_scene_node->attachObject(ec);
-            this->AddToSnowCover(ec);
+            this->AddToSnowCover(ec, /*is_wheel=*/false);
         }
 
         // Process "emissive cab" materials

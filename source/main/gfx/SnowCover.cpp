@@ -21,6 +21,7 @@
 #include "Application.h"
 #include "ApproxMath.h"
 #include "GfxScene.h"
+#include "RTSSManager.h"
 #include "WetSurface.h"
 
 #include <RTShaderSystem/OgreRTShaderSystem.h>
@@ -31,6 +32,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 using namespace Ogre;
 using namespace Ogre::RTShader;
@@ -157,6 +159,33 @@ void SnowCover::AddEntity(Entity* entity)
     }
 }
 
+void SnowCover::AddWheel(Entity* entity)
+{
+    m_wheels.push_back(entity);
+}
+
+/// Spare wheels often have the same materials, and they may have snow
+void SnowCover::SeparateWheelMaterials()
+{
+    std::map<MaterialPtr, MaterialPtr> copies;
+    for (Entity* wheel : m_wheels)
+    {
+        for (SubEntity* subentity : wheel->getSubEntities())
+        {
+            const MaterialPtr material = subentity->getMaterial();
+            if (std::find(m_materials.begin(), m_materials.end(), material) == m_materials.end())
+                continue;
+            MaterialPtr& copy = copies[material];
+            if (copy == nullptr)
+            {
+                copy = RTSSManager::CloneMaterial(*material, material->getName() + "/Wheel", material->getGroup());
+            }
+            subentity->setMaterial(copy);
+        }
+    }
+    m_wheels.clear(); // Only once
+}
+
 /// Glass has no snow: it's warm or has wipers, and the driver needs to see something
 static bool CanHaveSnow(Technique const* technique)
 {
@@ -170,6 +199,7 @@ void SnowCover::AddPasses()
 {
     const ColourValue SNOW_COLOUR(0.88f, 0.91f, 0.95f); // See RoRLib_Water.glsl
 
+    this->SeparateWheelMaterials();
     m_has_passes = true;
     for (MaterialPtr const& material : m_materials)
     {
