@@ -431,7 +431,7 @@ void TopMenubar::Draw(float dt)
                     App::GetGameContext()->ChainMessage(Message(MsgType::MSG_EDI_RELOAD_BUNDLE_REQUESTED,
                         new CacheEntryPtr(App::GetGameContext()->GetTerrain()->getCacheEntry())));
                     App::GetGameContext()->ChainMessage(Message(MsgType::MSG_SIM_LOAD_TERRN_REQUESTED,
-                        App::GetGameContext()->GetTerrain()->getCacheEntry()->fname));
+                        App::GetCacheSystem()->GetQualifiedFilename(App::GetGameContext()->GetTerrain()->getCacheEntry())));
                 }
 
                 if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE

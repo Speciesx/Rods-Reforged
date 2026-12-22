@@ -699,7 +699,7 @@ void MainSelector::Apply()
     else if (m_loader_type == LT_Terrain &&
         App::app_state->getEnum<AppState>() == AppState::MAIN_MENU)
     {
-        App::GetGameContext()->PushMessage(Message(MSG_SIM_LOAD_TERRN_REQUESTED, sd_entry.sde_entry->fname));
+        App::GetGameContext()->PushMessage(Message(MSG_SIM_LOAD_TERRN_REQUESTED, App::GetCacheSystem()->GetQualifiedFilename(sd_entry.sde_entry)));
         this->Close();
     }
     else if (m_loader_type == LT_DashBoard &&

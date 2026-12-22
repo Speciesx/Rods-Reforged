@@ -297,6 +297,7 @@ public:
     /// @name Lookups
     /// @{
     CacheEntryPtr         FindEntryByFilename(RoR::LoaderType type, bool partial, const std::string& _filename_maybe_bundlequalified); //!< Returns NULL if none found; "Bundle-qualified" format also specifies the ZIP/directory in modcache, i.e. "mybundle.zip:myactor.truck"
+    std::string           GetQualifiedFilename(CacheEntryPtr const& entry); //!< The file name; "bundle-qualified" if several mods have the same file, so `FindEntryByFilename()` finds this one
     CacheEntryPtr         GetEntryByNumber(int modid);
     CacheEntryPtr         FetchSkinByName(std::string const & skin_name);
     size_t                Query(CacheQuery& query);
@@ -329,6 +330,7 @@ public:
 
     void DeleteResourceBundleByFilename(const std::string& bundle_filename); //!< Deletes all CacheEntries which share the given resource bundle (ZIP or directory).
     void ParseSingleZip(Ogre::String path);
+    void ForgetBundle(std::string const& bundle_path); //!< Before replacing the file on disk; nothing on the terrain may use it
 
 private:
 

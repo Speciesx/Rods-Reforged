@@ -547,6 +547,25 @@ void CacheSystem::DetectDuplicates()
     }
 }
 
+std::string CacheSystem::GetQualifiedFilename(CacheEntryPtr const& entry)
+{
+    // Like in `FindEntryByFilename()`, case doesn't matter
+    std::string fname = entry->fname;
+    StringUtil::toLowerCase(fname);
+    const bool is_unique = std::none_of(m_entries.begin(), m_entries.end(), [&entry, &fname](CacheEntryPtr const& other)
+        {
+            std::string other_fname = other->fname;
+            StringUtil::toLowerCase(other_fname);
+            return other != entry && other_fname == fname;
+        });
+    if (is_unique)
+        return entry->fname;
+
+    std::string bundle, path;
+    StringUtil::splitFilename(entry->resource_bundle_path, bundle, path);
+    return bundle + ":" + entry->fname;
+}
+
 CacheEntryPtr CacheSystem::GetEntryByNumber(int modid)
 {
     for (CacheEntryPtr& entry: m_entries)
@@ -2551,6 +2570,21 @@ void CacheSystem::DeleteResourceBundleByFilename(const std::string& bundle_filen
         App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_ERROR,
             fmt::format(fmt::runtime(_LC("CacheSystem", "Could not delete resource bundle '{}', message: {}.")), bundle_filename, oex.getDescription()));
     }
+}
+
+void CacheSystem::ForgetBundle(std::string const& bundle_path)
+{
+    std::vector<CacheEntryPtr> entries;
+    std::copy_if(m_entries.begin(), m_entries.end(), std::back_inserter(entries),
+        [&bundle_path](CacheEntryPtr const& e) { return e->resource_bundle_path == bundle_path; });
+    for (CacheEntryPtr& entry : entries)
+    {
+        this->UnLoadResource(entry);
+        entry->deleted = true; // Others may still hold the object
+    }
+    RoR::EraseIf(m_entries, [&bundle_path](CacheEntryPtr& e) { return e->resource_bundle_path == bundle_path; });
+    m_resource_paths.erase(bundle_path);
+    Ogre::ArchiveManager::getSingleton().unload(bundle_path); // Else the file stays open
 }
 
 bool CacheSystem::IsRepoFileInstalled(const std::string& repo_filename, std::string& out_filepath)
