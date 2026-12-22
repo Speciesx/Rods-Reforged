@@ -350,6 +350,7 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                     // On the bed the height of the road, beside it at most a slope away from that
                     float nearest = std::numeric_limits<float>::max();
                     float bed_height = 0.f;
+                    int nearest_rank = std::numeric_limits<int>::max();
                     float lowest = -std::numeric_limits<float>::max();
                     float highest = std::numeric_limits<float>::max();
                     auto limit = [&lowest, &highest](float bed_y, float beside)
@@ -365,8 +366,10 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                     {
                         const BedHit hit = MeasureBed(*bed, wx, wz);
                         const float beside = hit.distance - margin;
-                        if (beside < nearest)
+                        const int rank = (hit.distance <= 0.f) ? bed->rank : std::numeric_limits<int>::max(); // Beside all roads only the distance counts
+                        if (rank < nearest_rank || (rank == nearest_rank && beside < nearest))
                         {
+                            nearest_rank = rank;
                             nearest = beside;
                             bed_height = hit.height;
                         }

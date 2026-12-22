@@ -22,6 +22,7 @@
 #pragma once
 
 #include "TerrainEditorTool.h"
+#include "ProceduralJunction.h"
 #include "ProceduralManager.h"
 #include "TerrainSculptor.h"
 
@@ -107,7 +108,7 @@ public:
     std::vector<Handle> const& GetHandles() const { return m_handles; }
     bool IsHovered(Handle const& handle) const { return handle == m_hovered_point; }
     bool IsActiveEnd(Handle const& handle) const; //!< Building goes on here
-    bool IsMouseOnRoad() const { return m_hovered_point.road || m_hovered_piece.road || m_drag_point >= 0; }
+    bool IsMouseOnRoad() const { return m_hovered_point.road || m_hovered_piece.road || m_junction_target.main || m_drag_point >= 0; }
     std::vector<Segment> GetSelectedPiece() const { return GetPiece(m_road, m_selected_piece); }
     std::vector<Segment> GetHoveredPiece() const { return GetPiece(m_hovered_piece.road, m_hovered_piece.point); }
 
@@ -116,7 +117,7 @@ public:
     {
         std::vector<Segment> segments;
         bool                 is_possible = true; //!< Else there is no room for a bend
-        bool                 snaps = false; //!< Connects to the end of another road
+        bool                 snaps = false; //!< Connects to the end or side of another road
     };
     Preview const& GetPreview() const { return m_preview; }
 
@@ -141,6 +142,7 @@ private:
     static bool HasMoreTightCurves(ProceduralObjectPtr const& road, RoadState const& before);
     static int  CountTightCurves(ProceduralObjectPtr const& road);
     static bool CanMerge(ProceduralObjectPtr const& a, ProceduralObjectPtr const& b);
+    static std::vector<Segment> GetMouthSegments(ProceduralMouth const& mouth);
     static std::vector<Segment> GetPiece(ProceduralObjectPtr const& road, int point);
 
     struct PointRange { int first, last; }; //!< Inclusive, empty if last < first
@@ -162,11 +164,25 @@ private:
     void UpdateHover(TerrainEditorInput const& input);
     void UpdatePreview(TerrainEditorInput const& input);
     Handle FindSnapTarget(TerrainEditorInput const& input) const;
+    /// The piece of a road under the mouse, `position` is on its surface
+    static Handle FindPiece(std::vector<ProceduralObjectPtr> const& roads, TerrainEditorInput const& input, Ogre::Vector3& position);
+
+    /// Where the moved or next point would open into the side of another road
+    struct JunctionTarget
+    {
+        ProceduralObjectPtr main;
+        Ogre::Vector3       position = Ogre::Vector3::ZERO; //!< On the centre line
+        float               half_width = 0.f;
+    };
+    JunctionTarget FindJunctionTarget(TerrainEditorInput const& input) const;
+    static JunctionTarget GetPlaceOnRoad(ProceduralObjectPtr const& main, Ogre::Vector3 const& position); //!< `main` is empty if there can't be a junction
+    /// Is there enough room? `ignored`: the road as it is now
+    static bool CanJoin(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start, ProceduralObjectPtr const& ignored);
     void Press(TerrainEditorInput const& input);
     void Drag(TerrainEditorInput const& input);
     void SelectRoad(ProceduralObjectPtr road, int point);
     int  GetActivePoint() const { return m_builds_at_front ? 0 : m_road->getNumPoints() - 1; }
-    void AddPoint(ProceduralObjectPtr road, bool at_front, Ogre::Vector3 const& position) const;
+    void AddPoint(ProceduralObjectPtr road, bool at_front, Ogre::Vector3 const& position, float joined_half_width = 0.f) const;
     void InsertPoint(Handle const& piece, Ogre::Vector3 const& cursor);
     void DeletePoint(ProceduralObjectPtr road, int point);
     void ApplyType(ProceduralPoint& point) const;
@@ -180,6 +196,15 @@ private:
         ProceduralObjectPtr road;
         PointRange          range;
     };
+    struct ChangedRoad
+    {
+        ProceduralObjectPtr road;
+        RoadState           before;
+    };
+    static void AttachEnds(ProceduralObjectPtr road); //!< Exactly to the road which they join; if there's none any more they become plain ends
+    /// Roads which join the changed ones move along. Adds them to `parts` and where they were to `old_segments`
+    void MoveJoinedRoads(std::vector<ChangedRoad> const& changed, std::vector<RoadPart>& parts, std::vector<Segment>& old_segments, int depth = 0);
+    static void RefreshAll(std::vector<RoadPart> const& parts);
     /// Trees and ground for the changed parts and where road was before
     void PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments);
 
@@ -199,6 +224,7 @@ private:
     Handle              m_hovered_point;
     Handle              m_hovered_piece;              //!< `point`: the one it leads to
     Handle              m_snap_target;
+    JunctionTarget      m_junction_target;
     Preview             m_preview;
 
     RoadState           m_drag_before;

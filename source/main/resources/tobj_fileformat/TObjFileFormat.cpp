@@ -308,10 +308,10 @@ void TObjParser::ProcessProceduralLine()
     ProceduralPoint point;
     Str<300> obj_name;
     Ogre::Vector3 rot = Ogre::Vector3::ZERO;
-    sscanf(m_cur_line, "%f, %f, %f, %f, %f, %f, %f, %f, %f, %s %f", // The radius is optional; versions without it ignore it
+    sscanf(m_cur_line, "%f, %f, %f, %f, %f, %f, %f, %f, %f, %s %f %f", // The last two are optional; versions without them ignore them
         &point.position.x, &point.position.y,  &point.position.z,
         &rot.x, &rot.y, &rot.z,
-        &point.width, &point.bwidth, &point.bheight, obj_name.GetBuffer(), &point.curve_radius);
+        &point.width, &point.bwidth, &point.bheight, obj_name.GetBuffer(), &point.curve_radius, &point.joined_half_width);
 
     point.rotation = this->CalcRotation(rot, m_rot_yxz);
 
@@ -662,9 +662,13 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
             case RoadType::ROAD_BRIDGE: type_str = (point->pillartype == 1) ? "bridge" : "bridge_no_pillars"; break;
             case RoadType::ROAD_MONORAIL: type_str = (point->pillartype == 2) ? "monorail" : "monorail2"; break;
             }
-            if (point->curve_radius > 0.f)
+            if (point->curve_radius > 0.f || point->joined_half_width > 0.f)
             {
                 type_str += fmt::format(" {:.2f}", point->curve_radius);
+            }
+            if (point->joined_half_width > 0.f)
+            {
+                type_str += fmt::format(" {:.2f}", point->joined_half_width);
             }
 
             // Handle preceding comments

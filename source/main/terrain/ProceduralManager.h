@@ -45,6 +45,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         bheight(orig.bheight),
         pillartype(orig.pillartype),
         curve_radius(orig.curve_radius),
+        joined_half_width(orig.joined_half_width),
         comments(orig.comments){}
 
     ProceduralPoint& operator=(const ProceduralPoint& orig) // Not the reference count
@@ -57,6 +58,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         bheight = orig.bheight;
         pillartype = orig.pillartype;
         curve_radius = orig.curve_radius;
+        joined_half_width = orig.joined_half_width;
         comments = orig.comments;
         return *this;
     }
@@ -71,6 +73,9 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
     float bheight = 0.f;
     int pillartype = 0;
     float curve_radius = 0.f; //!< Rounds the corner, also hills and dips; 0 = sharp. Opt-in, not used together with `smoothing_num_splits`.
+    /// Opt-in for the first or last point: if > 0 it lies on the centre line of another road which is this wide (half, with border)
+    /// and opens into its side, see `ProceduralJunction`. The road is level there.
+    float joined_half_width = 0.f;
     std::string comments; //!< Comment line(s) preceding the point-line in the .TOBJ file.
 };
 
@@ -91,6 +96,7 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     std::string name;
     std::vector<ProceduralPointPtr> points;
     ProceduralRoadPtr road;
+    std::vector<float> built_junctions; //!< Shape of the junctions in the current mesh
     int smoothing_num_splits = 0; // 0=off
     bool collision_enabled = true; //!< Generate collision triangles?
     std::string custom_material; //!< If empty, the default material is used.
@@ -118,6 +124,8 @@ struct ProceduralBlock
     int              point_index = 0; //!< The point which this block leads to
     float            distance = -1.f; //!< From the start, for the texture; only with `curve_radius`
 };
+
+struct ProceduralMouth;
 
 class ProceduralManager: public RefCountingObject<ProceduralManager>
 {
@@ -148,6 +156,27 @@ public:
     /// One for each point
     static std::vector<ProceduralCorner> ComputeCorners(ProceduralObjectPtr po);
 
+    /// Same, but with the actual type and size where it's automatic
+    static std::vector<ProceduralBlock> ComputeResolvedBlocks(ProceduralObjectPtr po);
+
+    /// The road which this end would join, if any
+    ProceduralObjectPtr findMainRoad(ProceduralObjectPtr po, bool is_start);
+
+    static bool ComputeMouth(ProceduralObjectPtr main, ProceduralObjectPtr road, bool is_road_start, ProceduralMouth& mouth);
+
+    /// Where the end of a road opens into the side of another one
+    struct Junction
+    {
+        ProceduralObjectPtr main;
+        ProceduralObjectPtr road;
+        bool                is_road_start = false;
+        std::shared_ptr<ProceduralMouth> mouth;
+    };
+    std::vector<Junction> findJunctions();
+
+    /// Rebuilds the meshes of roads whose junctions changed; to be called after all changes
+    void updateJunctions();
+
     /// Deletes the road mesh
     void deleteObjectMesh(ProceduralObjectPtr po);
 
@@ -155,6 +184,9 @@ public:
     Ogre::SceneNode* getGroupingSceneNode() { return pGroupingSceneNode; }
 
 private:
+
+    void buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions);
+    static std::vector<float> DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions);
 
     std::vector<ProceduralObjectPtr> pObjects;
     Ogre::SceneNode* pGroupingSceneNode = nullptr;

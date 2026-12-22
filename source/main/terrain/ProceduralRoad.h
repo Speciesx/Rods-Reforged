@@ -32,6 +32,9 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
+struct ProceduralBlock;
+struct ProceduralMouth;
+
 enum class RoadType
 {
     ROAD_AUTOMATIC,
@@ -71,6 +74,12 @@ public:
     void addBlock(Ogre::Vector3 pos, Ogre::Quaternion rot, RoadType type, float width, float bwidth, float bheight, int pillartype = 1);
     /// Before each `addBlock()`: lets the texture run on along the road. Otherwise it starts anew at each block, which shows if those are short.
     void setDistance(float meters_from_start) { m_distance = meters_from_start; }
+    /// Before `addBlock()`: the piece leading to it has no border, edge line and outer strip of tarmac on that side (local -Z, +Z)
+    void setOpenSides(bool negative, bool positive) { m_open_sides[0] = negative; m_open_sides[1] = positive; }
+    /// The surface between this road and the main one. `main`: the main road where the mouth begins and ends
+    void addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main);
+    /// Automatic roads get their type and size from the ground
+    static void ResolveType(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot, RoadType& type, float& width, float& bwidth, float& bheight);
     /**
      * @param p1 Top left point.
      * @param p2 Top right point.
@@ -90,6 +99,10 @@ private:
     void computePoints(Ogre::Vector3* pts, Ogre::Vector3 pos, Ogre::Quaternion rot, RoadType type, float width, float bwidth, float bheight);
     void textureFit(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, Ogre::Vector3 p4, TextureFit texfit, Ogre::Vector2* texc, Ogre::Vector3 pos, Ogre::Vector3 lastpos, float width);
     void textureFitContinuous(std::array<Ogre::Vector3, 4> corners, TextureFit texfit, Ogre::Vector2* texc, Ogre::Vector3 pos, float width); //!< See `setDistance()`
+    void addTarmac(Ogre::Vector3 const* pts, Ogre::Vector3 const* lpts, Ogre::Vector3 pos, float width); //!< Leaves out the strips at open sides
+    void addTexturedQuad(std::array<Ogre::Vector3, 4> const& p, Ogre::Vector2 const* texf, TextureFit texfit, bool flip);
+    /// Turned so that its front faces `direction`
+    void addFacingQuad(std::array<Ogre::Vector3, 4> const& p, std::array<Ogre::Vector2, 4> const& texf, TextureFit texfit, Ogre::Vector3 const& direction);
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
     void createMaterial(); //!< Clones the submesh material and enables RTSS on it.
 
@@ -114,6 +127,7 @@ private:
     float m_distance = -1.f; //!< See `setDistance()`; negative = not used
     float m_last_distance = -1.f;
     bool m_is_adding_pillar = false;
+    bool m_open_sides[2] = {};
     Ogre::Quaternion lastrot;
     Ogre::SceneNode* snode = nullptr;
     Ogre::Vector3 lastpos;

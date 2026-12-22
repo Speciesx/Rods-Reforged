@@ -503,6 +503,7 @@ void RoR::Terrain::loadTerrainObjects()
     {
         m_object_manager->LoadTObjFile(tobj_filename);
     }
+    this->getProceduralManager()->updateJunctions(); // Roads may join others which are loaded later
     m_object_manager->BakeStaticObjects(); // gfx_static_objects
 }
 

@@ -22,6 +22,7 @@
 #include "ProceduralManager.h"
 
 #include "Application.h"
+#include "ProceduralJunction.h"
 #include "ProceduralRoad.h"
 
 #include <algorithm>
@@ -215,7 +216,33 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     {
         const float straight = GetPlanPosition(po, i).distance(GetPlanPosition(po, i + 1)) - corners[i].tangent - corners[i + 1].tangent;
         lengths[i] = std::max(0.01f, get_half_arc(i) + std::max(0.f, straight) + get_half_arc(i + 1));
-        slopes[i] = (po->points[i + 1]->position.y - po->points[i]->position.y) / lengths[i];
+    }
+
+    // At a junction the road gets level, and stays so on the last meters: that's where the cross-section of the main road is
+    struct LevelEnd { float length = 0.f, reach = 0.f; };
+    LevelEnd level_start, level_end;
+    if (!is_ring)
+    {
+        const bool joins_at_start = po->points[0]->joined_half_width > 0.f;
+        const bool joins_at_end = po->points[count - 1]->joined_half_width > 0.f;
+        auto level = [&po, &lengths](LevelEnd& end, int point, int piece, int num_ends)
+        {
+            const float joined = std::min(po->points[point]->joined_half_width, lengths[piece] * 0.4f);
+            const float rest = lengths[piece] - joined * num_ends;
+            const float slope = std::abs(po->points[piece + 1]->position.y - po->points[piece]->position.y) / rest;
+            end.reach = std::min(VERTICAL_RADIUS * slope * 0.6f, rest * 0.3f / num_ends);
+            end.length = joined + end.reach;
+        };
+        const int num_ends = (num_pieces == 1 && joins_at_start && joins_at_end) ? 2 : 1;
+        if (joins_at_start) { level(level_start, 0, 0, num_ends); }
+        if (joins_at_end) { level(level_end, count - 1, num_pieces - 1, num_ends); }
+    }
+    auto get_level_start = [&](int piece) { return (piece == 0) ? level_start : LevelEnd(); };
+    auto get_level_end = [&](int piece) { return (piece == num_pieces - 1) ? level_end : LevelEnd(); };
+    for (int i = 0; i < num_pieces; i++)
+    {
+        slopes[i] = (po->points[i + 1]->position.y - po->points[i]->position.y)
+            / (lengths[i] - get_level_start(i).length - get_level_end(i).length);
     }
 
     // The vertical curves: parabolas which reach equally far to both sides of the point
@@ -231,8 +258,10 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     std::vector<float> reaches = wanted_reaches;
     for (int i = 0; i < num_pieces; i++)
     {
-        reaches[i] = std::min(reaches[i], ShareDistance(wanted_reaches[i], wanted_reaches[i + 1], lengths[i]));
-        reaches[i + 1] = std::min(reaches[i + 1], ShareDistance(wanted_reaches[i + 1], wanted_reaches[i], lengths[i]));
+        const LevelEnd start = get_level_start(i), end = get_level_end(i);
+        const float length = lengths[i] - start.length - start.reach - end.length - end.reach;
+        reaches[i] = std::min(reaches[i], ShareDistance(wanted_reaches[i], wanted_reaches[i + 1], length));
+        reaches[i + 1] = std::min(reaches[i + 1], ShareDistance(wanted_reaches[i + 1], wanted_reaches[i], length));
     }
     if (is_ring)
     {
@@ -242,6 +271,20 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     {
         const float rest = reaches[i] - distance;
         return (reaches[i] > 0.01f && rest > 0.f) ? slope_changes[i] * rest * rest / (4.f * reaches[i]) : 0.f;
+    };
+
+    auto get_height = [&](int piece, float station)
+    {
+        const LevelEnd start = get_level_start(piece), end = get_level_end(piece);
+        const float slope = slopes[piece];
+        float height = po->points[piece]->position.y
+            + slope * Math::Clamp(station - start.length, 0.f, lengths[piece] - start.length - end.length)
+            + get_rounding(piece, station) + get_rounding(piece + 1, lengths[piece] - station);
+        const float start_rest = start.reach - std::abs(station - start.length);
+        const float end_rest = end.reach - std::abs(lengths[piece] - station - end.length);
+        if (start.reach > 0.01f && start_rest > 0.f) { height += slope * start_rest * start_rest / (4.f * start.reach); }
+        if (end.reach > 0.01f && end_rest > 0.f) { height -= slope * end_rest * end_rest / (4.f * end.reach); }
+        return height;
     };
 
     // `distance` from the middle of the arc, forwards or backwards
@@ -313,6 +356,19 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
                 add_stations(reaches[end], static_cast<int>(std::ceil(std::abs(slope_changes[end]) * 0.5f / SLOPE_STEP)), end == i);
             }
         }
+        for (bool is_start : {true, false})
+        {
+            const LevelEnd level = is_start ? get_level_start(i) : get_level_end(i);
+            if (level.reach > 0.01f)
+            {
+                const int steps = static_cast<int>(std::ceil(std::abs(slopes[i]) / SLOPE_STEP));
+                for (int step = 0; step <= steps; step++)
+                {
+                    const float distance = level.length - level.reach + 2.f * level.reach * step / steps;
+                    stations.push_back(is_start ? distance : length - distance);
+                }
+            }
+        }
         std::sort(stations.begin(), stations.end());
 
         ProceduralPointPtr a = po->points[i];
@@ -327,7 +383,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             ProceduralBlock block;
             const bool is_near_start = station < get_half_arc(i);
             place_block(block, is_near_start ? i : i + 1, is_near_start ? station : length - station, is_near_start);
-            block.position.y = a->position.y + slopes[i] * station + get_rounding(i, station) + get_rounding(i + 1, length - station);
+            block.position.y = get_height(i, station);
             block.type = b->type;
             block.width = Math::lerp(a->width, b->width, progress);
             block.bwidth = Math::lerp(a->bwidth, b->bwidth, progress);
@@ -405,25 +461,211 @@ std::vector<ProceduralBlock> ProceduralManager::ComputeBlocks(ProceduralObjectPt
     return blocks;
 }
 
+std::vector<ProceduralBlock> ProceduralManager::ComputeResolvedBlocks(ProceduralObjectPtr po)
+{
+    std::vector<ProceduralBlock> blocks = ComputeBlocks(po);
+    for (ProceduralBlock& block : blocks)
+    {
+        ProceduralRoad::ResolveType(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
+    }
+    return blocks;
+}
+
+static bool IsOnGround(ProceduralBlock const& block)
+{
+    return block.type != RoadType::ROAD_BRIDGE && block.type != RoadType::ROAD_MONORAIL;
+}
+
+ProceduralObjectPtr ProceduralManager::findMainRoad(ProceduralObjectPtr po, bool is_start)
+{
+    static const float MAX_DISTANCE = 0.3f;
+    static const float MAX_HEIGHT = 2.f; // Less than a bridge
+    static const float END_DISTANCE = 1.f; // Other roads may join at the same place from the other side
+
+    ProceduralObjectPtr main;
+    if (po->getNumPoints() < 2)
+        return main;
+
+    const Vector3 position = po->points[is_start ? 0 : po->getNumPoints() - 1]->position;
+    float nearest_distance = MAX_DISTANCE;
+    for (ProceduralObjectPtr const& other : pObjects)
+    {
+        if (other == po)
+            continue;
+
+        // Quick check: a road stays near its points
+        Ogre::AxisAlignedBox area;
+        for (ProceduralPointPtr const& point : other->points) { area.merge(point->position); }
+        if (area.isNull() || !Ogre::AxisAlignedBox(area.getMinimum() - Vector3(20.f), area.getMaximum() + Vector3(20.f)).contains(position))
+            continue;
+
+        const std::vector<ProceduralBlock> blocks = ComputeBlocks(other);
+        const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(blocks, position);
+        if (nearest.distance < nearest_distance && std::abs(nearest.position.y - position.y) < MAX_HEIGHT
+            && nearest.along > END_DISTANCE && nearest.along < ProceduralJunction::GetLength(blocks) - END_DISTANCE)
+        {
+            nearest_distance = nearest.distance;
+            main = other;
+        }
+    }
+    return main;
+}
+
+bool ProceduralManager::ComputeMouth(ProceduralObjectPtr main, ProceduralObjectPtr road, bool is_road_start, ProceduralMouth& mouth)
+{
+    const std::vector<ProceduralBlock> main_blocks = ComputeResolvedBlocks(main);
+    const std::vector<ProceduralBlock> road_blocks = ComputeResolvedBlocks(road);
+    if (main_blocks.size() < 2 || road_blocks.size() < 2 || !IsOnGround(is_road_start ? road_blocks[1] : road_blocks.back()))
+        return false;
+
+    const ProceduralJunction::Nearest nearest =
+        ProceduralJunction::FindNearest(main_blocks, (is_road_start ? road_blocks.front() : road_blocks.back()).position);
+    return IsOnGround(main_blocks[nearest.block])
+        && ProceduralJunction::ComputeMouth(main_blocks, road_blocks, is_road_start, mouth);
+}
+
+std::vector<ProceduralManager::Junction> ProceduralManager::findJunctions()
+{
+    std::vector<Junction> junctions;
+    for (ProceduralObjectPtr const& road : pObjects)
+    {
+        for (bool is_start : {true, false})
+        {
+            if (road->getNumPoints() < 2 || road->points[is_start ? 0 : road->getNumPoints() - 1]->joined_half_width <= 0.f)
+                continue;
+
+            Junction junction = { this->findMainRoad(road, is_start), road, is_start, std::make_shared<ProceduralMouth>() };
+            if (!junction.main || !ComputeMouth(junction.main, road, is_start, *junction.mouth))
+                continue;
+
+            const bool overlaps = std::any_of(junctions.begin(), junctions.end(), [&junction](Junction const& other)
+            {
+                return other.main == junction.main && other.mouth->main_side == junction.mouth->main_side
+                    && other.mouth->main_start < junction.mouth->main_end && junction.mouth->main_start < other.mouth->main_end;
+            });
+            if (!overlaps) { junctions.push_back(junction); }
+        }
+    }
+    return junctions;
+}
+
+std::vector<float> ProceduralManager::DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions)
+{
+    std::vector<float> description;
+    for (Junction const& junction : junctions)
+    {
+        if (junction.main != po && junction.road != po)
+            continue;
+
+        description.push_back(junction.main == po ? 1.f : 2.f);
+        description.push_back(junction.is_road_start ? 1.f : 2.f);
+        for (ProceduralMouth::Edge const& edge : junction.mouth->edges)
+        {
+            for (Vector3 const& point : { edge.points.front(), edge.points.back(), edge.outward.front(), edge.outward.back() })
+            {
+                description.insert(description.end(), point.ptr(), point.ptr() + 3);
+            }
+        }
+    }
+    return description;
+}
+
+void ProceduralManager::updateJunctions()
+{
+    const std::vector<Junction> junctions = this->findJunctions();
+    for (ProceduralObjectPtr const& po : pObjects)
+    {
+        if (DescribeJunctions(po, junctions) != po->built_junctions)
+        {
+            this->buildMesh(po, junctions);
+        }
+    }
+}
+
 void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
+{
+    this->buildMesh(po, this->findJunctions());
+}
+
+void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions)
 {
     if (po->road)
         this->deleteObjectMesh(po);
 
     po->road = new ProceduralRoad(po->custom_groundmodel);
     po->road->setCollisionEnabled(po->collision_enabled);
+    po->built_junctions = DescribeJunctions(po, junctions);
 
-    for (ProceduralBlock const& block : ComputeBlocks(po))
+    std::vector<ProceduralBlock> blocks = ComputeBlocks(po);
+    const float length = ProceduralJunction::GetLength(blocks);
+    float road_start = 0.f, road_end = length; // The rest belongs to junctions
+    std::vector<float> cuts;
+    for (Junction const& junction : junctions)
     {
+        if (junction.main == po)
+        {
+            cuts.push_back(junction.mouth->main_start);
+            cuts.push_back(junction.mouth->main_end);
+        }
+        if (junction.road == po)
+        {
+            (junction.is_road_start ? road_start : road_end) = junction.is_road_start ? junction.mouth->road_cut : length - junction.mouth->road_cut;
+        }
+    }
+    if (!cuts.empty() && blocks[0].distance < 0.f) // Cutting a piece would start the texture anew
+    {
+        float distance = 0.f;
+        for (size_t i = 0; i < blocks.size(); i++)
+        {
+            if (i > 0) { distance += blocks[i].position.distance(blocks[i - 1].position); }
+            blocks[i].distance = distance;
+        }
+    }
+    cuts.push_back(road_start);
+    cuts.push_back(road_end);
+    ProceduralJunction::InsertBlocks(blocks, cuts);
+
+    static const float TOLERANCE = 0.02f;
+    float along = 0.f;
+    for (size_t i = 0; i < blocks.size(); i++)
+    {
+        ProceduralBlock const& block = blocks[i];
+        const float previous = along;
+        if (i > 0) { along += Vector2(block.position.x, block.position.z).distance(Vector2(blocks[i - 1].position.x, blocks[i - 1].position.z)); }
+        if (along < road_start - TOLERANCE || along > road_end + TOLERANCE)
+            continue;
+
+        bool is_open[2] = {}; // Local -Z, +Z
+        for (Junction const& junction : junctions)
+        {
+            const float middle = (previous + along) * 0.5f;
+            if (junction.main == po && middle > junction.mouth->main_start && middle < junction.mouth->main_end)
+            {
+                is_open[junction.mouth->main_side > 0 ? 1 : 0] = true;
+            }
+        }
+        po->road->setOpenSides(is_open[0], is_open[1]);
         po->road->setDistance(block.distance);
         po->road->addBlock(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight, block.pillartype);
+    }
+
+    for (Junction const& junction : junctions)
+    {
+        if (junction.road == po)
+        {
+            std::vector<ProceduralBlock> main_blocks = ComputeBlocks(junction.main);
+            const std::vector<int> main_cuts = ProceduralJunction::InsertBlocks(main_blocks, { junction.mouth->main_start, junction.mouth->main_end });
+            std::vector<ProceduralBlock> road_blocks = ComputeBlocks(po);
+            const std::vector<int> road_cuts = ProceduralJunction::InsertBlocks(road_blocks, { junction.is_road_start ? road_start : road_end });
+            po->road->addMouth(*junction.mouth, road_blocks[road_cuts[0]], { main_blocks[main_cuts[0]], main_blocks[main_cuts[1]] });
+        }
     }
     po->road->finish(pGroupingSceneNode, po->custom_material);
 }
 
 void ProceduralManager::addObject(ProceduralObjectPtr po)
 {
-    rebuildObjectMesh(po);
+    this->buildMesh(po, {}); // Junctions see `updateJunctions()`
     pObjects.push_back(po);
 }
 

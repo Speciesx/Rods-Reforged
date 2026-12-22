@@ -27,6 +27,7 @@
 #include "ContentManager.h"
 #include "GameContext.h"
 #include "GfxScene.h"
+#include "ProceduralJunction.h"
 #include "Terrain.h"
 #include "RTSSManager.h"
 
@@ -100,7 +101,7 @@ void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::strin
     }
 }
 
-void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float width, float bwidth, float bheight, int pillartype)
+void ProceduralRoad::ResolveType(Vector3 const& pos, Quaternion const& rot, RoadType& type, float& width, float& bwidth, float& bheight)
 {
     if (type == RoadType::ROAD_AUTOMATIC)
     {
@@ -129,6 +130,11 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
             bheight = 0.5;
         };
     }
+}
+
+void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float width, float bwidth, float bheight, int pillartype)
+{
+    ResolveType(pos, rot, type, width, bwidth, bheight);
 
     m_rot = rot;
     Vector3 pts[8];
@@ -145,25 +151,25 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
         if (type == RoadType::ROAD_MONORAIL)
             addQuad(pts[4], lpts[4], lpts[3], pts[3], TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width);
         else
-            addQuad(pts[4], lpts[4], lpts[3], pts[3], TextureFit::TEXFIT_ROAD, pos, lastpos, width);
+            this->addTarmac(pts, lpts, pos, width);
 
         if (type == RoadType::ROAD_FLAT && lasttype == RoadType::ROAD_FLAT)
         {
             //sides (close)
-            addQuad(pts[5], lpts[5], lpts[4], pts[4], TextureFit::TEXFIT_ROADS3, pos, lastpos, width);
-            addQuad(pts[3], lpts[3], lpts[2], pts[2], TextureFit::TEXFIT_ROADS2, pos, lastpos, width);
+            if (!m_open_sides[0]) { addQuad(pts[5], lpts[5], lpts[4], pts[4], TextureFit::TEXFIT_ROADS3, pos, lastpos, width); }
+            if (!m_open_sides[1]) { addQuad(pts[3], lpts[3], lpts[2], pts[2], TextureFit::TEXFIT_ROADS2, pos, lastpos, width); }
             //sides (far)
-            addQuad(pts[6], lpts[6], lpts[5], pts[5], TextureFit::TEXFIT_ROADS4, pos, lastpos, width);
-            addQuad(pts[2], lpts[2], lpts[1], pts[1], TextureFit::TEXFIT_ROADS1, pos, lastpos, width);
+            if (!m_open_sides[0]) { addQuad(pts[6], lpts[6], lpts[5], pts[5], TextureFit::TEXFIT_ROADS4, pos, lastpos, width); }
+            if (!m_open_sides[1]) { addQuad(pts[2], lpts[2], lpts[1], pts[1], TextureFit::TEXFIT_ROADS1, pos, lastpos, width); }
         }
         else
         {
             //sides (close)
-            addQuad(pts[5], lpts[5], lpts[4], pts[4], TextureFit::TEXFIT_CONCRETEWALLI, pos, lastpos, width, (type == RoadType::ROAD_FLAT || type == RoadType::ROAD_LEFT));
-            addQuad(pts[3], lpts[3], lpts[2], pts[2], TextureFit::TEXFIT_CONCRETEWALLI, pos, lastpos, width, !(type == RoadType::ROAD_FLAT || type == RoadType::ROAD_RIGHT));
+            if (!m_open_sides[0]) { addQuad(pts[5], lpts[5], lpts[4], pts[4], TextureFit::TEXFIT_CONCRETEWALLI, pos, lastpos, width, (type == RoadType::ROAD_FLAT || type == RoadType::ROAD_LEFT)); }
+            if (!m_open_sides[1]) { addQuad(pts[3], lpts[3], lpts[2], pts[2], TextureFit::TEXFIT_CONCRETEWALLI, pos, lastpos, width, !(type == RoadType::ROAD_FLAT || type == RoadType::ROAD_RIGHT)); }
             //sides (far)
-            addQuad(pts[6], lpts[6], lpts[5], pts[5], TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width, (type == RoadType::ROAD_FLAT || type == RoadType::ROAD_LEFT));
-            addQuad(pts[2], lpts[2], lpts[1], pts[1], TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width, !(type == RoadType::ROAD_FLAT || type == RoadType::ROAD_RIGHT));
+            if (!m_open_sides[0]) { addQuad(pts[6], lpts[6], lpts[5], pts[5], TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width, (type == RoadType::ROAD_FLAT || type == RoadType::ROAD_LEFT)); }
+            if (!m_open_sides[1]) { addQuad(pts[2], lpts[2], lpts[1], pts[1], TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width, !(type == RoadType::ROAD_FLAT || type == RoadType::ROAD_RIGHT)); }
         }
         if (type == RoadType::ROAD_BRIDGE || lasttype == RoadType::ROAD_BRIDGE || type == RoadType::ROAD_MONORAIL || lasttype == RoadType::ROAD_MONORAIL)
         {
@@ -176,8 +182,8 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
         else
         {
             //walls
-            addQuad(pts[1], lpts[1], lpts[0], pts[0], TextureFit::TEXFIT_BRICKWALL, pos, lastpos, width);
-            addQuad(lpts[6], pts[6], pts[7], lpts[7], TextureFit::TEXFIT_BRICKWALL, pos, lastpos, width);
+            if (!m_open_sides[1]) { addQuad(pts[1], lpts[1], lpts[0], pts[0], TextureFit::TEXFIT_BRICKWALL, pos, lastpos, width); }
+            if (!m_open_sides[0]) { addQuad(lpts[6], pts[6], pts[7], lpts[7], TextureFit::TEXFIT_BRICKWALL, pos, lastpos, width); }
         }
         if ((type == RoadType::ROAD_BRIDGE || type == RoadType::ROAD_MONORAIL) && pillartype > 0)
         {
@@ -299,6 +305,145 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
     }
 }
 
+void ProceduralRoad::addTarmac(Vector3 const* pts, Vector3 const* lpts, Vector3 pos, float width)
+{
+    if (!m_open_sides[0] && !m_open_sides[1])
+    {
+        addQuad(pts[4], lpts[4], lpts[3], pts[3], TextureFit::TEXFIT_ROAD, pos, lastpos, width);
+        return;
+    }
+
+    Vector2 texf[4];
+    this->textureFitContinuous({ pts[4], lpts[4], lpts[3], pts[3] }, TextureFit::TEXFIT_ROAD, texf, pos, width);
+    const float from = m_open_sides[0] ? ProceduralJunction::EDGE_LINE_PART : 0.f;
+    const float to = m_open_sides[1] ? 1.f - ProceduralJunction::EDGE_LINE_PART : 1.f;
+    const Vector2 cropped[4] = {
+        texf[0] + (texf[3] - texf[0]) * from, texf[1] + (texf[2] - texf[1]) * from,
+        texf[1] + (texf[2] - texf[1]) * to, texf[0] + (texf[3] - texf[0]) * to };
+    this->addTexturedQuad({
+        pts[4] + (pts[3] - pts[4]) * from, lpts[4] + (lpts[3] - lpts[4]) * from,
+        lpts[4] + (lpts[3] - lpts[4]) * to, pts[4] + (pts[3] - pts[4]) * to }, cropped, TextureFit::TEXFIT_ROAD, /*flip:*/false);
+}
+
+void ProceduralRoad::addFacingQuad(std::array<Vector3, 4> const& p, std::array<Vector2, 4> const& texf, TextureFit texfit, Vector3 const& direction)
+{
+    if ((p[2] - p[0]).crossProduct(p[3] - p[1]).dotProduct(direction) >= 0.f)
+    {
+        this->addTexturedQuad(p, texf.data(), texfit, /*flip:*/false);
+    }
+    else
+    {
+        const Vector2 turned[4] = { texf[3], texf[2], texf[1], texf[0] };
+        this->addTexturedQuad({ p[3], p[2], p[1], p[0] }, turned, texfit, /*flip:*/false);
+    }
+}
+
+void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main)
+{
+    // Parts of the texture, see `textureFit()`
+    static const float TEXTURE_LENGTH = 10.f;
+    static const float TARMAC_EDGE = 0.072f;
+    static const float TARMAC_END = 0.423f;
+    static const float LINE_END = TARMAC_EDGE + (TARMAC_END - TARMAC_EDGE) * ProceduralJunction::EDGE_LINE_PART;
+    static const float PLAIN_END = 0.125f; // Tarmac without any marks
+
+    const int num_rows = static_cast<int>(mouth.rows.size());
+
+    // Tarmac
+    float u = 0.f;
+    for (int row = 0; row + 1 < num_rows; row++)
+    {
+        std::vector<Vector3> const& near_row = mouth.rows[row];
+        std::vector<Vector3> const& far_row = mouth.rows[row + 1];
+        const float next_u = u + near_row[near_row.size() / 2].distance(far_row[far_row.size() / 2]) / TEXTURE_LENGTH;
+        for (size_t i = 0; i + 1 < near_row.size(); i++)
+        {
+            const float v1 = (i % 2 == 0) ? LINE_END : PLAIN_END; // Back and forth, so that it has no seams
+            const float v2 = (i % 2 == 0) ? PLAIN_END : LINE_END;
+            this->addFacingQuad({ near_row[i], far_row[i], far_row[i + 1], near_row[i + 1] },
+                { Vector2(u, v1), Vector2(next_u, v1), Vector2(next_u, v2), Vector2(u, v2) }, TextureFit::TEXFIT_ROAD, Vector3::UNIT_Y);
+        }
+        u = next_u;
+    }
+
+    // Edge line and border. The border changes from the shape at the side road to that at the main road.
+    struct Profile { float outward[4], up[4]; }; // Edge of the tarmac, two more points, bottom
+    auto get_profile = [this](ProceduralBlock block, Vector3 const& outward)
+    {
+        ResolveType(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
+        Vector3 pts[8];
+        this->computePoints(pts, block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
+        const bool is_positive = (block.rotation * Vector3::UNIT_Z).dotProduct(outward) > 0.f;
+        Profile profile;
+        for (int i = 0; i < 4; i++)
+        {
+            const Vector3 offset = is_positive ? pts[3 - i] - pts[3] : pts[4 + i] - pts[4];
+            profile.outward[i] = offset.dotProduct(outward);
+            profile.up[i] = offset.y;
+        }
+        return profile;
+    };
+    for (int side = 0; side < 2; side++)
+    {
+        ProceduralMouth::Edge const& edge = mouth.edges[side];
+        const Profile from = get_profile(cut, edge.outward.front());
+        const Profile to = get_profile(main[side], edge.outward.back());
+        const bool is_curb = from.up[1] > 0.f;
+
+        std::array<Vector3, 4> last_points;
+        std::array<Vector2, 5> last_texf; // The first one is the inner side of the edge line
+        float along = 0.f;
+        for (int row = 0; row < num_rows; row++)
+        {
+            const float progress = static_cast<float>(row) / (num_rows - 1);
+            if (row > 0) { along += edge.points[row].distance(edge.points[row - 1]) / TEXTURE_LENGTH; }
+
+            std::array<Vector3, 4> points;
+            float up[4], outward[4];
+            for (int i = 0; i < 4; i++)
+            {
+                outward[i] = Math::lerp(from.outward[i], to.outward[i], progress);
+                up[i] = Math::lerp(from.up[i], to.up[i], progress);
+                points[i] = edge.points[row] + edge.outward[row] * outward[i] + Vector3(0.f, up[i], 0.f);
+            }
+            points[3] = this->baseOf(points[2]);
+
+            static const float WALL_SCALE = 0.25f / 4.5f;
+            const std::array<Vector2, 5> texf = {
+                Vector2(along, LINE_END), Vector2(along, TARMAC_EDGE), Vector2(along, 0.036f), Vector2(along, 0.001f),
+                Vector2(along, std::min(1.f, 0.746f + (points[2].y - points[3].y) * WALL_SCALE)) };
+            if (row > 0)
+            {
+                const Vector3 out = edge.outward[row];
+                this->addFacingQuad({ edge.inner[row - 1], edge.inner[row], points[0], last_points[0] },
+                    { last_texf[0], texf[0], texf[1], last_texf[1] }, TextureFit::TEXFIT_ROAD, Vector3::UNIT_Y);
+                if (is_curb)
+                {
+                    const float inside_v = 0.496f + up[1] * WALL_SCALE;
+                    const float top_v = 0.621f + (outward[2] - outward[1]) * WALL_SCALE;
+                    this->addFacingQuad({ last_points[0], points[0], points[1], last_points[1] },
+                        { Vector2(last_texf[0].x, 0.496f), Vector2(along, 0.496f), Vector2(along, inside_v), Vector2(last_texf[0].x, inside_v) },
+                        TextureFit::TEXFIT_CONCRETEWALLI, -out);
+                    this->addFacingQuad({ last_points[1], points[1], points[2], last_points[2] },
+                        { Vector2(last_texf[0].x, 0.621f), Vector2(along, 0.621f), Vector2(along, top_v), Vector2(last_texf[0].x, top_v) },
+                        TextureFit::TEXFIT_CONCRETETOP, Vector3::UNIT_Y);
+                }
+                else
+                {
+                    this->addFacingQuad({ last_points[0], points[0], points[1], last_points[1] },
+                        { last_texf[1], texf[1], texf[2], last_texf[2] }, TextureFit::TEXFIT_ROADS2, Vector3::UNIT_Y);
+                    this->addFacingQuad({ last_points[1], points[1], points[2], last_points[2] },
+                        { last_texf[2], texf[2], texf[3], last_texf[3] }, TextureFit::TEXFIT_ROADS1, Vector3::UNIT_Y);
+                }
+                this->addFacingQuad({ last_points[2], points[2], points[3], last_points[3] },
+                    { Vector2(last_texf[0].x, 0.746f), Vector2(along, 0.746f), texf[4], last_texf[4] }, TextureFit::TEXFIT_BRICKWALL, out);
+            }
+            last_points = points;
+            last_texf = texf;
+        }
+    }
+}
+
 void ProceduralRoad::computePoints(Vector3* pts, Vector3 pos, Quaternion rot, RoadType type, float width, float bwidth, float bheight)
 {
     if (type == RoadType::ROAD_FLAT)
@@ -383,21 +528,26 @@ inline Vector3 ProceduralRoad::baseOf(Vector3 p)
 
 void ProceduralRoad::addQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, TextureFit texfit, Vector3 pos, Vector3 lastpos, float width, bool flip)
 {
-    if (vertexcount + 3 >= MAX_VERTEX || tricount * 3 + 3 + 2 >= MAX_TRIS * 3)
-        return;
     Vector2 texf[4];
     if (m_distance >= 0.f && m_last_distance >= 0.f && !m_is_adding_pillar && texfit != TextureFit::TEXFIT_NONE)
         this->textureFitContinuous({ p1, p2, p3, p4 }, texfit, texf, pos, width);
     else
         textureFit(p1, p2, p3, p4, texfit, texf, pos, lastpos, width);
+    this->addTexturedQuad({ p1, p2, p3, p4 }, texf, texfit, flip);
+}
+
+void ProceduralRoad::addTexturedQuad(std::array<Vector3, 4> const& p, Vector2 const* texf, TextureFit texfit, bool flip)
+{
+    if (vertexcount + 3 >= MAX_VERTEX || tricount * 3 + 3 + 2 >= MAX_TRIS * 3)
+        return;
     //vertexes
-    vertex[vertexcount] = p1;
+    vertex[vertexcount] = p[0];
     tex[vertexcount] = texf[0];
-    vertex[vertexcount + 1] = p2;
+    vertex[vertexcount + 1] = p[1];
     tex[vertexcount + 1] = texf[1];
-    vertex[vertexcount + 2] = p3;
+    vertex[vertexcount + 2] = p[2];
     tex[vertexcount + 2] = texf[2];
-    vertex[vertexcount + 3] = p4;
+    vertex[vertexcount + 3] = p[3];
     tex[vertexcount + 3] = texf[3];
     //tris
     if (flip)
@@ -428,7 +578,7 @@ void ProceduralRoad::addQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Tex
             else
                 gm = App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString("concrete");
         }
-        addCollisionQuad(p1, p2, p3, p4, gm, flip);
+        addCollisionQuad(p[0], p[1], p[2], p[3], gm, flip);
     }
     tricount += 2;
     vertexcount += 4;
