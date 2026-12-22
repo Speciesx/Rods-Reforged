@@ -492,6 +492,15 @@ bool TObjParser::ParseObjectLine(TObjEntry& object)
     else if (odef == "roadbridgenopillar") { special = TObjSpecialObject::ROAD_BRIDGE_NO_PILLARS; }
     else if (odef == "roadbridge"        ) { special = TObjSpecialObject::ROAD_BRIDGE           ; }
 
+    // Vehicle file names may contain spaces, those are quoted
+    if (type.ToCStr()[0] == '"')
+    {
+        const std::string line = m_cur_line;
+        const size_t begin = line.find('"') + 1;
+        const size_t end = line.find('"', begin);
+        type = line.substr(begin, end == std::string::npos ? end : end - begin);
+    }
+
     // If no instance name given, generate one, so that scripts can use `game.destroyObject(instanceName)` even for pre-placed objects.
     // Don't use spaces because TOBJ parser doesn't support "" yet (game tries to strip the 'auto^' instancenames on save, but someone could export via custom script).
     if (instance_name == "")
@@ -604,10 +613,15 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
             }
         }
 
+        std::string name = vehicle.name;
+        if (name.find(' ') != std::string::npos)
+        {
+            name = '"' + name + '"';
+        }
         std::string line = fmt::format("{:9f}, {:9f}, {:9f}, {:9f}, {:9f}, {:9f}, {} {}\n",
             vehicle.position.x, vehicle.position.y, vehicle.position.z,
             vehicle.tobj_rotation.x, vehicle.tobj_rotation.y, vehicle.tobj_rotation.z,
-            TObjSpecialObjectToString(vehicle.type), (const char*)vehicle.name);
+            TObjSpecialObjectToString(vehicle.type), name);
         stream->write(line.c_str(), line.length());
     }
 

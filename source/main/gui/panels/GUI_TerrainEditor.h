@@ -22,9 +22,11 @@
 #pragma once
 
 #include "Application.h"
+#include "CacheSystem.h"
 #include "GUI_TerrainEditorThumbnails.h"
 
 #include <string>
+#include <vector>
 
 namespace RoR {
 namespace GUI {
@@ -44,6 +46,8 @@ private:
     void DrawPaintWindow();
     void DrawObjectBrowser();
     void DrawPlacementWindow();
+    void DrawVehicleBrowser();
+    void DrawVehicleWindow();
     void DrawRoadWindow();
     void DrawRailWindow();
     void DrawTreeWindow();
@@ -52,6 +56,8 @@ private:
     void DrawSaveDialog();
     void DrawHintBar();
     void DrawCursorOutline();
+    void DrawVehicleOutline();   //!< Where the next vehicle will stand, and which way it will face
+    void DrawSelectionBox();     //!< Around the selected object or vehicle
     void DrawRotationGizmo(); //!< Three rings around the selected object: drag one to turn the object about that axis
 
     bool BeginToolWindow(const char* title, float x_em, float width_em, bool from_right);
@@ -62,6 +68,17 @@ private:
     TerrainEditorThumbnails m_thumbnails;
     std::string             m_thumbnails_terrain; //!< Resource group the previews were made from
     char                    m_search[100] = {};
+    struct Vehicle
+    {
+        CacheEntryPtr entry;
+        std::string   search_text; //!< Lowercase
+    };
+    void UpdateVehicleList();
+    std::vector<Vehicle>    m_vehicles;                 //!< Sorted by name
+    size_t                  m_vehicles_cache_size = 0;  //!< Of the mod cache the list was made from
+    CacheEntryPtr           m_vehicle;                  //!< To be placed
+    int                     m_vehicle_category = 0;
+    char                    m_vehicle_search[100] = {};
     char                    m_project_name[100] = {};
     int                     m_category = 0;
     bool                    m_flatten_under_road = true;

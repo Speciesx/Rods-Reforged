@@ -70,6 +70,24 @@ Ogre::TexturePtr TerrainEditorThumbnails::GetMesh(std::string const& mesh_name)
     });
 }
 
+Ogre::TexturePtr TerrainEditorThumbnails::GetVehicle(std::string const& preview_filename)
+{
+    if (preview_filename.empty())
+        return Ogre::TexturePtr();
+
+    return this->Cached("vehicle:" + preview_filename, [&preview_filename]
+    {
+        try
+        {
+            return Ogre::TextureManager::getSingleton().load(preview_filename, Ogre::RGN_DEFAULT); // Like the vehicle selector
+        }
+        catch (Ogre::Exception const&)
+        {
+            return Ogre::TexturePtr(); // Damaged or missing image, already logged by OGRE
+        }
+    });
+}
+
 Ogre::TexturePtr TerrainEditorThumbnails::GetSwatch(std::string const& texture_name)
 {
     return this->Cached("swatch:" + texture_name, [this, &texture_name] { return this->LoadSwatch(texture_name); });

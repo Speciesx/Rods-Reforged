@@ -39,8 +39,11 @@ public:
     TerrainObjectPlacer(TerrainEditHistory& history, TerrainBrush& brush): TerrainTool(history, brush) {}
 
     bool        rails = false;      //!< Rail pieces which snap to open rail ends
+    bool        vehicles = false;   //!< Vehicles which spawn with the terrain
     std::string object_name;        //!< ODEF to place, without extension
     float       yaw = 0.f;          //!< Degrees
+    std::string vehicle_name;       //!< File name, as in the .tobj file
+    TObjSpecialObject vehicle_type = TObjSpecialObject::TRUCK;
     std::string rail_name = "rail1t10mstrt";
     int         rail_end = 0;       //!< Which end of the new piece attaches
     bool        keep_on_ground = true; //!< Else new objects stay at the height of the previous one
@@ -58,7 +61,7 @@ public:
     void Rotate(float degrees) { yaw = std::fmod(yaw + degrees + 360.f, 360.f); }
     void MirrorRail();   //!< Left turnout <-> right turnout, curves attach with the other end
     void RemoveLast();   //!< The piece placed last
-    void DeleteNearest(Ogre::Vector3 const& position);
+    void DeleteNearest(Ogre::Vector3 const& position); //!< A vehicle if placing those, else a static object
     bool IsMapObject(std::string const& name); //!< The .odef comes with the terrain
     static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
     /// Folder 'editor_content' next to 'projects': own .odef files with meshes, materials and textures, also in subfolders and .zip files. Created and loaded once, at startup; returns the resource group.

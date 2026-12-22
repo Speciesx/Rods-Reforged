@@ -187,6 +187,7 @@ void TerrainEditor::SetMode(TerrainEditorMode mode)
     this->Deactivate();
     m_mode = mode;
     m_placer->rails = (mode == TerrainEditorMode::RAILS);
+    m_placer->vehicles = (mode == TerrainEditorMode::VEHICLES);
 }
 
 void TerrainEditor::Deactivate()
@@ -206,6 +207,7 @@ TerrainTool* TerrainEditor::GetActiveTool() const
     case TerrainEditorMode::SHAPE:   return m_sculptor.get();
     case TerrainEditorMode::PAINT:   return m_painter.get();
     case TerrainEditorMode::OBJECTS:
+    case TerrainEditorMode::VEHICLES:
     case TerrainEditorMode::RAILS:   return m_placer.get();
     case TerrainEditorMode::TREES:   return m_tree_painter.get();
     case TerrainEditorMode::ROADS:   return m_road_builder.get();
@@ -229,7 +231,7 @@ bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
     {
         const float direction = mouse.Z.rel > 0 ? 1.f : -1.f;
         const bool ctrl = App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) || App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL);
-        if (this->GetMode() == TerrainEditorMode::OBJECTS)
+        if (this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::VEHICLES)
             tool->OnWheel(direction); // Rotates, zoom with the right mouse button held
         else if (ctrl)
             tool->OnWheel(direction);
@@ -272,14 +274,13 @@ void TerrainEditor::UpdateToolMode(float dt)
 
     this->GetActiveTool()->Update(input, dt);
 
-    const bool placing = this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::RAILS;
-    if (placing && !save_prompt && !io.WantCaptureKeyboard)
+    if (this->GetActiveTool() == m_placer.get() && !save_prompt && !io.WantCaptureKeyboard)
     {
         if (ImGui::IsKeyPressed(OIS::KC_DELETE, false) && input.cursor_valid)
             m_placer->DeleteNearest(input.cursor);
-        if (ImGui::IsKeyPressed(OIS::KC_PGUP))
+        if (ImGui::IsKeyPressed(OIS::KC_PGUP) && !m_placer->vehicles)
             m_placer->height_offset += 0.25f;
-        if (ImGui::IsKeyPressed(OIS::KC_PGDOWN))
+        if (ImGui::IsKeyPressed(OIS::KC_PGDOWN) && !m_placer->vehicles)
             m_placer->height_offset -= 0.25f;
     }
 }
@@ -412,7 +413,7 @@ void TerrainEditor::UpdateInputEvents(float dt)
         }
         else
         {
-            m_selected_object_id = -1;
+            this->ClearSelectedObject();
         }
     }
     else if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_RESPAWN_LAST_TRUCK) &&
@@ -927,6 +928,7 @@ void TerrainEditor::SetSelectedObjectByID(TerrainEditorObjectID_t id)
     this->CommitTransform();
     m_selected_object_id = id;
     this->TrackTransform();
+    this->UpdateHighlight();
 
     if (id == TERRAINEDITOROBJECTID_INVALID)
     {
@@ -948,6 +950,67 @@ void TerrainEditor::SetSelectedObjectByID(TerrainEditorObjectID_t id)
     if (object != TERRAINEDITOROBJECTPTR_NULL && object->special_object_type != TObjSpecialObject::NONE)
     {
         App::GetGameContext()->GetTerrain()->getObjectManager()->SpawnSinglePredefinedActor(object);
+    }
+}
+
+static Ogre::MaterialPtr GetHighlightMaterial()
+{
+    static const char* NAME = "TerrainEditorHighlight";
+    Ogre::MaterialPtr material = Ogre::MaterialManager::getSingleton().getByName(NAME, Ogre::RGN_INTERNAL);
+    if (!material)
+    {
+        // Adds light to what is already on the screen
+        material = Ogre::MaterialManager::getSingleton().create(NAME, Ogre::RGN_INTERNAL);
+        material->setReceiveShadows(false);
+        Ogre::Pass* pass = material->getTechnique(0)->getPass(0);
+        pass->setAmbient(Ogre::ColourValue::Black);
+        pass->setDiffuse(Ogre::ColourValue::Black);
+        pass->setSelfIllumination(0.45f, 0.33f, 0.02f);
+        pass->setSceneBlending(Ogre::SBT_ADD);
+        pass->setDepthWriteEnabled(false);
+        pass->setDepthBias(4.f, 1.f);
+        pass->setFog(/*overrideScene:*/true, Ogre::FOG_NONE);
+    }
+    return material;
+}
+
+void TerrainEditor::UpdateHighlight()
+{
+    // A second entity over the object's own one. Found by name: it's destroyed along with the object.
+    static const char* NAME = "TerrainEditorHighlight";
+    Ogre::SceneManager* scene = App::GetGfxScene()->GetSceneManager();
+    if (scene->hasEntity(NAME))
+    {
+        scene->destroyEntity(NAME);
+    }
+    if (m_selected_object_id == TERRAINEDITOROBJECTID_INVALID)
+        return;
+
+    Ogre::SceneNode* node = this->FetchSelectedObject()->static_object_node;
+    if (!node)
+        return; // A vehicle; the panel draws a box around it
+
+    try
+    {
+        for (Ogre::MovableObject* movable : node->getAttachedObjects())
+        {
+            if (movable->getMovableType() != Ogre::MOT_ENTITY)
+                continue;
+
+            Ogre::Entity* entity = static_cast<Ogre::Entity*>(movable);
+            if (entity->hasSkeleton())
+                continue; // The copy would stand still
+
+            Ogre::Entity* highlight = scene->createEntity(NAME, entity->getMesh());
+            highlight->setMaterial(GetHighlightMaterial());
+            highlight->setCastShadows(false);
+            node->attachObject(highlight);
+            break;
+        }
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Highlighting the selected object");
     }
 }
 

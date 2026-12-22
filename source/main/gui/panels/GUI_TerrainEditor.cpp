@@ -18,6 +18,8 @@
 
 #include "GUI_TerrainEditor.h"
 
+#include "Actor.h"
+#include "ActorManager.h"
 #include "CacheSystem.h"
 #include "CameraManager.h"
 #include "GameContext.h"
@@ -27,6 +29,7 @@
 #include "Terrain.h"
 #include "TerrainEditor.h"
 #include "TerrainGeometryManager.h"
+#include "TerrainObjectManager.h"
 #include "TerrainObjectPlacer.h"
 #include "TerrainPainter.h"
 #include "TerrainRoadBuilder.h"
@@ -146,6 +149,57 @@ static bool IsInCategory(TerrainObjectPlacer& placer, std::string const& name, i
     }
 }
 
+enum VehicleCategory { VEHICLES_ALL, VEHICLES_LAND, VEHICLES_LOADS, VEHICLES_AIRCRAFT, VEHICLES_BOATS,
+                       VEHICLES_TRAINS, VEHICLES_MACHINES, VEHICLES_COUNT };
+
+static bool IsInCategory(CacheEntryPtr const& entry, int category)
+{
+    const bool train = entry->fext == "train";
+    switch (category)
+    {
+    case VEHICLES_LAND:     return !train && entry->driveable == TRUCK;
+    case VEHICLES_LOADS:    return !train && entry->driveable == NOT_DRIVEABLE;
+    case VEHICLES_AIRCRAFT: return entry->driveable == AIRPLANE;
+    case VEHICLES_BOATS:    return entry->driveable == BOAT;
+    case VEHICLES_TRAINS:   return train;
+    case VEHICLES_MACHINES: return entry->driveable == MACHINE;
+    default:                return true;
+    }
+}
+
+/// The file name; with its .zip or folder in front if several mods have the same file
+static std::string GetTobjName(CacheEntryPtr const& entry)
+{
+    if (App::GetCacheSystem()->FindEntryByFilename(LT_AllBeam, /*partial:*/false, entry->fname) == entry)
+    {
+        return entry->fname;
+    }
+    std::string bundle, path;
+    Ogre::StringUtil::splitFilename(entry->resource_bundle_path, bundle, path);
+    return bundle + ":" + entry->fname;
+}
+
+/// World to screen; false if behind the camera
+static bool ProjectToScreen(Ogre::Vector3 const& world, ImVec2& out)
+{
+    Ogre::Camera* camera = App::GetCameraManager()->GetCamera();
+    const ImVec2 screen_size = ImGui::GetIO().DisplaySize;
+    const Ogre::Vector4 clip = camera->getProjectionMatrix() * camera->getViewMatrix() * Ogre::Vector4(world.x, world.y, world.z, 1.f);
+    if (clip.w <= 0.1f)
+        return false;
+    out = ImVec2((clip.x / clip.w + 1.f) * 0.5f * screen_size.x, (1.f - clip.y / clip.w) * 0.5f * screen_size.y);
+    return true;
+}
+
+static void DrawWorldLine(ImDrawList* drawlist, Ogre::Vector3 const& from, Ogre::Vector3 const& to, ImU32 color, float width)
+{
+    ImVec2 a, b;
+    if (ProjectToScreen(from, a) && ProjectToScreen(to, b))
+    {
+        drawlist->AddLine(a, b, color, width);
+    }
+}
+
 /// Characters which can't be part of a folder name become '_'
 static std::string SanitizeProjectName(std::string name)
 {
@@ -178,6 +232,7 @@ void TerrainEditorPanel::Draw()
     case TerrainEditorMode::SHAPE:   this->DrawShapeWindow(); break;
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
     case TerrainEditorMode::OBJECTS: this->DrawObjectBrowser(); this->DrawPlacementWindow(); break;
+    case TerrainEditorMode::VEHICLES: this->DrawVehicleBrowser(); this->DrawVehicleWindow(); break;
     case TerrainEditorMode::RAILS:
     case TerrainEditorMode::ROADS:   this->DrawRoadWindow(); this->DrawRailWindow(); break;
     case TerrainEditorMode::TREES:   this->DrawTreeWindow(); break;
@@ -190,6 +245,8 @@ void TerrainEditorPanel::Draw()
         this->DrawHintBar();
     }
     this->DrawCursorOutline();
+    this->DrawVehicleOutline();
+    this->DrawSelectionBox();
     this->DrawRotationGizmo();
     if (m_save_prompt)
     {
@@ -237,6 +294,8 @@ void TerrainEditorPanel::DrawToolbar()
         editor->SetMode(TerrainEditorMode::PAINT);
     if (Toggle(_LC("TerrainEditor", "Objects"), mode == TerrainEditorMode::OBJECTS, size))
         editor->SetMode(TerrainEditorMode::OBJECTS);
+    if (Toggle(_LC("TerrainEditor", "Vehicles"), mode == TerrainEditorMode::VEHICLES, size))
+        editor->SetMode(TerrainEditorMode::VEHICLES);
     const bool roads_or_rails = mode == TerrainEditorMode::ROADS || mode == TerrainEditorMode::RAILS;
     if (Toggle(_LC("TerrainEditor", "Roads & rails"), roads_or_rails, size) && !roads_or_rails)
         editor->SetMode(TerrainEditorMode::ROADS);
@@ -379,9 +438,10 @@ bool TerrainEditorPanel::Card(std::string const& id, std::string const& label, O
     drawlist->AddRectFilled(ImVec2(pos.x + 3.f, pos.y + 3.f), image_max, IM_COL32(64, 69, 76, 255));
     if (preview)
     {
-        const float side = std::min(width - 6.f, height - 3.f);
-        const ImVec2 min(pos.x + (width - side) * 0.5f, pos.y + 3.f);
-        drawlist->AddImage(reinterpret_cast<ImTextureID>(preview->getHandle()), min, ImVec2(min.x + side, min.y + side));
+        const ImVec2 image(static_cast<float>(preview->getWidth()), static_cast<float>(preview->getHeight()));
+        const float scale = std::min((width - 6.f) / image.x, (height - 3.f) / image.y);
+        const ImVec2 min(pos.x + (width - image.x * scale) * 0.5f, pos.y + 3.f + (height - 3.f - image.y * scale) * 0.5f);
+        drawlist->AddImage(reinterpret_cast<ImTextureID>(preview->getHandle()), min, ImVec2(min.x + image.x * scale, min.y + image.y * scale));
     }
     const ImVec4 clip(pos.x + 3.f, pos.y, pos.x + width - 3.f, pos.y + height + em * 1.4f);
     const float text_width = ImGui::CalcTextSize(label.c_str()).x;
@@ -501,6 +561,218 @@ void TerrainEditorPanel::DrawPlacementWindow()
         ImGui::Text("%s: %.2f m", _LC("TerrainEditor", "Height offset"), placer.height_offset);
     }
     this->EndWindow();
+}
+
+void TerrainEditorPanel::UpdateVehicleList()
+{
+    const size_t cache_size = App::GetCacheSystem()->GetEntries().size();
+    if (cache_size == m_vehicles_cache_size)
+        return;
+
+    m_vehicles_cache_size = cache_size;
+    m_vehicles.clear();
+    CacheQuery query;
+    query.cqy_filter_type = LT_AllBeam;
+    App::GetCacheSystem()->Query(query);
+    for (CacheQueryResult const& result : query.cqy_results)
+    {
+        std::string search_text = result.cqr_entry->dname + " " + result.cqr_entry->fname;
+        Ogre::StringUtil::toLowerCase(search_text);
+        m_vehicles.push_back({result.cqr_entry, search_text});
+    }
+    std::sort(m_vehicles.begin(), m_vehicles.end(),
+        [](Vehicle const& a, Vehicle const& b) { return a.search_text < b.search_text; });
+}
+
+void TerrainEditorPanel::DrawVehicleBrowser()
+{
+    static const int COLUMNS = 4, ROWS = 3; // Rows in view
+    TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
+    const float em = ImGui::GetFontSize();
+    this->UpdateVehicleList();
+
+    const std::string title = fmt::format("{} - {}###terrain_vehicles",
+        std::string(_LC("TerrainEditor", "Vehicles")), m_vehicles.size());
+    if (this->BeginToolWindow(title.c_str(), 12.6f, 38.f, /*from_right:*/false))
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Search"));
+        ImGui::SameLine();
+        ImGui::PushItemWidth(-1.f);
+        ImGui::InputText("##search", m_vehicle_search, sizeof(m_vehicle_search));
+        ImGui::PopItemWidth();
+
+        const std::string categories[VEHICLES_COUNT] = {
+            _LC("TerrainEditor", "All"), _LC("TerrainEditor", "Land vehicles"), _LC("TerrainEditor", "Trailers & loads"),
+            _LC("TerrainEditor", "Aircraft"), _LC("TerrainEditor", "Boats"), _LC("TerrainEditor", "Trains"),
+            _LC("TerrainEditor", "Machines") };
+        const float right_edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvailWidth();
+        for (int c = 0; c < VEHICLES_COUNT; c++)
+        {
+            const float width = ImGui::CalcTextSize(categories[c].c_str()).x + ImGui::GetStyle().FramePadding.x * 2.f;
+            if (c > 0 && ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width < right_edge)
+                ImGui::SameLine();
+            if (Toggle(categories[c].c_str(), m_vehicle_category == c))
+            {
+                m_vehicle_category = c;
+            }
+        }
+
+        std::string search = m_vehicle_search;
+        Ogre::StringUtil::toLowerCase(search);
+        std::vector<CacheEntryPtr const*> shown;
+        for (Vehicle const& vehicle : m_vehicles)
+        {
+            if (IsInCategory(vehicle.entry, m_vehicle_category) && vehicle.search_text.find(search) != std::string::npos)
+            {
+                shown.push_back(&vehicle.entry);
+            }
+        }
+
+        // A scrolling grid; previews are loaded only for the rows in view
+        const float width = ColumnWidth(COLUMNS) - ImGui::GetStyle().ScrollbarSize / COLUMNS;
+        const float card_height = em * 6.f;
+        const float row_height = card_height + em * 1.4f + ImGui::GetStyle().ItemSpacing.y;
+        const int rows = (static_cast<int>(shown.size()) + COLUMNS - 1) / COLUMNS;
+        ImGui::BeginChild("##vehicle_grid", ImVec2(0.f, row_height * ROWS), false);
+        ImGuiListClipper clipper(rows, row_height);
+        while (clipper.Step())
+        {
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
+            {
+                for (int column = 0; column < COLUMNS; column++)
+                {
+                    const size_t index = static_cast<size_t>(row * COLUMNS + column);
+                    if (index >= shown.size())
+                        break;
+                    if (column != 0)
+                        ImGui::SameLine();
+                    CacheEntryPtr const& entry = *shown[index];
+                    ImGui::PushID(entry->number); // Several mods may have the same file name
+                    const bool selected = (m_vehicle == entry) && !placer.vehicle_name.empty();
+                    if (this->Card(entry->fname, entry->dname, m_thumbnails.GetVehicle(entry->filecachename), selected, width, card_height))
+                    {
+                        m_vehicle = entry;
+                        placer.vehicle_name = selected ? std::string() : GetTobjName(entry); // Again: put it away
+                        const bool afloat = entry->driveable == BOAT && App::GetGameContext()->GetTerrain()->getWater() != nullptr;
+                        placer.vehicle_type = afloat ? TObjSpecialObject::BOAT : TObjSpecialObject::TRUCK;
+                    }
+                    ImGui::PopID();
+                }
+            }
+        }
+        clipper.End();
+        m_is_hovered |= ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+        ImGui::EndChild();
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawVehicleWindow()
+{
+    TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
+    const std::string title = fmt::format("{}: {}###terrain_vehicle_placement",
+        std::string(_LC("TerrainEditor", "Place")), placer.vehicle_name);
+    if (this->BeginToolWindow(title.c_str(), 1.f, 19.f, /*from_right:*/true))
+    {
+        ImGui::Text("%s: %.0f", _LC("TerrainEditor", "Rotation"), placer.yaw);
+        const ImVec2 third(ColumnWidth(3), 0.f);
+        if (ImGui::Button("-15", third))
+            placer.Rotate(-15.f);
+        ImGui::SameLine();
+        if (ImGui::Button("+15", third))
+            placer.Rotate(15.f);
+        ImGui::SameLine();
+        if (ImGui::Button(_LC("TerrainEditor", "Random"), third))
+            placer.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
+        ImGui::TextWrapped("%s", _LC("TerrainEditor", "The vehicle spawns here whenever the map is loaded (single player only)."));
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawVehicleOutline()
+{
+    TerrainEditor* editor = GetEditor();
+    Ogre::Vector3 center;
+    if (editor->GetMode() != TerrainEditorMode::VEHICLES || editor->GetPlacer().vehicle_name.empty() || !editor->GetCursor(center))
+        return;
+
+    // Size of a usual truck; the real one isn't known before spawning
+    const float half_length = 4.f, half_width = 1.3f;
+    const Ogre::Quaternion rotation(Ogre::Degree(editor->GetPlacer().yaw), Ogre::Vector3::UNIT_Y);
+    Ogre::TerrainGroup* terrain_group = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
+    auto on_ground = [&](float forward, float side)
+    {
+        Ogre::Vector3 point = center + rotation * Ogre::Vector3(-forward, 0.f, side); // Vehicles face -X
+        point.y = std::max(center.y, terrain_group->getHeightAtWorldPosition(point.x, 0.f, point.z)) + 0.2f;
+        return point;
+    };
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainVehicle");
+    const ImU32 color = ImGui::GetColorU32(COLOR_SELECTION);
+    const Ogre::Vector3 corners[4] = { on_ground(half_length, -half_width), on_ground(half_length, half_width),
+                                       on_ground(-half_length, half_width), on_ground(-half_length, -half_width) };
+    for (int i = 0; i < 4; i++)
+    {
+        DrawWorldLine(drawlist, corners[i], corners[(i + 1) % 4], color, 3.f);
+    }
+    const Ogre::Vector3 tip = on_ground(half_length + 2.5f, 0.f);
+    DrawWorldLine(drawlist, corners[0], tip, color, 3.f);
+    DrawWorldLine(drawlist, corners[1], tip, color, 3.f);
+}
+
+void TerrainEditorPanel::DrawSelectionBox()
+{
+    TerrainEditor* editor = GetEditor();
+    if (editor->GetMode() != TerrainEditorMode::SELECT || editor->GetSelectedObjectID() == TERRAINEDITOROBJECTID_INVALID)
+        return;
+    const TerrainEditorObjectPtr object = editor->FetchSelectedObject();
+    if (!object)
+        return;
+
+    Ogre::AxisAlignedBox box; // In the frame of `transform`
+    Ogre::Affine3 transform = Ogre::Affine3::IDENTITY;
+    if (object->static_object_node)
+    {
+        for (Ogre::MovableObject* movable : object->static_object_node->getAttachedObjects())
+        {
+            if (movable->getMovableType() == Ogre::MOT_ENTITY)
+            {
+                box.merge(movable->getBoundingBox());
+            }
+        }
+        transform = object->static_object_node->_getFullTransform();
+    }
+    else
+    {
+        const ActorPtr& actor = App::GetGameContext()->GetActorManager()->GetActorById(object->actor_instance_id);
+        if (actor != ActorManager::ACTORPTR_NULL)
+        {
+            box = actor->ar_bounding_box;
+        }
+    }
+    if (!box.isFinite()) // No mesh, only lights, sounds or particles
+    {
+        const Ogre::Vector3 half(1.f, 1.f, 1.f);
+        box = Ogre::AxisAlignedBox(object->getPosition() - half, object->getPosition() + half);
+        transform = Ogre::Affine3::IDENTITY;
+    }
+
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainSelection");
+    const Ogre::Vector3 min = box.getMinimum(), max = box.getMaximum();
+    auto corner = [&](int i)
+    {
+        return transform * Ogre::Vector3((i & 1) ? max.x : min.x, (i & 2) ? max.y : min.y, (i & 4) ? max.z : min.z);
+    };
+    for (int i = 0; i < 8; i++)
+    {
+        for (int bit : {1, 2, 4})
+        {
+            if (!(i & bit))
+            {
+                DrawWorldLine(drawlist, corner(i), corner(i | bit), ImGui::GetColorU32(COLOR_SELECTION), 2.5f);
+            }
+        }
+    }
 }
 
 void TerrainEditorPanel::DrawRoadWindow()
@@ -758,7 +1030,7 @@ void TerrainEditorPanel::DrawSaveDialog()
     ImGui::NextColumn();
     ImGui::TextDisabled("%s", !editor->GetPainter().GetUnsavedMaps().empty() ? changed.c_str() : unchanged.c_str());
     ImGui::NextColumn();
-    ImGui::BulletText("%s", _LC("TerrainEditor", "Objects, rails, trees and roads (.tobj)"));
+    ImGui::BulletText("%s", _LC("TerrainEditor", "Objects, vehicles, rails, trees and roads (.tobj)"));
     ImGui::NextColumn();
     ImGui::TextDisabled("%d %s", editor->GetHistory().GetUnsavedCount(), _LC("TerrainEditor", "steps in total"));
     ImGui::Columns(1);
@@ -810,6 +1082,11 @@ void TerrainEditorPanel::DrawHintBar()
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
         Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
         Hint("PgUp/PgDn", _LC("TerrainEditor", "height"));
+        Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
+        break;
+    case TerrainEditorMode::VEHICLES:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
+        Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::RAILS:
@@ -1095,7 +1372,8 @@ void TerrainEditorPanel::DrawCursorOutline()
 
     const TerrainEditorMode mode = editor->GetMode();
     // An object tool shows the object itself instead of a ring
-    if ((mode == TerrainEditorMode::OBJECTS && !editor->GetPlacer().object_name.empty()) || mode == TerrainEditorMode::RAILS)
+    if ((mode == TerrainEditorMode::OBJECTS && !editor->GetPlacer().object_name.empty())
+        || (mode == TerrainEditorMode::VEHICLES && !editor->GetPlacer().vehicle_name.empty()) || mode == TerrainEditorMode::RAILS)
         return;
     const bool uses_brush = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::TREES;
     const float radius = uses_brush ? editor->GetBrush().radius : 2.f;

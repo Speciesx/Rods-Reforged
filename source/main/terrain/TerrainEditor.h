@@ -42,7 +42,7 @@ class TerrainTool;
 class TerrainTreePainter;
 struct TerrainBrush;
 
-enum class TerrainEditorMode { SELECT, SHAPE, PAINT, OBJECTS, RAILS, TREES, ROADS };
+enum class TerrainEditorMode { SELECT, SHAPE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS };
 
 /// Represents an instance of static terrain object (.ODEF file format)
 class TerrainEditorObject : public RefCountingObject<TerrainEditorObject>
@@ -89,7 +89,7 @@ public:
 };
 
 /// Minimalist editor mode; orig. code by Ulteq/2016
-/// * Tools for terrain shape, textures, objects, rails, trees and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
+/// * Tools for terrain shape, textures, objects, vehicles, rails, trees and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
 /// * Enter/Exit from/to simulation by Ctrl+Y (see EV_COMMON_TOGGLE_TERRAIN_EDITOR)
 /// * Select object by middle mouse button or Enter key (closest to avatar)
 /// * Rotate/move selected object with keys
@@ -150,6 +150,7 @@ private:
     void UpdateToolMode(float dt);
     void UpdateHistoryKeys();
     void CommitTransform();    //!< Makes an undo step if the selected object was moved or rotated since the last one
+    void UpdateHighlight();    //!< Makes the selected static object glow
     void TrackTransform();     //!< Takes the current place of the selected object as the starting point
     void HandleRequests();
     bool SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename);

@@ -234,7 +234,7 @@ std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
 void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
-    const std::string& name = rails ? rail_name : object_name;
+    const std::string& name = rails ? rail_name : (vehicles ? vehicle_name : object_name);
 
     if (input.cursor_valid && input.shift)
     {
@@ -256,6 +256,14 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     if (rails && IsRail(name))
     {
         placement = this->SnapRail(input.cursor);
+    }
+    else if (vehicles)
+    {
+        // The spawner puts it on the ground or on the water, now and whenever the terrain loads
+        placement.odef = name;
+        placement.special_type = vehicle_type;
+        placement.position = input.cursor;
+        placement.rotation = Vector3(0.f, yaw, 0.f);
     }
     else
     {
@@ -281,7 +289,10 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
             placement.rotation = Vector3(rx.valueDegrees(), ry.valueDegrees(), rz.valueDegrees());
         }
     }
-    this->UpdateGhost(placement);
+    if (!vehicles) // Their meshes aren't known before spawning; the panel draws an outline
+    {
+        this->UpdateGhost(placement);
+    }
 
     if (input.pressed)
     {
@@ -294,8 +305,11 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         {
             m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
             m_placed.push_back(placement.instance_name);
-            m_level = placement.position.y - height_offset;
-            m_has_level = true;
+            if (!vehicles)
+            {
+                m_level = placement.position.y - height_offset;
+                m_has_level = true;
+            }
         }
     }
 }
@@ -446,7 +460,8 @@ void TerrainObjectPlacer::DeleteNearest(Vector3 const& position)
     {
         const Vector3 pos = list[i]->getPosition();
         const float distance = Ogre::Vector2(pos.x - position.x, pos.z - position.z).length();
-        if (list[i]->static_object_node && distance < nearest)
+        const bool is_vehicle = list[i]->special_object_type != TObjSpecialObject::NONE;
+        if (is_vehicle == vehicles && (is_vehicle || list[i]->static_object_node) && distance < nearest)
         {
             nearest = distance;
             found = i;
