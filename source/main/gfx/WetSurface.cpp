@@ -110,6 +110,10 @@ public:
         Function* vs_main = vs_program->getMain();
         Function* ps_main = ps_program->getMain();
         ps_program->addDependency("RoRLib_WetSurface");
+        if (m_is_foliage)
+        {
+            ps_program->addPreprocessorDefines("WET_FOLIAGE");
+        }
 
         // The lighting stage always leaves a normal, but the position only if it needs it, too
         ParameterPtr normal = ps_main->getLocalParameter(Parameter::SPC_NORMAL_VIEW_SPACE);

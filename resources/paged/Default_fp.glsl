@@ -59,9 +59,14 @@ MAIN_DECLARATION
 #ifdef LIGHTING
     // no specular; not clamped before the texture is applied, like the materials of vehicles and objects
     vec3 normal = oNormal / max(length(oNormal), 0.0001);
+#ifdef ALPHA_TEST
+    float up = abs(normal.y); // Leaves are thin and often modelled with a second side: what looks down has snow on top
+#else
+    float up = normal.y;
+#endif
     // Snow lies on the leaves. The bright parts of the texture stay brighter, or the shape would get lost.
     float brightness = dot(texColour.rgb, vec3(0.3, 0.6, 0.1));
-    float cover = 0.85 * lyingSnow * smoothstep(-0.4, 0.7, normal.y);
+    float cover = 0.85 * lyingSnow * smoothstep(-0.4, 0.7, up);
     colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(0.65 + brightness), cover);
     float sunFactor = 1.0;
 #ifdef SHADOWS

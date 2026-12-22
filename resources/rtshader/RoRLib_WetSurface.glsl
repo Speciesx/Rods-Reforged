@@ -53,6 +53,9 @@ void RoR_WetSurface(
     f32vec4 waterHere = water;
     waterHere.x *= smoothstep(-0.3, 0.6, up) * openSky;
     waterHere.y *= openSky;
+#ifdef WET_FOLIAGE
+    up = abs(up); // Leaves are thin, what looks down has snow on top
+#endif
     float snow = RoR_SnowAt(lyingSnow * openSky, water, pos, up);
     vec3 track = vec3(0.0, 0.0, 0.0);
     if (snow > 0.0)
