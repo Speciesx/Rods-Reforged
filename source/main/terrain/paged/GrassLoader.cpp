@@ -43,6 +43,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "PropertyMaps.h"
 #include "RandomTable.h"
 
+#include <algorithm> //for copy
 #include <limits> //for numeric_limits
 #include <memory>  //for unique_ptr
 #include <cstring> //for memcpy
@@ -217,6 +218,8 @@ void GrassLoader::loadPage(PageInfo &page)
 			grassCount = layer->_populateGrassList_Uniform(page, position, grassCount);
 		}
 
+		grassCount = removeExcludedGrass(layer, position, grassCount);
+
 		//Don't build a mesh unless it contains something
 		if (grassCount != 0){
 			Mesh *mesh = NULL;
@@ -248,6 +251,26 @@ void GrassLoader::loadPage(PageInfo &page)
 
 		//The position list is released automatically (positionStorage)
 	}
+}
+
+/// The rest keeps its place
+unsigned int GrassLoader::removeExcludedGrass(GrassLayer *layer, float *grassPositions, unsigned int grassCount) const
+{
+	if (!exclusionFunction)
+		return grassCount;
+
+	const float radius = layer->maxWidth * 0.5f;
+	unsigned int kept = 0;
+	for (unsigned int i = 0; i < grassCount; ++i)
+	{
+		const float *grass = grassPositions + i * 4; // x, z, size, rotation
+		if (!exclusionFunction(grass[0], grass[1], radius))
+		{
+			std::copy(grass, grass + 4, grassPositions + kept * 4);
+			++kept;
+		}
+	}
+	return kept;
 }
 
 void GrassLoader::unloadPage(PageInfo &page)

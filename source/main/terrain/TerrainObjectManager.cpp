@@ -42,6 +42,7 @@
 #include "ScriptEngine.h"
 #include "SoundScriptManager.h"
 #include "TerrainGeometryManager.h"
+#include "TerrainRoadBuilder.h"
 #include "Terrain.h"
 #include "Terrn2FileFormat.h"
 #include "TObjFileFormat.h"
@@ -452,6 +453,7 @@ void TerrainObjectManager::ProcessGrass(
         GrassLoader *grassLoader = new GrassLoader(grass);
         grass->setPageLoader(grassLoader);
         grassLoader->setHeightFunction(&getTerrainHeight);
+        grassLoader->setExclusionFunction([this](float x, float z, float radius) { return m_road_footprint.Covers(x, z, radius); });
 
         // render grass at first
         grassLoader->setRenderQueueGroup(RENDER_QUEUE_MAIN-1);
@@ -488,6 +490,7 @@ void TerrainObjectManager::ProcessGrass(
         grassLayer->setFadeTechnique(fadetech);
 
         m_paged_geometry.push_back(grass);
+        m_grass.push_back(grass);
     } 
     catch(...)
     {
@@ -1267,8 +1270,63 @@ void TerrainObjectManager::LoadPredefinedActors()
     }
 }
 
+RoadFootprint TerrainObjectManager::BuildRoadFootprint()
+{
+    const float MAX_HEIGHT = 2.f; // From the ground; grass under a flyover or above a tunnel stays
+    auto is_on_ground = [this, MAX_HEIGHT](Vector3 const& position)
+    {
+        return std::abs(position.y - terrainManager->getHeightAt(position.x, position.z)) < MAX_HEIGHT;
+    };
+
+    RoadFootprint footprint;
+    for (int i = 0; i < m_procedural_manager->getNumObjects(); i++)
+    {
+        for (TerrainRoadBuilder::Segment const& segment : TerrainRoadBuilder::GetSegments(m_procedural_manager->getObject(i)))
+        {
+            if (segment.is_on_ground && (is_on_ground(segment.start) || is_on_ground(segment.end)))
+            {
+                footprint.AddStrip(segment.start, segment.end, segment.half_width);
+            }
+        }
+    }
+    for (ProceduralManager::Junction const& junction : m_procedural_manager->findJunctions())
+    {
+        ProceduralPointPtr const& joined_end = junction.road->points[junction.is_road_start ? 0 : junction.road->getNumPoints() - 1];
+        std::vector<Vector3> const& outline = junction.mouth->outline;
+        for (std::array<int, 3> const& triangle : junction.mouth->triangles)
+        {
+            footprint.AddTriangle(outline[triangle[0]], outline[triangle[1]], outline[triangle[2]], joined_end->bwidth);
+        }
+    }
+    return footprint;
+}
+
+void TerrainObjectManager::UpdateGrassOnRoads(float dt)
+{
+    const float DELAY = 0.3f; // Grass is slow to build, so not while a road is being dragged
+
+    const int revision = m_procedural_manager->getRevision();
+    m_road_unchanged_time = (revision == m_road_revision) ? m_road_unchanged_time + dt : 0.f;
+    m_road_revision = revision;
+    const bool is_first = m_road_footprint_revision == 0; // Before there is any grass
+    if (m_grass.empty() || revision == m_road_footprint_revision || (!is_first && m_road_unchanged_time < DELAY))
+        return;
+
+    const RoadFootprint before = m_road_footprint;
+    m_road_footprint = this->BuildRoadFootprint();
+    m_road_footprint_revision = revision;
+    for (RoadFootprint::Area const& area : m_road_footprint.GetDifferences(before))
+    {
+        for (Forests::PagedGeometry* grass : m_grass)
+        {
+            grass->reloadGeometryPages(TBounds(area.min_x, area.min_z, area.max_x, area.max_z));
+        }
+    }
+}
+
 bool TerrainObjectManager::UpdateTerrainObjects(float dt)
 {
+    this->UpdateGrassOnRoads(dt);
 
     for (auto geom : m_paged_geometry)
     {
@@ -1689,6 +1747,11 @@ void TerrainObjectManager::RemovePaintedTree(int id)
 
 void TerrainObjectManager::ReloadVegetation()
 {
+    if (!m_grass.empty())
+    {
+        m_road_footprint = this->BuildRoadFootprint(); // A road may have been above or below the ground before
+        m_road_footprint_revision = m_procedural_manager->getRevision();
+    }
     for (Forests::PagedGeometry* geom : m_paged_geometry)
     {
         geom->reloadGeometry();

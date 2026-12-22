@@ -180,6 +180,9 @@ public:
     /// Deletes the road mesh
     void deleteObjectMesh(ProceduralObjectPtr po);
 
+    /// Goes up whenever a road was added, changed or removed
+    int getRevision() const { return m_revision; }
+
     /// Scene node under which all road meshes are attached
     Ogre::SceneNode* getGroupingSceneNode() { return pGroupingSceneNode; }
 
@@ -189,6 +192,7 @@ private:
     static std::vector<float> DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions);
 
     std::vector<ProceduralObjectPtr> pObjects;
+    int m_revision = 0;
     Ogre::SceneNode* pGroupingSceneNode = nullptr;
 };
 

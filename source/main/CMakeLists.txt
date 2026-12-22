@@ -220,6 +220,7 @@ set(SOURCE_FILES
         terrain/ProceduralJunction.{h,cpp}
         terrain/ProceduralManager.{h,cpp}
         terrain/ProceduralRoad.{h,cpp}
+        terrain/RoadFootprint.{h,cpp}
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}
         terrain/TerrainHeightWriter.{h,cpp}

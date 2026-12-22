@@ -27,6 +27,7 @@
 #include "ODefFileFormat.h"
 #include "MeshObject.h"
 #include "ProceduralManager.h"
+#include "RoadFootprint.h"
 #include "SurveyMapEntity.h"
 
 
@@ -153,6 +154,7 @@ protected:
 
     void           UpdateAnimatedObjects(float dt);
     void           UpdateParticleEffectObjects();
+    void           UpdateGrassOnRoads(float dt);
 
     // Helpers
 
@@ -193,6 +195,13 @@ protected:
     std::map<std::tuple<int, bool, std::string>, StaticBatch> m_static_batches;
 
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
+    std::vector<Forests::PagedGeometry*> m_grass; //!< Also in `m_paged_geometry`
+
+    RoadFootprint  BuildRoadFootprint();
+    RoadFootprint  m_road_footprint;             //!< No grass here
+    int            m_road_revision = 0;          //!< `ProceduralManager::getRevision()` when it was last looked at
+    int            m_road_footprint_revision = 0; //!< ... when the footprint was made
+    float          m_road_unchanged_time = 0.f;
 
     struct TreeLayer //!< Painted trees of one mesh
     {

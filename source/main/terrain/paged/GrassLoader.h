@@ -20,6 +20,8 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "OgrePixelFormat.h"
 #include "OgreStringConverter.h"
 
+#include <functional>
+
 
 namespace Forests {
 
@@ -170,6 +172,12 @@ public:
 		heightFunctionUserData = userData;
 	}
 
+	/** \brief Sets a function which tells where no grass may grow, for example on roads
+	\param function Returns true if there must not be any grass within the radius around x, z
+
+	After its answers have changed, call PagedGeometry::reloadGeometryPages() for that area. */
+	void setExclusionFunction(std::function<bool(float x, float z, float radius)> function) { exclusionFunction = std::move(function); }
+
 	/** INTERNAL FUNCTION - DO NOT USE */
 	void loadPage(PageInfo &page);
 	/** INTERNAL FUNCTION - DO NOT USE */
@@ -194,6 +202,9 @@ private:
 	//Height data
 	Ogre::Real (*heightFunction)(Ogre::Real x, Ogre::Real z, void *userData);	//Pointer to height function
 	void *heightFunctionUserData;
+
+	std::function<bool(float, float, float)> exclusionFunction;
+	unsigned int removeExcludedGrass(GrassLayer *layer, float *grassPositions, unsigned int grassCount) const;
 
 	//Misc.
 	PagedGeometry *geom;

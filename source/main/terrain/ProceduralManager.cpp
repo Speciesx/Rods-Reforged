@@ -94,6 +94,7 @@ void ProceduralManager::removeAllObjects()
         this->deleteObjectMesh(obj);
     }
     pObjects.clear(); // delete (unreference) all objects.
+    m_revision++;
 }
 
 void ProceduralManager::deleteObjectMesh(ProceduralObjectPtr po)
@@ -112,6 +113,7 @@ void ProceduralManager::removeObject(ProceduralObjectPtr po)
         if (pObjects[i] == po)
         {
             pObjects.erase(pObjects.begin() + i);
+            m_revision++;
         }
     }
 }
@@ -608,6 +610,7 @@ static void FitTextureToEnds(std::vector<ProceduralBlock>& blocks, float start, 
 
 void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions)
 {
+    m_revision++;
     if (po->road)
         this->deleteObjectMesh(po);
 
