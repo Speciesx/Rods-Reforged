@@ -650,7 +650,7 @@ void BatchedGeometry::SubBatch::build()
             //-- Convert 16 bit to 32 bit indices --
             std::vector<uint16> tmp(sourceIndexData->indexCount);
             //Lock the input buffer
-            sourceIndexData->indexBuffer->readData(sourceIndexData->indexStart*sizeof(uint16), tmp.size(), tmp.data());
+            sourceIndexData->indexBuffer->readData(sourceIndexData->indexStart * sizeof(uint16), tmp.size() * sizeof(uint16), tmp.data());
             uint16 *source = tmp.data();
             uint16 *sourceEnd = source + sourceIndexData->indexCount;
 
@@ -669,8 +669,8 @@ void BatchedGeometry::SubBatch::build()
             while (indexBuffer16 != updateEnd)
                *indexBuffer16++ += indexOffset;
          }
-         indexOffset += queuedMesh.subMesh->vertexData->vertexCount; // Increment the index offset
       }
+      indexOffset += queuedMesh.subMesh->vertexData->vertexCount; // Increment the index offset
 
    }  // For each queued mesh
 
