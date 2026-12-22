@@ -696,7 +696,8 @@ bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std
     // The .tobj file for new content must be listed in the .terrn2
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     TObjDocumentPtr editor_tobj = objects->GetTobjCache()[objects->GetEditorTobjIndex()];
-    if ((!editor_tobj->objects.empty() || !editor_tobj->tree_instances.empty() || !editor_tobj->proc_objects.empty())
+    if ((!editor_tobj->objects.empty() || !editor_tobj->tree_instances.empty() || !editor_tobj->proc_objects.empty()
+            || !editor_tobj->vehicles.empty())
         && !RegisterTObjFile(resource_group, terrn2_filename, editor_tobj->document_name))
     {
         return false;
