@@ -1588,6 +1588,9 @@ bool TerrainObjectManager::RestoreEditorObject(int tobj_cache_id, const std::str
     return true;
 }
 
+static const float MIN_TREE_SCALE = 0.01f;
+static const float MAX_TREE_SCALE = 20.f;
+
 TerrainObjectManager::TreeLayer* TerrainObjectManager::GetTreeLayer(std::string const& mesh)
 {
     if (App::gfx_vegetation_mode->getEnum<GfxVegetation>() == GfxVegetation::NONE)
@@ -1612,8 +1615,8 @@ TerrainObjectManager::TreeLayer* TerrainObjectManager::GetTreeLayer(std::string 
     layer.geom->addDetailLevel<ImpostorPage>(std::max(20.f, 700.f * range), 50.f);
 
     layer.loader = new TreeLoader2D(layer.geom, TBounds(0, 0, size.x, size.z));
-    layer.loader->setMinimumScale(0.1f); // Range of the stored scale
-    layer.loader->setMaximumScale(5.f);
+    layer.loader->setMinimumScale(MIN_TREE_SCALE); // Range of the stored scale
+    layer.loader->setMaximumScale(MAX_TREE_SCALE);
     layer.geom->setPageLoader(layer.loader);
     layer.loader->setHeightFunction(&getTerrainHeight);
     m_paged_geometry.push_back(layer.geom);
@@ -1637,7 +1640,7 @@ int TerrainObjectManager::AddPaintedTree(TObjTreeInstance const& tree, int id)
         if (layer)
         {
             const Vector3 pos(tree.x, 0.f, tree.z);
-            layer->loader->addTree(layer->entity, pos, Ogre::Degree(tree.yaw), Ogre::Math::Clamp(tree.scale, 0.1f, 5.f));
+            layer->loader->addTree(layer->entity, pos, Ogre::Degree(tree.yaw), Ogre::Math::Clamp(tree.scale, MIN_TREE_SCALE, MAX_TREE_SCALE));
             layer->geom->reloadGeometryPage(pos);
         }
         if (!tree.collision_mesh.empty())

@@ -634,15 +634,22 @@ void TerrainEditorPanel::DrawTreeWindow()
         }
         ImGui::TextUnformatted(_LC("TerrainEditor", "Species (several possible)"));
         std::vector<TerrainTreePainter::TreeType>& types = painter.GetTreeTypes();
+        const int rows = (static_cast<int>(types.size()) + 2) / 3;
+        const float row_height = em * 5.4f + ImGui::GetStyle().ItemSpacing.y; // See `Card()`
+        ImGui::BeginChild("##species", ImVec2(0.f, row_height * std::min(rows, 3)));
         const float width = ColumnWidth(3);
         for (int i = 0; i < static_cast<int>(types.size()); i++)
         {
             if (i % 3 != 0)
                 ImGui::SameLine();
             const std::string mesh = types[i].mesh;
-            if (this->Card(mesh, mesh.substr(0, mesh.find_last_of('.')), m_thumbnails.GetMesh(mesh), types[i].selected, width, em * 4.f))
+            Ogre::TexturePtr preview;
+            if (ImGui::IsRectVisible(ImVec2(width, em * 5.4f)))
+                preview = m_thumbnails.GetMesh(mesh);
+            if (this->Card(mesh, types[i].name, preview, types[i].selected, width, em * 4.f))
                 types[i].selected = !types[i].selected;
         }
+        ImGui::EndChild();
 
         this->DrawBrushSettings(nullptr);
         Slider(_LC("TerrainEditor", "Density"), "##density", painter.density, 0.1f, 10.f, "%.1f / 100 m2", 2.f);

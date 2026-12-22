@@ -189,7 +189,7 @@ public:
 	When calling addTree() to add trees, the scale values you are allowed to use are restricted
 	to 2.0 maximum by default. With this function, you can adjust the maximum scale you are allowed
 	to use for trees. However, keep in mind that the higher the maximum scale is, the less precision
-	there will be in storing the tree scales (since scale values are actually packed into a single byte).
+	there will be in storing the tree scales (since scale values are actually packed into 16 bits).
 
 	\warning Be sure to call this before adding any trees - otherwise adjusting this value will cause
 	the size of the currently added trees to change. */
@@ -233,7 +233,8 @@ private:
 	struct TreeDef
 	{
 		Ogre::uint16 xPos, zPos;
-		Ogre::uint8 scale, rotation;
+		Ogre::uint16 scale; // 16 bit: trees modelled in other units need small scales
+		Ogre::uint8 rotation;
 	};
 
 	//Information about the 2D grid of pages

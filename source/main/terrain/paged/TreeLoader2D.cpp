@@ -118,7 +118,7 @@ void TreeLoader2D::addTree(Entity *entity, const Vector3 &position, Degree yaw, 
 	tree.xPos      = static_cast<uint16>(0xFFFF * (xrel - (pageX * pageSize)) / pageSize);
 	tree.zPos      = static_cast<uint16>(0xFFFF * (zrel - (pageZ * pageSize)) / pageSize);
    tree.rotation  = static_cast<uint8>(Ogre::Real(0.708) * yaw.valueDegrees());                       // 0.708 ~= 255 / 360
-   tree.scale     = static_cast<uint8>(Ogre::Real(255.) * ((scale - minimumScale) / maximumScale));
+   tree.scale     = static_cast<uint16>(Ogre::Real(65535.) * ((scale - minimumScale) / maximumScale));
 
 	//Add it to the tree list
 	treeList.push_back(tree);
@@ -344,7 +344,7 @@ void TreeLoader2D::loadPage(PageInfo &page)
 
 			//Get scale
 			Vector3 scale;
-			scale.y = (Real)o->scale * (maximumScale / 255) + minimumScale;
+			scale.y = (Real)o->scale * (maximumScale / 65535) + minimumScale;
 			scale.x = scale.y;
 			scale.z = scale.y;
 

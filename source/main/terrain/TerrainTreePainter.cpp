@@ -21,12 +21,15 @@
 #include "Application.h"
 #include "ContentManager.h"
 #include "GameContext.h"
+#include "ODefFileFormat.h"
 #include "ProceduralManager.h"
 #include "Terrain.h"
 #include "TerrainGeometryManager.h"
 #include "TerrainObjectManager.h"
+#include "TerrainObjectPlacer.h"
 
 #include <algorithm>
+#include <map>
 
 using namespace RoR;
 using Ogre::Vector3;
@@ -56,33 +59,92 @@ struct TerrainTreePainter::TreeCommand: public TerrainEditCommand
     bool     removal;
 };
 
+static std::string StripExtension(std::string const& filename)
+{
+    return filename.substr(0, filename.find_last_of('.'));
+}
+
+/// Trees stand along the Y axis, but most object meshes along Z. Content has upright copies of those, named '*PagedGeo.mesh'.
+static std::string FindUprightMesh(std::string const& mesh)
+{
+    for (const char* suffix : {"PagedGeo.mesh", "-PagedGeo.mesh"})
+    {
+        const std::string upright = StripExtension(mesh) + suffix;
+        if (Ogre::ResourceGroupManager::getSingleton().resourceExistsInAnyGroup(upright))
+        {
+            return upright;
+        }
+    }
+    return mesh;
+}
+
+void TerrainTreePainter::AddTreeType(std::string const& name, std::string const& mesh, std::string const& collision_mesh, float scale)
+{
+    const bool known = std::any_of(m_types.begin(), m_types.end(),
+        [&mesh](TreeType const& t) { return t.mesh == mesh; });
+    if (!mesh.empty() && !known && Ogre::ResourceGroupManager::getSingleton().resourceExistsInAnyGroup(mesh))
+    {
+        m_types.push_back({name, mesh, collision_mesh, scale, m_types.empty()});
+    }
+}
+
+void TerrainTreePainter::AddOwnTreeTypes()
+{
+    // Content often has the same mesh in several sizes. One species is enough, the brush has its own scale:
+    // the object named like the mesh, else the largest one
+    struct Candidate { std::string name; ODefDocument* odef; };
+    std::map<std::string, Candidate> by_mesh;
+    for (std::string const& name : TerrainObjectPlacer::GetOwnTreeNames())
+    {
+        ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(name);
+        if (odef == nullptr || odef->header.mesh_name == "none")
+            continue;
+
+        const std::string mesh = odef->header.mesh_name;
+        auto found = by_mesh.find(mesh);
+        if (found == by_mesh.end())
+        {
+            by_mesh.insert({mesh, {name, odef}});
+        }
+        else if (name == StripExtension(mesh)
+            || (found->second.name != StripExtension(mesh) && odef->header.scale.y > found->second.odef->header.scale.y))
+        {
+            found->second = {name, odef};
+        }
+    }
+
+    for (auto const& pair : by_mesh)
+    {
+        ODefDocument const& odef = *pair.second.odef;
+        // An object which collides with its own visual mesh has no trunk, only a solid crown
+        std::string collision_mesh;
+        if (!odef.collision_meshes.empty() && odef.collision_meshes.front().mesh_name != pair.first)
+        {
+            collision_mesh = FindUprightMesh(odef.collision_meshes.front().mesh_name);
+        }
+        this->AddTreeType(pair.second.name, FindUprightMesh(pair.first), collision_mesh, odef.header.scale.y);
+    }
+}
+
 std::vector<TerrainTreePainter::TreeType>& TerrainTreePainter::GetTreeTypes()
 {
     if (!m_types.empty())
         return m_types;
 
-    auto add = [this](std::string const& mesh, std::string const& collision_mesh)
-    {
-        const bool known = std::any_of(m_types.begin(), m_types.end(),
-            [&mesh](TreeType const& t) { return t.mesh == mesh; });
-        if (!mesh.empty() && !known && Ogre::ResourceGroupManager::getSingleton().resourceExistsInAnyGroup(mesh))
-        {
-            m_types.push_back({mesh, collision_mesh, m_types.empty()});
-        }
-    };
-
     for (TObjDocumentPtr const& tobj : App::GetGameContext()->GetTerrain()->getObjectManager()->GetTobjCache())
     {
         for (TObjTree const& tree : tobj->trees)
         {
-            add(tree.tree_mesh, tree.collision_mesh);
+            this->AddTreeType(StripExtension(tree.tree_mesh), tree.tree_mesh, tree.collision_mesh, 1.f);
         }
     }
+
+    this->AddOwnTreeTypes();
 
     App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::PAGED);
     for (const char* mesh : {"tree.mesh", "tree2.mesh", "tree_02.mesh", "Pine1.mesh", "palm.mesh"})
     {
-        add(mesh, "");
+        this->AddTreeType(StripExtension(mesh), mesh, "", 1.f);
     }
     return m_types;
 }
@@ -141,7 +203,7 @@ void TerrainTreePainter::Plant(Vector3 const& center)
         tree.x = x;
         tree.z = z;
         tree.yaw = random_yaw ? Ogre::Math::RangeRandom(0.f, 360.f) : 0.f;
-        tree.scale = Ogre::Math::RangeRandom(scale_min, std::max(scale_min, scale_max));
+        tree.scale = type.scale * Ogre::Math::RangeRandom(scale_min, std::max(scale_min, scale_max));
         tree.mesh = type.mesh;
         tree.collision_mesh = trunk_collision ? type.collision_mesh : std::string();
         m_stroke_trees.push_back({objects->AddPaintedTree(tree), tree});

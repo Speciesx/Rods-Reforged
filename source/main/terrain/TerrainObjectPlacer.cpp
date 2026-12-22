@@ -36,6 +36,7 @@
 using namespace RoR;
 using Ogre::Vector3;
 
+static const char* TREES_FOLDER = "Trees"; //!< In 'editor_content'
 static const float SNAP_DISTANCE = 15.f;
 static const float DELETE_DISTANCE = 15.f;
 static const float RAIL_HEIGHT = 0.4f;   //!< Above the ground, for pieces which don't snap
@@ -133,8 +134,16 @@ std::string TerrainObjectPlacer::EnsureContentGroup()
             CreateFolder(folder);
             const std::string readme = "Objects for the terrain editor.\r\n\r\n"
                 "Put .odef files here, with their meshes, materials and textures. Subfolders and .zip files work, too.\r\n"
-                "They are loaded when the game starts and show up in the object browser of the editor under 'All'.\r\n";
+                "They are loaded when the game starts and show up in the object browser of the editor under 'All'.\r\n\r\n"
+                "Objects in the subfolder 'Trees' are also species of the tree brush. Their meshes must stand upright along the Y axis;\r\n"
+                "for a mesh which stands along the Z axis, add an upright copy: 'Oak.mesh' -> 'OakPagedGeo.mesh' (same for collision meshes).\r\n";
             std::ofstream(std::filesystem::u8path(PathCombine(folder, "README.txt")), std::ios::binary) << readme;
+        }
+
+        const std::string trees_folder = PathCombine(folder, TREES_FOLDER);
+        if (!FolderExists(trees_folder))
+        {
+            CreateFolder(trees_folder);
         }
 
         resources.createResourceGroup(GROUP, /*inGlobalPool:*/true);
@@ -163,6 +172,26 @@ std::string TerrainObjectPlacer::EnsureContentGroup()
         RoR::HandleGenericException("Terrain editor content folder");
     }
     return resources.resourceGroupExists(GROUP) ? GROUP : "";
+}
+
+std::vector<std::string> TerrainObjectPlacer::GetOwnTreeNames()
+{
+    std::set<std::string> names;
+    const std::string group = EnsureContentGroup();
+    if (!group.empty())
+    {
+        const std::filesystem::path folder = std::filesystem::u8path(PathCombine(App::sys_user_dir->getStr(), "editor_content"));
+        Ogre::FileInfoListPtr files = Ogre::ResourceGroupManager::getSingleton().findResourceFileInfo(group, "*.odef");
+        for (Ogre::FileInfo const& file : *files)
+        {
+            const std::filesystem::path location = std::filesystem::u8path(file.archive->getName()).lexically_relative(folder);
+            if (!location.empty() && Ogre::StringUtil::match(location.begin()->string(), TREES_FOLDER, /*caseSensitive:*/false))
+            {
+                names.insert(file.basename.substr(0, file.basename.size() - 5));
+            }
+        }
+    }
+    return std::vector<std::string>(names.begin(), names.end());
 }
 
 std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
