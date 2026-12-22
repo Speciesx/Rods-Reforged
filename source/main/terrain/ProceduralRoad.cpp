@@ -30,6 +30,7 @@
 #include "ProceduralJunction.h"
 #include "Terrain.h"
 #include "RTSSManager.h"
+#include "WetSurface.h"
 
 #include <Ogre.h>
 
@@ -965,6 +966,7 @@ void ProceduralRoad::createMaterials()
         }
         MaterialPtr mat = RTSSManager::CloneMaterial(*orig_mat, fmt::format("RoadSystem-Material-{}-{}", mid, m_materials.size()));
         App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(mat);
+        WetSurface::Enable(mat);
         m_materials.push_back(mat);
     }
 }

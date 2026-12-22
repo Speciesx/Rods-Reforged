@@ -5,6 +5,7 @@
 // vehicles must match. See `TerrainPbrMaterial`.
 
 #include "RTSLib_Lighting.glsl"
+#include "RoRLib_Water.glsl"
 
 #ifdef OGRE_HLSL
 #define TERRAIN_SAMPLE(array, uv, dx, dy) array.t.SampleGrad(array.s, uv, dx, dy)
@@ -16,27 +17,7 @@
 
 #define TERRAIN_MIN_COVERAGE 0.0039 // 1/255
 #define TERRAIN_REFLECTANCE 0.04    // Of anything that isn't metal
-#define TERRAIN_MAX_HIGHLIGHT 5.0   // Of the sun in water: it may shine, but not turn whole puddles white
 #define TERRAIN_BUMP_LIGHT 3.0      // How much brighter than level ground a bump can be
-#define TERRAIN_SKY_BLUR 5.0        // Mipmap for the roughest ground: 4 x 4 pixels per face
-
-// Dave Hoskins, "Hash without Sine"
-float RoR_Hash(in f32vec2 p)
-{
-    f32vec3 p3 = fract(f32vec3(p.x, p.y, p.x) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-// Smooth random values from 0 to 1, one per unit
-float RoR_ValueNoise(in f32vec2 p)
-{
-    f32vec2 cell = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(RoR_Hash(cell), RoR_Hash(cell + vec2(1.0, 0.0)), f.x),
-               mix(RoR_Hash(cell + vec2(0.0, 1.0)), RoR_Hash(cell + vec2(1.0, 1.0)), f.x), f.y);
-}
 
 // From the top layer down: `rest` is what the layers above leave visible. Hidden layers cost nothing.
 void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, in sampler2DArray ormTex,
@@ -98,9 +79,7 @@ void RoR_TerrainWater(in vec2 water, in vec3 groundNormal, in f32vec3 viewPos, i
 
         f32vec2 pos = mul(inverseView, vec4(viewPos, 1.0)).xz; // World, in meters
         float slope = mul(inverseView, vec4(groundNormal, 0.0)).y;
-        float height = 0.55 * RoR_ValueNoise(pos * 0.13) + 0.25 * RoR_ValueNoise(pos * 0.61 + 3.7) + 0.2 * occlusion;
-        float level = mix(0.3, 0.52, water.y) * smoothstep(0.96, 0.998, slope); // Runs off from 16 to 4 degrees
-        float puddle = smoothstep(0.0, 0.05, level - height + 0.025) * saturate(water.y * 10.0);
+        float puddle = RoR_Puddle(pos, slope, occlusion, water.y);
 
         // Water fills the pores: the rougher the ground, the darker it gets
         colour.rgb *= mix(1.0 - 0.45 * water.x * roughness, 0.45, puddle);
@@ -109,25 +88,7 @@ void RoR_TerrainWater(in vec2 water, in vec3 groundNormal, in f32vec3 viewPos, i
         normal = normalize(mix(normal, groundNormal, puddle * 0.97));
     }
 }
-
-// What the ground reflects of the sky. The mipmaps are blurred like a rough surface does it.
-vec3 RoR_TerrainSky(in samplerCube skyLight, in mat4 inverseView, in vec3 normal, in vec3 view, in float roughness)
-{
-    vec3 dir = mix(reflect(-view, normal), normal, roughness * roughness * roughness * roughness);
-    dir = mul(inverseView, vec4(dir, 0.0)).xyz;
-    dir.y = max(dir.y, 0.02); // There is only sky, no ground
-    return textureCubeLod(skyLight, normalize(vec3(dir.x, dir.y, -dir.z)), TERRAIN_SKY_BLUR * roughness * (2.0 - roughness)).rgb;
-}
 #endif
-
-// Karis 2014, "Physically Based Shading on Mobile"
-vec3 RoR_EnvironmentReflectance(in vec3 f0, in float roughness, in float NoV)
-{
-    vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
-    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
-    vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
-    return f0 * ab.x + vec3_splat(ab.y);
-}
 
 #if LIGHT_COUNT > 0
 void RoR_TerrainLighting(
@@ -163,7 +124,7 @@ void RoR_TerrainLighting(
 
     vec3 diffuse = ambient.rgb * surface.x;
 #ifdef TERRAIN_SKY
-    vec3 surroundings = RoR_TerrainSky(skyLight, inverseView, normal, view, roughness);
+    vec3 surroundings = RoR_SkyReflection(skyLight, inverseView, normal, view, roughness);
 #else
     vec3 surroundings = ambient.rgb;
 #endif
@@ -198,17 +159,10 @@ void RoR_TerrainLighting(
         float NoL = min(saturate(dot(normal, light)), saturate(dot(groundNormal, light)) * TERRAIN_BUMP_LIGHT);
         if (NoL * atten > 0.0)
         {
-            // GGX with Smith shadowing. Light colours are meant for a diffuse term without 1/pi, so it's left out here, too.
-            // They may be above 1, but the diffuse light ends there, so the reflection must as well.
-            f32vec3 h = normalize(view + light);
-            float32_t NoH = saturate(dot(normal, h));
-            float LoH = saturate(dot(light, h));
-            float32_t d = (NoH * a2 - NoH) * NoH + 1.0;
-            float shadowing = 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - a2) + a2) + NoV * sqrt(NoL * NoL * (1.0 - a2) + a2));
-            vec3 fresnel = f0 + (vec3_splat(1.0) - f0) * pow(1.0 - LoH, 5.0);
+            // Light colours may be above 1, but the diffuse light ends there, so the reflection must as well.
             vec3 incoming = lightColour[i].rgb * (NoL * atten);
             diffuse += incoming;
-            specular += min(incoming, vec3_splat(NoL * atten)) * fresnel * min(a2 / (d * d) * shadowing, TERRAIN_MAX_HIGHLIGHT);
+            specular += min(incoming, vec3_splat(NoL * atten)) * RoR_Highlight(normal, view, light, NoL, NoV, a2, f0);
         }
     }
     result = vec4(albedo * (1.0 - surface.z) * saturate(diffuse) + specular, 1.0);

@@ -119,7 +119,7 @@ public:
 	/// The sky as a light source for physically based materials, created with the first one
 	SkyLight& GetSkyLight();
 
-	/// Water on physically based ground, 0 - 1. Rain wets the ground first and fills puddles later, both dry up again.
+	/// Water on the ground, roads and terrain objects, 0 - 1. Rain wets the ground first and fills puddles later, both dry up again.
 	float GetGroundWetness() const { return mGroundWetness; }
 	float GetPuddles() const { return mPuddles; }
 	void SetGroundWater(float wetness, float puddles) { mGroundWetness = wetness; mPuddles = puddles; }

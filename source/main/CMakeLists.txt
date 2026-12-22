@@ -50,6 +50,7 @@ set(SOURCE_FILES
         gfx/SkyXManager.{h,cpp}
         gfx/SkyXRainParticles.{h,cpp}
         gfx/SkyXWeatherAudio.{h,cpp}
+        gfx/WetSurface.{h,cpp}
         gfx/SurveyMapTextureCreator.{h,cpp}
         gfx/GfxWater.{h,cpp}
         gfx/camera/CameraManager.{h,cpp}

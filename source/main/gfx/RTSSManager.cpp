@@ -25,6 +25,7 @@
 #include "GfxScene.h"
 #include "LightSelection.h"
 #include "AppContext.h"
+#include "WetSurface.h"
 
 #include <Ogre.h>
 #include <Terrain/OgreTerrain.h>
@@ -246,6 +247,8 @@ void RTSSManager::SetupRTSS()
         // shader fails to assemble, elsewhere every change of the visible light count rebuilds the shaders.
         renderState->setLightCountAutoUpdate(false);
         renderState->setLightCount(LightSelection::GetMaxLights());
+
+        WetSurface::Install();
     }
 
     // RTSS PSSM3

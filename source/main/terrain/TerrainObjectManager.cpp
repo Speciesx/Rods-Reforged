@@ -48,6 +48,7 @@
 #include "Utils.h"
 #include "WriteTextToTexture.h"
 #include "RTSSManager.h"
+#include "WetSurface.h"
 
 // PagedGeometry
 #include "TreeLoader2D.h"
@@ -869,6 +870,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         for (Ogre::SubEntity* subent : entity->getSubEntities())
         {
             App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(subent->getMaterial());
+            WetSurface::Enable(subent->getMaterial());
         }
     }
 
@@ -965,6 +967,10 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         if (entity != nullptr)
         {
             entity->setMaterialName(odef->mat_name);
+            for (Ogre::SubEntity* subent : entity->getSubEntities())
+            {
+                WetSurface::Enable(subent->getMaterial());
+            }
         }
     }
 

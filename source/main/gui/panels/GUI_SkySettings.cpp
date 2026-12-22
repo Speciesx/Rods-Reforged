@@ -737,11 +737,11 @@ void SkyControlsPanel::Draw()
                 }
             }
 
-            // Only the physically based ground gets wet
+            // Physically based ground, see `TerrainPbrMaterial`, roads and terrain objects, see `WetSurface`
             if (skyx_mgr != nullptr)
             {
                 bool auto_wet = skyx_mgr->IsGroundWaterAutomatic();
-                if (ImGui::Checkbox(_LC("SkySettings", "Rain wets the ground (PBR maps)"), &auto_wet))
+                if (ImGui::Checkbox(_LC("SkySettings", "Rain wets ground and roads"), &auto_wet))
                 {
                     skyx_mgr->SetGroundWaterAutomatic(auto_wet);
                 }
