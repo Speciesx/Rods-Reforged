@@ -18,6 +18,8 @@
 
 #include "SnowTracks.h"
 
+#include "ApproxMath.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -53,7 +55,7 @@ void SnowTracks::Upload(int slot_x, int slot_z, uint8_t const* points)
 void SnowTracks::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, Ogre::Vector3 const& side, float width, float length)
 {
     Ogre::Vector2 across(side.x, side.z);
-    if (!(across.squaredLength() > 1.0e-6f) || !std::isfinite(from.x + from.z + to.x + to.z)) // The vehicle has exploded
+    if (!(across.squaredLength() > 1.0e-6f) || !IsFiniteVector(from) || !IsFiniteVector(to) || !IsFiniteVector(side)) // The vehicle has exploded
         return;
     across.normalise();
     const Ogre::Vector2 along(-across.y, across.x);
@@ -155,7 +157,7 @@ void SnowTracks::Update(Ogre::Vector3 const& camera_position)
 {
     m_area.x = camera_position.x;
     m_area.y = camera_position.z;
-    if (!std::isfinite(camera_position.x + camera_position.z))
+    if (!IsFiniteVector(camera_position))
         return;
 
     const int centre_x = static_cast<int>(std::floor(camera_position.x / (TILE * POINT) + 0.5f));

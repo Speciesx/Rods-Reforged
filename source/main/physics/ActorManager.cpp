@@ -1354,7 +1354,7 @@ void ActorManager::UpdateActors(ActorPtr player_actor)
                 actor->updateSkidmarks();
             }
         }
-        actor->m_weather.Update(*actor, dt);
+        actor->m_weather.Update(*actor.GetRef(), dt);
         if (App::mp_state->getEnum<MpState>() == RoR::MpState::CONNECTED)
         {
             // FIXME: Hidden actors must also be updated to workaround a glitch, see https://github.com/RigsOfRods/rigs-of-rods/issues/2911

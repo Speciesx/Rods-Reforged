@@ -19,6 +19,7 @@
 #include "SnowCover.h"
 
 #include "Application.h"
+#include "ApproxMath.h"
 #include "GfxScene.h"
 #include "WetSurface.h"
 
@@ -240,7 +241,7 @@ void SnowCover::Update(float dt, float amount, Vector3 const& position, Quaterni
         if (m_has_passes) { this->RemovePasses(); }
         return;
     }
-    if (!bounds.isFinite() || position.isNaN() || orientation.isNaN())
+    if (!bounds.isFinite() || !IsFiniteVector(bounds.getCenter()) || !IsFiniteVector(position) || !IsFiniteFloat(orientation.Norm()))
         return;
 
     if (m_map == nullptr)
