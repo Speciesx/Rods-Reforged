@@ -203,6 +203,13 @@ bool SkyXManager::update(float dt, float audio_dt)
 	mSkyX->getPrecipitationController()->setScreenEffectShelter(mRainParticles->GetShelter());
 
 	this->UpdateGroundWater(audio_dt < 0.f ? dt : audio_dt);
+	mWaterForShaders = Ogre::Vector4(mGroundWetness, mPuddles, NO_SEA, 0.1f);
+	if (water != nullptr)
+	{
+		const float WET_SHORE = 0.35f; // Meters above still water, the sand soaks it up
+		mWaterForShaders.z = water->GetStaticWaterHeight();
+		mWaterForShaders.w = WET_SHORE + 0.6f * Ogre::Math::Clamp(water->GetHydraxMaxWaveAmplitude(), 0.f, 1.5f);
+	}
 	if (mSkyLight != nullptr)
 	{
 		const float elevation = 0.5f - 0.5f * getMainLightDirection().y;

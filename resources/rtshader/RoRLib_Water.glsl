@@ -5,6 +5,15 @@
 #define MAX_HIGHLIGHT 5.0   // Of the sun in water: it may shine, but not turn whole puddles white
 #define SKY_BLUR 5.0        // Mipmap for the roughest surface: 4 x 4 pixels per face
 
+// For OGRE, `vec` and `mat` have half precision on Direct3D 11. A kilometer from the origin that's a grid of one meter.
+#ifdef OGRE_HLSL
+#define f32mat4 float4x4
+#define FULL_VEC4 float4
+#else
+#define f32mat4 mat4
+#define FULL_VEC4 vec4
+#endif
+
 // Dave Hoskins, "Hash without Sine"
 float RoR_Hash(in f32vec2 p)
 {
@@ -23,20 +32,39 @@ float RoR_ValueNoise(in f32vec2 p)
                mix(RoR_Hash(cell + vec2(0.0, 1.0)), RoR_Hash(cell + vec2(1.0, 1.0)), f.x), f.y);
 }
 
-// 1 = under water. `pos` is in the world, in meters, and `up` the vertical part of the normal; `water` is 0 - 1.
-// Everything uses the same pattern, so a puddle goes on where the road meets the ground.
-float RoR_Puddle(in f32vec2 pos, in float up, in float occlusion, in float water)
+// World position of a pixel, in meters
+f32vec3 RoR_WorldPosition(in f32mat4 inverseView, in f32vec3 viewPos)
 {
-    float height = 0.55 * RoR_ValueNoise(pos * 0.13) + 0.25 * RoR_ValueNoise(pos * 0.61 + 3.7) + 0.2 * occlusion;
-    float level = mix(0.3, 0.52, water) * smoothstep(0.96, 0.998, up); // Runs off from 16 to 4 degrees
-    return smoothstep(0.0, 0.05, level - height + 0.025) * saturate(water * 10.0);
+    return mul(inverseView, FULL_VEC4(viewPos, 1.0)).xyz;
+}
+
+// Whether nothing is wet at `pos`, a quick test
+bool RoR_IsDry(in f32vec4 water, in f32vec3 pos)
+{
+    return water.x + water.y <= 0.0 && pos.y > water.z + water.w;
+}
+
+// Returns x = wetness, y = puddle, z = under the surface of the sea, all 0 - 1.
+// `water`: x = wetness and y = puddles from the rain, z = height of the sea, w = how far above it the waves wet the shore.
+// `up` is the vertical part of the normal. Everything uses the same pattern, so a puddle goes on where the road meets the ground.
+vec3 RoR_WaterAt(in f32vec4 water, in f32vec3 pos, in float up, in float occlusion)
+{
+    float height = 0.55 * RoR_ValueNoise(pos.xz * 0.13) + 0.25 * RoR_ValueNoise(pos.xz * 0.61 + 3.7) + 0.2 * occlusion;
+    float level = mix(0.3, 0.52, water.y) * smoothstep(0.96, 0.998, up); // Runs off from 16 to 4 degrees
+    float puddle = smoothstep(0.0, 0.05, level - height + 0.025) * saturate(water.y * 10.0);
+
+    float32_t aboveSea = pos.y - water.z;
+    float reach = water.w * (0.5 + 0.5 * RoR_ValueNoise(pos.xz * 0.7));
+    float shore = 1.0 - smoothstep(0.5 * reach, reach, aboveSea);
+    float submerged = saturate(0.5 - 10.0 * aboveSea);
+    return vec3(max(water.x, shore), puddle * (1.0 - submerged), submerged);
 }
 
 // What a surface reflects of the sky. The mipmaps are blurred like a rough surface does it.
-vec3 RoR_SkyReflection(in samplerCube skyLight, in mat4 inverseView, in vec3 normal, in vec3 view, in float roughness)
+vec3 RoR_SkyReflection(in samplerCube skyLight, in f32mat4 inverseView, in f32vec3 normal, in f32vec3 view, in float roughness)
 {
-    vec3 dir = mix(reflect(-view, normal), normal, roughness * roughness * roughness * roughness);
-    dir = mul(inverseView, vec4(dir, 0.0)).xyz;
+    f32vec3 dir = mix(reflect(-view, normal), normal, roughness * roughness * roughness * roughness);
+    dir = mul(inverseView, FULL_VEC4(dir, 0.0)).xyz;
     dir.y = max(dir.y, 0.02); // There is only sky, no ground
     return textureCubeLod(skyLight, normalize(vec3(dir.x, dir.y, -dir.z)), SKY_BLUR * roughness * (2.0 - roughness)).rgb;
 }
@@ -51,7 +79,7 @@ vec3 RoR_EnvironmentReflectance(in vec3 f0, in float roughness, in float NoV)
 }
 
 // GGX with Smith shadowing. Light colours are meant for a diffuse term without 1/pi, so it's left out here, too.
-vec3 RoR_Highlight(in vec3 normal, in vec3 view, in f32vec3 light, in float NoL, in float NoV, in float a2, in vec3 f0)
+vec3 RoR_Highlight(in f32vec3 normal, in f32vec3 view, in f32vec3 light, in float NoL, in float NoV, in float a2, in vec3 f0)
 {
     f32vec3 h = normalize(view + light);
     float32_t NoH = saturate(dot(normal, h));

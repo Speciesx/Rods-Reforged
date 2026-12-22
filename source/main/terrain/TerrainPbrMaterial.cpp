@@ -171,7 +171,7 @@ public:
         {
             sky = ps_program->resolveParameter(GCT_SAMPLERCUBE, "skyLight", unit++);
             inverse_view = ps_program->resolveParameter(GpuProgramParameters::ACT_INVERSE_VIEW_MATRIX);
-            m_ground_water = ps_program->resolveParameter(GCT_FLOAT2, "groundWater");
+            m_ground_water = ps_program->resolveParameter(GCT_FLOAT4, "groundWater");
             stage.callFunction("RoR_TerrainWater", { In(m_ground_water), In(ground_normal), In(view_position), In(inverse_view),
                 InOut(colour), InOut(orm), InOut(view_normal) });
         }
@@ -211,7 +211,7 @@ public:
 
         SkyXManager* sky = terrain->getSkyXManager();
         sky->GetSkyLight().MarkUsed();
-        m_ground_water->setGpuParameter(Vector2(sky->GetGroundWetness(), sky->GetPuddles()));
+        m_ground_water->setGpuParameter(sky->GetWaterForShaders());
     }
 
     void UpdateLayerSizes()
@@ -234,7 +234,7 @@ private:
     int                              m_light_count = 0;
     int                              m_first_unit = 0;
     bool                             m_has_sky = false;
-    UniformParameterPtr              m_ground_water; //!< Wetness, puddles
+    UniformParameterPtr              m_ground_water; //!< See `SkyXManager::GetWaterForShaders()`
     std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
 };
 

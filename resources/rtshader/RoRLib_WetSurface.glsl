@@ -9,15 +9,15 @@
 #define WET_ROUGHNESS 0.35      // These materials don't tell theirs
 #define PUDDLE_ROUGHNESS 0.06
 
-// `water`: x = wetness, y = puddles, both 0 - 1
+// `water`: see RoR_WaterAt()
 void RoR_WetSurface(
 #ifdef SHADOWLIGHT_COUNT
                 in float shadowFactor[SHADOWLIGHT_COUNT],
 #endif
-                in vec2 water,
+                in f32vec4 water,
                 in samplerCube skyLight,
-                in mat4 inverseView,
-                in vec3 surfaceNormal,
+                in f32mat4 inverseView,
+                in f32vec3 surfaceNormal,
                 in f32vec3 viewPos,
                 in f32vec4 lightPos[LIGHT_COUNT],
                 in f32vec4 lightColour[LIGHT_COUNT],
@@ -26,26 +26,29 @@ void RoR_WetSurface(
                 in f32vec4 spotParams[LIGHT_COUNT],
                 inout vec4 colour)
 {
-    if (water.x + water.y <= 0.0)
+    f32vec3 pos = RoR_WorldPosition(inverseView, viewPos);
+    if (RoR_IsDry(water, pos))
     {
         return;
     }
 
-    vec3 view = -normalize(viewPos);
-    vec3 normal = normalize(surfaceNormal);
+    f32vec3 view = -normalize(viewPos);
+    f32vec3 normal = normalize(surfaceNormal);
     if (dot(normal, view) < -0.2)
     {
         normal = -normal; // Single plates seen from behind, e.g. a roof from below
     }
 
     // Rain falls from above: walls get some of it, ceilings none
-    float up = mul(inverseView, vec4(normal, 0.0)).y;
-    float wetness = water.x * smoothstep(-0.3, 0.6, up);
-    f32vec2 pos = mul(inverseView, vec4(viewPos, 1.0)).xz;
-    float puddle = RoR_Puddle(pos, up, 0.9, water.y);
+    float up = mul(inverseView, FULL_VEC4(normal, 0.0)).y;
+    f32vec4 waterHere = water;
+    waterHere.x *= smoothstep(-0.3, 0.6, up);
+    vec3 amount = RoR_WaterAt(waterHere, pos, up, 0.9);
+    float wetness = amount.x;
+    float puddle = amount.y;
 
     float roughness = mix(WET_ROUGHNESS, PUDDLE_ROUGHNESS, puddle);
-    vec3 worldUp = mul(vec4(0.0, 1.0, 0.0, 0.0), inverseView).xyz; // In view space
+    f32vec3 worldUp = mul(FULL_VEC4(0.0, 1.0, 0.0, 0.0), inverseView).xyz; // In view space
     normal = normalize(mix(normal, worldUp, puddle * 0.97));
     vec3 f0 = vec3_splat(WET_REFLECTANCE);
     float NoV = max(abs(dot(normal, view)), 0.0001);
@@ -84,5 +87,5 @@ void RoR_WetSurface(
         }
     }
 
-    colour.rgb = colour.rgb * mix(1.0 - 0.36 * wetness, 0.45, puddle) + reflection * max(wetness, puddle);
+    colour.rgb = colour.rgb * mix(1.0 - 0.36 * wetness, 0.45, puddle) + reflection * (max(wetness, puddle) * (1.0 - amount.z));
 }

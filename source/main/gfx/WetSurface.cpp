@@ -113,7 +113,7 @@ public:
         {
             arguments.push_back(In(shadow_factor));
         }
-        m_water = ps_program->resolveParameter(GCT_FLOAT2, "groundWater");
+        m_water = ps_program->resolveParameter(GCT_FLOAT4, "groundWater");
         arguments.push_back(In(m_water));
         arguments.push_back(In(ps_program->resolveParameter(GCT_SAMPLERCUBE, "skyLight", m_sky_unit)));
         arguments.push_back(In(ps_program->resolveParameter(GpuProgramParameters::ACT_INVERSE_VIEW_MATRIX)));
@@ -134,10 +134,9 @@ public:
     void updateGpuProgramsParams(Renderable* renderable, const Pass* pass, const AutoParamDataSource* source, const LightList* lights) override
     {
         SkyXManager* sky = GetSky();
-        const Vector2 water = (sky != nullptr) ? Vector2(sky->GetGroundWetness(), sky->GetPuddles()) : Vector2::ZERO;
-        m_water->setGpuParameter(water);
-        if (water != Vector2::ZERO)
+        if (sky != nullptr)
         {
+            m_water->setGpuParameter(sky->GetWaterForShaders());
             sky->GetSkyLight().MarkUsed();
         }
     }
@@ -145,7 +144,7 @@ public:
 private:
     int                 m_light_count = 0;
     int                 m_sky_unit = 0;
-    UniformParameterPtr m_water; //!< Wetness, puddles
+    UniformParameterPtr m_water; //!< See `SkyXManager::GetWaterForShaders()`
 };
 
 class WetSurfaceStageFactory: public SubRenderStateFactory

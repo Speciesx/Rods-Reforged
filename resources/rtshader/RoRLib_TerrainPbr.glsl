@@ -67,23 +67,22 @@ void RoR_TerrainNormal(in sampler2D globalNormal, in f32vec2 uv, in mat3 normalM
 }
 
 #ifdef TERRAIN_SKY
-// `water`: x = wetness, y = puddles, both 0 - 1. Damp ground is darker and glossier, puddles lie in the hollows of level ground.
-void RoR_TerrainWater(in vec2 water, in vec3 groundNormal, in f32vec3 viewPos, in mat4 inverseView,
-                      inout vec4 colour, inout vec3 orm, inout vec3 normal)
+// `water`: see RoR_WaterAt(). Damp ground is darker and glossier, puddles lie in the hollows of level ground.
+void RoR_TerrainWater(in f32vec4 water, in f32vec3 groundNormal, in f32vec3 viewPos, in f32mat4 inverseView,
+                      inout vec4 colour, inout vec3 orm, inout f32vec3 normal)
 {
-    TERRAIN_BRANCH if (water.x + water.y > 0.0)
+    f32vec3 pos = RoR_WorldPosition(inverseView, viewPos);
+    TERRAIN_BRANCH if (!RoR_IsDry(water, pos))
     {
         float coverage = max(colour.a, TERRAIN_MIN_COVERAGE);
         float occlusion = orm.x / coverage;
         float roughness = orm.y / coverage;
+        vec3 amount = RoR_WaterAt(water, pos, mul(inverseView, FULL_VEC4(groundNormal, 0.0)).y, occlusion);
+        float puddle = amount.y;
 
-        f32vec2 pos = mul(inverseView, vec4(viewPos, 1.0)).xz; // World, in meters
-        float slope = mul(inverseView, vec4(groundNormal, 0.0)).y;
-        float puddle = RoR_Puddle(pos, slope, occlusion, water.y);
-
-        // Water fills the pores: the rougher the ground, the darker it gets
-        colour.rgb *= mix(1.0 - 0.45 * water.x * roughness, 0.45, puddle);
-        roughness = mix(roughness * (1.0 - 0.5 * water.x), 0.06, puddle);
+        // Water fills the pores: the rougher the ground, the darker it gets. It only shines above the sea.
+        colour.rgb *= mix(1.0 - 0.45 * amount.x * roughness, 0.45, puddle);
+        roughness = mix(roughness * (1.0 - 0.5 * amount.x * (1.0 - amount.z)), 0.06, puddle);
         orm = vec3(mix(occlusion, 1.0, puddle), roughness, orm.z / coverage * (1.0 - puddle)) * coverage;
         normal = normalize(mix(normal, groundNormal, puddle * 0.97));
     }
@@ -97,12 +96,12 @@ void RoR_TerrainLighting(
 #endif
 #ifdef TERRAIN_SKY
                 in samplerCube skyLight,
-                in mat4 inverseView,
+                in f32mat4 inverseView,
 #endif
                 in vec4 colour,
                 in vec3 orm,
-                in vec3 normal,
-                in vec3 groundNormal,
+                in f32vec3 normal,
+                in f32vec3 groundNormal,
                 in f32vec3 viewPos,
                 in vec4 ambient,
                 in f32vec4 lightPos[LIGHT_COUNT],
@@ -117,7 +116,7 @@ void RoR_TerrainLighting(
     float roughness = clamp(surface.y, 0.045, 1.0);
     vec3 f0 = mix(vec3_splat(TERRAIN_REFLECTANCE), albedo, surface.z);
 
-    vec3 view = -normalize(viewPos);
+    f32vec3 view = -normalize(viewPos);
     float NoV = max(abs(dot(normal, view)), 0.0001);
     float a = roughness * roughness;
     float a2 = a * a;

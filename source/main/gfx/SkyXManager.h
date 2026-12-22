@@ -123,6 +123,8 @@ public:
 	float GetGroundWetness() const { return mGroundWetness; }
 	float GetPuddles() const { return mPuddles; }
 	void SetGroundWater(float wetness, float puddles) { mGroundWetness = wetness; mPuddles = puddles; }
+	/// For the shaders, updated every frame: wetness, puddles, height of the sea, how far above it the waves wet the shore
+	Ogre::Vector4 const& GetWaterForShaders() const { return mWaterForShaders; }
 	/// If not automatic, the ground stays as it is.
 	void SetGroundWaterAutomatic(bool v) { mGroundWaterAutomatic = v; }
 	bool IsGroundWaterAutomatic() const { return mGroundWaterAutomatic; }
@@ -161,6 +163,8 @@ protected:
 	void UpdateGroundWater(float dt);
 	float mGroundWetness = 0.f;
 	float mPuddles = 0.f;
+	static constexpr float NO_SEA = -1.0e6f;
+	Ogre::Vector4 mWaterForShaders = Ogre::Vector4(0.f, 0.f, NO_SEA, 0.1f);
 	bool mGroundWaterAutomatic = true;
 	bool mGroundWaterStarted = false; //!< Maps which start with rain are wet already
 
