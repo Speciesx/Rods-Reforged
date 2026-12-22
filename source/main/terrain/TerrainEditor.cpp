@@ -351,31 +351,6 @@ void TerrainEditor::UpdateHistoryKeys()
         m_is_undo_requested = true;
 }
 
-/// See the 'Map' menu
-void TerrainEditor::UpdateFileKeys()
-{
-    GUI::TerrainEditorPanel& panel = App::GetGuiManager()->TerrainEditorWindow;
-    if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED || ImGui::GetIO().WantCaptureKeyboard
-        || panel.IsDialogOpen() || !IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL))
-    {
-        return;
-    }
-    InputEngine* input = App::GetInputEngine();
-    if (input->isKeyDownValueBounce(OIS::KC_N))
-        panel.RequestNewMap();
-    else if (input->isKeyDownValueBounce(OIS::KC_O))
-        panel.OpenLoadDialog();
-    else if (input->isKeyDownValueBounce(OIS::KC_E))
-        panel.OpenExportDialog();
-    else if (input->isKeyDownValueBounce(OIS::KC_S))
-    {
-        if (IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT))
-            panel.OpenSaveDialog(/*save_as:*/true);
-        else
-            panel.Save();
-    }
-}
-
 void TerrainEditor::HandleRequests()
 {
     if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested
@@ -414,7 +389,6 @@ void TerrainEditor::HandleRequests()
 void TerrainEditor::UpdateInputEvents(float dt)
 {
     this->UpdateHistoryKeys();
-    this->UpdateFileKeys();
     this->HandleRequests(); // From the GUI and keyboard
 
     // Rebuilding the vegetation is too slow to do while the ground is being shaped

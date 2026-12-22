@@ -1010,19 +1010,12 @@ static std::string GetShortPath(std::string const& path)
     return (path.compare(0, user_dir.size(), user_dir) == 0 && path.size() > user_dir.size() + 1) ? path.substr(user_dir.size() + 1) : path;
 }
 
-static bool MenuItem(const char* label, const char* shortcut)
+static bool MenuItem(const char* label)
 {
     const float width = ImGui::GetFontSize() * 18.f;
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
     const bool clicked = ImGui::Button(label, ImVec2(width, 0.f));
     ImGui::PopStyleVar();
-    if (shortcut[0] != '\0')
-    {
-        const ImVec2 max = ImGui::GetItemRectMax();
-        const ImVec2 min = ImGui::GetItemRectMin();
-        const ImVec2 pos(max.x - ImGui::CalcTextSize(shortcut).x - ImGui::GetStyle().FramePadding.x, min.y + ImGui::GetStyle().FramePadding.y);
-        ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_TextDisabled), shortcut);
-    }
     return clicked;
 }
 
@@ -1037,12 +1030,12 @@ bool TerrainEditorPanel::DrawMapMenu()
         ImGui::TextDisabled("%s", _LC("TerrainEditor", "No unsaved changes"));
     ImGui::Separator();
 
-    if (MenuItem(_LC("TerrainEditor", "New flat map"), "Ctrl + N"))
+    if (MenuItem(_LC("TerrainEditor", "New flat map")))
     {
         this->RequestNewMap();
         return true;
     }
-    if (MenuItem(_LC("TerrainEditor", "Load map ..."), "Ctrl + O"))
+    if (MenuItem(_LC("TerrainEditor", "Load map ...")))
     {
         this->OpenLoadDialog();
         return true;
@@ -1057,7 +1050,7 @@ bool TerrainEditorPanel::DrawMapMenu()
         if (shown++ == 0)
             ImGui::TextDisabled("%s", _LC("TerrainEditor", "Last used"));
         ImGui::PushID(entry->number);
-        const bool clicked = MenuItem(("  " + entry->dname).c_str(), "");
+        const bool clicked = MenuItem(("  " + entry->dname).c_str());
         ImGui::PopID();
         if (clicked)
         {
@@ -1070,29 +1063,29 @@ bool TerrainEditorPanel::DrawMapMenu()
     }
     ImGui::Separator();
 
-    if (MenuItem(_LC("TerrainEditor", "Save"), "Ctrl + S"))
+    if (MenuItem(_LC("TerrainEditor", "Save")))
     {
         this->Save();
         return true;
     }
-    if (MenuItem(_LC("TerrainEditor", "Save as ..."), "Ctrl + Shift + S"))
+    if (MenuItem(_LC("TerrainEditor", "Save as ...")))
     {
         this->OpenSaveDialog(/*save_as:*/true);
         return true;
     }
-    if (MenuItem(_LC("TerrainEditor", "Export as ZIP ..."), "Ctrl + E"))
+    if (MenuItem(_LC("TerrainEditor", "Export as ZIP ...")))
     {
         this->OpenExportDialog();
         return true;
     }
     ImGui::Separator();
 
-    if (!editor->IsReadOnly() && MenuItem(_LC("TerrainEditor", "Open the map's folder"), ""))
+    if (!editor->IsReadOnly() && MenuItem(_LC("TerrainEditor", "Open the map's folder")))
     {
         OpenUrlInDefaultBrowser(editor->GetSavedEntry()->resource_bundle_path);
         return true;
     }
-    if (MenuItem(_LC("TerrainEditor", "Leave the editor"), "Ctrl + Y"))
+    if (MenuItem(_LC("TerrainEditor", "Leave the editor")))
     {
         App::GetGameContext()->PushMessage(Message(MSG_EDI_LEAVE_TERRN_EDITOR_REQUESTED));
         return true;

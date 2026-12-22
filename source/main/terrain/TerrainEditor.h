@@ -172,7 +172,6 @@ private:
     void Deactivate();         //!< The current tool
     void UpdateToolMode(float dt);
     void UpdateHistoryKeys();
-    void UpdateFileKeys();
     void CommitTransform();    //!< Makes an undo step if the selected object was moved or rotated since the last one
     void UpdateHighlight();    //!< Makes the selected static object glow
     void TrackTransform();     //!< Takes the current place of the selected object as the starting point

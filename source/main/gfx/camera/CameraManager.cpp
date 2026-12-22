@@ -1021,12 +1021,6 @@ void CameraManager::CameraBehaviorOrbitReset()
 
 void CameraManager::UpdateCameraBehaviorFree()
 {
-    const bool is_ctrl_down = App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) || App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL);
-    if (is_ctrl_down && App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
-    {
-        return; // A shortcut of the editor, like Ctrl+S
-    }
-
     Degree mRotX(0.0f);
     Degree mRotY(0.0f);
     Degree cct_rot_scale(m_cct_rot_scale * 5.0f * m_cct_dt);
