@@ -32,6 +32,7 @@
 #include "GfxData.h"
 #include "RigDef_Prerequisites.h"
 #include "SimBuffers.h"
+#include "SnowCover.h"
 #include "SurveyMapEntity.h"
 #include "ThreadPool.h" // class Task
 
@@ -67,6 +68,7 @@ public:
 
     // Retrieving elements
 
+    SnowCover&              GetSnowCover() { return m_snow_cover; }
     std::vector<FlexBody*>& GetFlexbodies() { return m_flexbodies; };
     std::vector<Prop>&      getProps() { return m_props; }
     std::vector<CParticle>& getCParticles() { return m_cparticles; }
@@ -119,6 +121,8 @@ public:
     void                 UpdateNetLabels(float dt);
     void                 UpdateFlares(float dt, bool is_player);
 
+    void                 UpdateSnowCover(float dt) { m_snow_cover.Update(dt, m_simbuf.simbuf_snow, m_simbuf.simbuf_pos, m_simbuf.simbuf_orientation, m_simbuf.simbuf_aabb); }
+
     // SimBuffers
 
     void                 UpdateSimDataBuffer(); //!< Copies sim. data from `Actor` to `GfxActor` for later update
@@ -159,6 +163,7 @@ private:
     ActorPtr                    m_actor;
     std::string                 m_custom_resource_group;
     int                         m_driverseat_prop_index = -1;
+    SnowCover                   m_snow_cover;
     Ogre::SceneNode*            m_gfx_beams_parent_scenenode = nullptr;
 
     /// All visible beams with the same material are drawn as one mesh (rebuilt on CPU every frame)

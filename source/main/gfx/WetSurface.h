@@ -33,11 +33,13 @@ namespace RoR {
 /// based ground, see `TerrainPbrMaterial`.
 /// How wet it is comes from `SkyXManager`. Dry surfaces look the same as without it.
 ///
-/// Only for things which stand still in the open. Materials with own shaders, without lighting, transparent ones and
-/// foliage (alpha test) stay dry, and so does everything without SkyX or on render systems of the fixed function era.
+/// Only for things which stand still in the open. Foliage (alpha test) gets the snow, but stays dry. Nothing happens to
+/// materials with own shaders, without lighting and to transparent ones, nor to anything without SkyX or on render systems
+/// of the fixed function era.
 class WetSurface
 {
 public:
+    static bool IsSupported();                          //!< Also for other stages which need the weather
     static void Install();                              //!< Call it once the shader generator has its scheme
     static void Enable(Ogre::MaterialPtr const& material); //!< Call it for each user of the material, it may be shared
 };

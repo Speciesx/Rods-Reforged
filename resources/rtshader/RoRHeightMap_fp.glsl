@@ -1,6 +1,6 @@
 OGRE_NATIVE_GLSL_VERSION_DIRECTIVE
 // This file is part of Rigs of Rods, see http://www.rigsofrods.org/ (GPLv3).
-// See `RainShelter`.
+// See `HeightMap`.
 
 #include <OgreUnifiedShader.h>
 

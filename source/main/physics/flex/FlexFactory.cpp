@@ -78,6 +78,7 @@ FlexBody* FlexFactory::CreateFlexBody(
     const std::string flexbody_name = m_rig_spawner->ComposeName("Flexbody", flexbody_id);
     Ogre::Entity* entity = App::GetGfxScene()->GetSceneManager()->createEntity(flexbody_name, mesh_unique_name, resource_group_name);
     m_rig_spawner->SetupNewEntity(entity, Ogre::ColourValue(0.5, 0.5, 1));
+    m_rig_spawner->AddToSnowCover(entity);
 
     FLEX_DEBUG_LOG(__FUNCTION__);
     FlexBodyCacheData* from_cache = nullptr;

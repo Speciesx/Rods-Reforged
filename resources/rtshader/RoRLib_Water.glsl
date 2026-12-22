@@ -3,7 +3,12 @@
 // Puddles and reflections, shared by the physically based ground and wet surfaces. Needs OgreUnifiedShader.h.
 
 #define MAX_HIGHLIGHT 5.0   // Of the sun in water: it may shine, but not turn whole puddles white
+#ifndef SHELTER_PIXELS
 #define SHELTER_PIXELS 1024.0 // See `RainShelter`
+#define SHELTER_WALL 0.5      // Meters next to a wall, not right under the edge of its roof
+#define SHELTER_STEP 0.4      // How much higher something must be to be above level surfaces,
+#define SHELTER_STEP_WALL 1.4 // and steep ones: they must not shelter themselves
+#endif
 #define SNOW_COLOUR vec3(0.88, 0.91, 0.95)
 #define SKY_BLUR 5.0        // Mipmap for the roughest surface: 4 x 4 pixels per face
 
@@ -49,8 +54,7 @@ bool RoR_IsDry(in f32vec4 water, in float snow, in f32vec3 pos)
 // 1 = open sky, 0 = something is above. `area`: see `RainShelter::GetArea()`
 float RoR_OpenSky(in sampler2D rainShelter, in f32vec4 area, in f32vec3 pos, in f32vec3 worldNormal)
 {
-    // Next to a wall, not right under the edge of its roof
-    f32vec2 uv = (pos.xz + worldNormal.xz * 0.5 - area.xy) * area.z + 0.5;
+    f32vec2 uv = (pos.xz + worldNormal.xz * SHELTER_WALL - area.xy) * area.z + 0.5;
     f32vec2 fromCentre = abs(uv - 0.5);
     if (max(fromCentre.x, fromCentre.y) > 0.495)
     {
@@ -59,7 +63,7 @@ float RoR_OpenSky(in sampler2D rainShelter, in f32vec4 area, in f32vec3 pos, in 
     f32vec2 texel = uv * SHELTER_PIXELS - 0.5;
     f32vec2 corner = (floor(texel) + 0.5) / SHELTER_PIXELS;
     f32vec2 f = fract(texel);
-    float32_t height = pos.y - area.w + mix(1.4, 0.4, saturate(worldNormal.y)); // Steep surfaces must not shelter themselves
+    float32_t height = pos.y - area.w + mix(SHELTER_STEP_WALL, SHELTER_STEP, saturate(worldNormal.y));
     float next = 1.0 / SHELTER_PIXELS;
     float a = (texture2DLod(rainShelter, corner, 0.0).x <= height) ? 1.0 : 0.0;
     float b = (texture2DLod(rainShelter, corner + vec2(next, 0.0), 0.0).x <= height) ? 1.0 : 0.0;

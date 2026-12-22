@@ -35,20 +35,24 @@ struct WeatherGrip
     float loose = 1.f; //!< Everything else
 };
 
-/// Each vehicle has its own, because under a roof the ground is dry.
+/// Each vehicle has its own, because there is no weather under a roof - except what the vehicle brings along.
 class VehicleWeather
 {
 public:
     void Update(Actor& actor, float dt); //!< On the main thread, while the physics doesn't run
 
     WeatherGrip const& GetGrip() const { return m_grip; }
+    float GetSnow() const { return m_snow; } //!< On the vehicle, 0 - 1. See `SnowCover`
 
 private:
+    void UpdateSnow(SkyXManager& sky, float speed, float dt);
     void UpdateGrip(SkyXManager& sky);
 
     WeatherGrip m_grip;
     float       m_roof_check_time = 0.f; //!< Until the next one, seconds
+    float       m_snow = 0.f;
     bool        m_is_under_roof = false;
+    bool        m_is_started = false;
 };
 
 /// @} // addtogroup Physics

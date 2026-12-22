@@ -27,6 +27,7 @@
 //  * there is no fixed function pipeline: a pixel shader is required (texture * colour + alpha test)
 
 #include "SceneFog.h"
+#include "SceneSnow.h"
 
 #include <Ogre.h>
 
@@ -173,11 +174,13 @@ inline Ogre::String BuildFragmentSource(const Ogre::String& vsSrc)
         "Texture2D diffuseMap : register(t0); \n"
         "SamplerState diffuseSampler : register(s0); \n"
         "float alphaRef; \n"
+        "float lyingSnow; // shared parameter set 'SceneSnow' \n"
         + fogUniforms +
         "float4 main(\n" + params + ") : SV_Target \n"
         "{ \n"
         "\tfloat4 c = diffuseMap.Sample(diffuseSampler, " + uvName + ".xy)" + (colorName.empty() ? Ogre::String() : " * " + colorName) + "; \n"
         "\tclip(c.a - alphaRef); \n"
+        "\tc.rgb = lerp(c.rgb, float3(0.88, 0.91, 0.95) * saturate(2.2 * dot(c.rgb, float3(0.3, 0.6, 0.1))), 0.5 * lyingSnow); // as in Default_fp.glsl \n"
         + fogCode +
         "\treturn c; \n"
         "}";
@@ -207,6 +210,7 @@ inline void ApplyFragmentProgram(Ogre::Pass* pass)
     const float alphaRef = (pass->getAlphaRejectFunction() == CMPF_ALWAYS_PASS) ? 0.f : pass->getAlphaRejectValue() / 255.f;
     pass->getFragmentProgramParameters()->setNamedConstant("alphaRef", alphaRef);
     RoR::SceneFog::Attach(pass->getFragmentProgramParameters());
+    RoR::SceneSnow::Attach(pass->getFragmentProgramParameters());
 }
 
 /// The default shadow caster has no alpha test, so alpha-tested foliage casts solid quads.
@@ -344,6 +348,7 @@ inline bool ApplyUnifiedFragmentProgram(Ogre::Pass* pass, Ogre::String defines)
     pass->setFragmentProgram(fp->getName());
     const GpuProgramParametersSharedPtr& params = pass->getFragmentProgramParameters();
     RoR::SceneFog::Attach(params);
+    RoR::SceneSnow::Attach(params);
     if (params->_findNamedConstantDefinition("alphaRef") != nullptr)
     {
         params->setNamedAutoConstant("alphaRef", GpuProgramParameters::ACT_SURFACE_ALPHA_REJECTION_VALUE);

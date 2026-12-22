@@ -25,6 +25,7 @@
 #include "GfxScene.h"
 #include "LightSelection.h"
 #include "AppContext.h"
+#include "SnowCover.h"
 #include "WetSurface.h"
 
 #include <Ogre.h>
@@ -300,6 +301,7 @@ void RTSSManager::SetupRTSS()
         renderState->setLightCount(LightSelection::GetMaxLights());
 
         WetSurface::Install();
+        SnowCover::Install();
     }
 
     // RTSS PSSM3

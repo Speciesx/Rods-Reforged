@@ -130,6 +130,8 @@ public:
 	void SetGroundWater(float wetness, float puddles, float snow) { mGroundWetness = wetness; mPuddles = puddles; mLyingSnow = snow; }
 	/// For the shaders, updated every frame: wetness, puddles, height of the sea, how far above it the waves wet the shore
 	Ogre::Vector4 const& GetWaterForShaders() const { return mWaterForShaders; }
+	float GetRainfall() const { return mRainfall; } //!< 0 - 1
+	float GetSnowfall() const { return mSnowfall; } //!< 0 - 1
 	/// If not automatic, the ground stays as it is.
 	void SetGroundWaterAutomatic(bool v) { mGroundWaterAutomatic = v; }
 	bool IsGroundWaterAutomatic() const { return mGroundWaterAutomatic; }
@@ -170,6 +172,8 @@ protected:
 	float mGroundWetness = 0.f;
 	float mPuddles = 0.f;
 	float mLyingSnow = 0.f;
+	float mRainfall = 0.f;
+	float mSnowfall = 0.f;
 	static constexpr float NO_SEA = -1.0e6f;
 	Ogre::Vector4 mWaterForShaders = Ogre::Vector4(0.f, 0.f, NO_SEA, 0.1f);
 	bool mGroundWaterAutomatic = true;

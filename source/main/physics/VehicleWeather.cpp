@@ -47,7 +47,32 @@ void VehicleWeather::Update(Actor& actor, float dt)
         m_is_under_roof = highest_surface > actor.ar_bounding_box.getMaximum().y + 0.3f;
     }
 
+    this->UpdateSnow(*sky, actor.getSpeed(), dt);
     this->UpdateGrip(*sky);
+}
+
+void VehicleWeather::UpdateSnow(SkyXManager& sky, float speed, float dt)
+{
+    const float SECONDS_TO_SNOW_IN = 180.f; // In heavy snowfall, like the ground
+    const float SECONDS_TO_THAW = 60.f;     // In heavy rain
+    const float SECONDS_TO_BLOW_OFF = 30.f;
+    const float BLOW_OFF_SPEED = 8.f;       // Meters per second
+
+    if (!m_is_started || !sky.IsGroundWaterAutomatic()) // The slider shows its effect at once
+    {
+        m_is_started = true;
+        m_snow = m_is_under_roof ? 0.f : sky.GetLyingSnow();
+        return;
+    }
+    if (!m_is_under_roof)
+    {
+        m_snow += dt * (sky.GetSnowfall() / SECONDS_TO_SNOW_IN - sky.GetRainfall() / SECONDS_TO_THAW);
+    }
+    if (speed > BLOW_OFF_SPEED)
+    {
+        m_snow -= dt / SECONDS_TO_BLOW_OFF;
+    }
+    m_snow = Ogre::Math::Clamp(m_snow, 0.f, 1.f);
 }
 
 void VehicleWeather::UpdateGrip(SkyXManager& sky)

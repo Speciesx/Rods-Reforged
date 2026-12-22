@@ -8,6 +8,7 @@ OGRE_UNIFORMS_BEGIN
     uniform vec4 fogColour;
     uniform vec4 fogParams; // density, start, end, 1 / (end - start)
     uniform float fogMode;  // Ogre::FogMode of the scene (shared parameter set 'SceneFog', see gfx/SceneFog.h)
+    uniform float lyingSnow; // 0 - 1 (shared parameter set 'SceneSnow', see gfx/SceneSnow.h)
 #ifdef ALPHA_TEST
     uniform float alphaRef; // alpha_rejection value of the material
 #endif
@@ -27,6 +28,8 @@ OGRE_UNIFORMS_BEGIN
 OGRE_UNIFORMS_END
 
 SAMPLER2D(texMap, 0);
+
+#define SNOW_COLOUR vec3(0.88, 0.91, 0.95) // See RoRLib_Water.glsl
 
 #ifdef LIGHTING
 #define PAGED_SKIP_FAR_LIGHTS
@@ -56,6 +59,10 @@ MAIN_DECLARATION
 #ifdef LIGHTING
     // no specular; not clamped before the texture is applied, like the materials of vehicles and objects
     vec3 normal = oNormal / max(length(oNormal), 0.0001);
+    // Snow lies on the leaves. The bright parts of the texture stay brighter, or the shape would get lost.
+    float brightness = dot(texColour.rgb, vec3(0.3, 0.6, 0.1));
+    float cover = 0.85 * lyingSnow * smoothstep(-0.4, 0.7, normal.y);
+    colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(0.65 + brightness), cover);
     float sunFactor = 1.0;
 #ifdef SHADOWS
     // only the sun casts shadows, it is the first light; nothing to look up where it doesn't shine
@@ -65,6 +72,9 @@ MAIN_DECLARATION
     }
 #endif
     colour.rgb *= lightAmbient.xyz + pagedLighting(oPosition.xyz, normal, sunFactor);
+#else
+    // Pictures of distant trees: the light is in their colour already
+    colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(2.2 * dot(colour.rgb, vec3(0.3, 0.6, 0.1))), 0.5 * lyingSnow);
 #endif
     // FOG_EXP = 1, FOG_EXP2 = 2, FOG_LINEAR = 3; FOG_NONE (0) keeps the colour
     float32_t dist = abs(oFogCoord);

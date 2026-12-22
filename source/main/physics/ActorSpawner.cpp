@@ -1021,6 +1021,7 @@ void ActorSpawner::ProcessWing(RigDef::Wing & def)
         entity = App::GetGfxScene()->GetSceneManager()->createEntity(wing_instance_name, wing_name);
         m_actor->m_deletion_entities.emplace_back(entity);
         this->SetupNewEntity(entity, Ogre::ColourValue(0.5, 1, 0));
+        this->AddToSnowCover(entity);
     }
     catch (...)
     {
@@ -1932,6 +1933,7 @@ void ActorSpawner::ProcessProp(RigDef::Prop & def)
     }
 
     this->SetupNewEntity(prop.pp_mesh_obj->getEntity(), Ogre::ColourValue(1.f, 1.f, 0.f));
+    this->AddToSnowCover(prop.pp_mesh_obj->getEntity());
 
     m_curr_mirror_prop_scenenode = nullptr;
     m_curr_mirror_prop_type = CustomMaterial::MirrorPropType::MPROP_NONE;
@@ -6922,6 +6924,14 @@ Ogre::MaterialPtr ActorSpawner::FindOrCreateCustomizedMaterial(const std::string
     return Ogre::MaterialPtr(); // NULL
 }
 
+void ActorSpawner::AddToSnowCover(Ogre::Entity* ent)
+{
+    if (ent != nullptr && !m_apply_simple_materials)
+    {
+        m_actor->GetGfxActor()->GetSnowCover().AddEntity(ent);
+    }
+}
+
 Ogre::MaterialPtr ActorSpawner::CreateSimpleMaterial(Ogre::ColourValue color)
 {
     ROR_ASSERT(m_simple_material_base);
@@ -7575,6 +7585,7 @@ void ActorSpawner::CreateCabVisual()
         if (ec)
         {
             cab_scene_node->attachObject(ec);
+            this->AddToSnowCover(ec);
         }
 
         // Process "emissive cab" materials

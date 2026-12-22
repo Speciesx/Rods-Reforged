@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "HeightMap.h"
+
 #include <Ogre.h>
 
 namespace RoR {
@@ -28,16 +30,15 @@ namespace RoR {
 /// @addtogroup Gfx
 /// @{
 
-/// A map of the heights around the camera, seen from above: what is clearly lower than the map says has something above it.
+/// The height map of the surroundings of the camera.
 /// Only roads and terrain objects are in it, without foliage. They hardly ever move, so it's only drawn again when the
 /// camera has moved on, plus now and then for animated and edited objects - and not at all while nothing uses it.
-class RainShelter: public Ogre::RenderQueueListener, public Ogre::MaterialManager::Listener
+class RainShelter
 {
 public:
     explicit RainShelter(Ogre::SceneManager* scene_manager);
-    ~RainShelter();
 
-    Ogre::TexturePtr const& GetTexture() const { return m_texture; }
+    Ogre::TexturePtr const& GetTexture() const { return m_map.GetTexture(); }
 
     /// For the shaders: centre (X, Z), 1 / size, the height which the map counts from
     Ogre::Vector4 const& GetArea() const { return m_area; }
@@ -46,11 +47,6 @@ public:
 
     void Update(float dt, Ogre::Vector3 const& camera_position); //!< Call it before the scene is rendered
 
-    // Internal
-    void preRenderQueues() override;
-    Ogre::Technique* handleSchemeNotFound(unsigned short scheme_index, const Ogre::String& scheme_name,
-        Ogre::Material* original, unsigned short lod_index, const Ogre::Renderable* renderable) override;
-
 private:
     static const int PIXELS = 1024;                 //!< See SHELTER_PIXELS in RoRLib_Water.glsl
     static constexpr float SIZE = 320.f;            //!< Meters
@@ -58,15 +54,10 @@ private:
     static constexpr float DEPTH = 500.f;           //!< Meters above and below the camera
     static constexpr float INTERVAL = 2.f;          //!< Seconds
 
-    Ogre::SceneManager* m_scene_manager;
-    Ogre::TexturePtr    m_texture;
-    Ogre::MaterialPtr   m_material;                 //!< Draws the height
-    Ogre::MaterialPtr   m_nothing;                  //!< For foliage
-    Ogre::Camera*       m_camera = nullptr;
-    Ogre::SceneNode*    m_camera_node = nullptr;
-    Ogre::Vector4       m_area = Ogre::Vector4(1.0e6f, 1.0e6f, 1.f / SIZE, 0.f); //!< Far away, until there is a map
-    float               m_time = 0.f;               //!< Since it was drawn
-    bool                m_is_used = false;
+    HeightMap     m_map;
+    Ogre::Vector4 m_area = Ogre::Vector4(1.0e6f, 1.0e6f, 1.f / SIZE, 0.f); //!< Far away, until there is a map
+    float         m_time = 0.f;                     //!< Since it was drawn
+    bool          m_is_used = false;
 };
 
 /// @} // addtogroup Gfx

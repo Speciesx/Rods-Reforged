@@ -125,6 +125,8 @@ struct ActorSB
     Ogre::Vector3     simbuf_node0_velo               = Ogre::Vector3::ZERO;
     float             simbuf_rotation                 = 0;
     Ogre::Vector3     simbuf_direction                = Ogre::Vector3::ZERO; //!< Output of `Actor::getDirection()`
+    Ogre::Quaternion  simbuf_orientation              = Ogre::Quaternion::IDENTITY; //!< Output of `Actor::getOrientation()`
+    float             simbuf_snow                     = 0;     //!< See `VehicleWeather::GetSnow()`
     float             simbuf_wheel_speed              = 0;
     float             simbuf_top_speed                = 0;
     Ogre::AxisAlignedBox simbuf_aabb                  = Ogre::AxisAlignedBox::BOX_NULL;

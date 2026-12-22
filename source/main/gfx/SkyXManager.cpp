@@ -31,6 +31,7 @@
 #include "GfxScene.h"
 #include "HydraxWater.h"
 #include "RainShelter.h"
+#include "SceneSnow.h"
 #include "SkyLight.h"
 #include "SkyXRainParticles.h"
 #include "SkyXWeatherAudio.h"
@@ -147,6 +148,7 @@ SkyXManager::~SkyXManager()
     // Must happen before SkyX is removed (unregisters from the clouds and the lightning manager)
     mSkyLight.reset();
     mRainShelter.reset();
+    SceneSnow::Set(0.f); // The next map may have no SkyX
     this->UpdateUnderwaterView(false);
     mWeatherAudio.reset();
     mRainParticles.reset();
@@ -206,6 +208,7 @@ bool SkyXManager::update(float dt, float audio_dt)
 
 	this->UpdateGroundWater(audio_dt < 0.f ? dt : audio_dt);
 	mWaterForShaders = Ogre::Vector4(mGroundWetness, mPuddles, NO_SEA, 0.1f);
+	SceneSnow::Set(mLyingSnow);
 	if (water != nullptr)
 	{
 		const float WET_SHORE = 0.35f; // Meters above still water, the sand soaks it up
@@ -253,6 +256,12 @@ void SkyXManager::MarkWeatherTexturesUsed()
 
 void SkyXManager::UpdateGroundWater(float dt)
 {
+	SkyX::PrecipitationController* prec = mSkyX->getPrecipitationController();
+	const std::string texture = prec->getTextureName();
+	const bool is_frozen = texture.find("snow") != std::string::npos || texture.find("icecrystals") != std::string::npos;
+	const float intensity = Ogre::Math::Clamp(prec->getIntensity(), 0.f, 1.f);
+	mRainfall = is_frozen ? 0.f : intensity;
+	mSnowfall = is_frozen ? intensity : 0.f;
 	if (!mGroundWaterAutomatic)
 		return;
 
@@ -263,12 +272,8 @@ void SkyXManager::UpdateGroundWater(float dt)
 	const float SECONDS_TO_SNOW_IN = 180.f; // In heavy snowfall
 	const float SECONDS_TO_THAW = 120.f;    // In heavy rain
 
-	SkyX::PrecipitationController* prec = mSkyX->getPrecipitationController();
-	const std::string texture = prec->getTextureName();
-	const bool is_frozen = texture.find("snow") != std::string::npos || texture.find("icecrystals") != std::string::npos;
-	const float intensity = Ogre::Math::Clamp(prec->getIntensity(), 0.f, 1.f);
-	const float rain = is_frozen ? 0.f : intensity;
-	const float snowfall = is_frozen ? intensity : 0.f;
+	const float rain = mRainfall;
+	const float snowfall = mSnowfall;
 
 	// Drizzle leaves damp ground, and only heavy rain fills all the puddles
 	const float wetness = std::min(1.f, rain * 3.f);

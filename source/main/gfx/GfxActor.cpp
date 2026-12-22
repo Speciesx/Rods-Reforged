@@ -61,7 +61,8 @@ using namespace RoR;
 
 RoR::GfxActor::GfxActor(ActorPtr actor, ActorSpawner* spawner, std::string ogre_resource_group):
     m_actor(actor),
-    m_custom_resource_group(ogre_resource_group)
+    m_custom_resource_group(ogre_resource_group),
+    m_snow_cover(spawner->ComposeName("snow"))
 {
     // Setup particles
     m_particles_drip   = new DustPool(App::GetGfxScene()->GetSceneManager(), "tracks/Drip",   50, spawner->ComposeName("Drip"));
@@ -2000,6 +2001,8 @@ void RoR::GfxActor::UpdateSimDataBuffer()
     m_simbuf.simbuf_node0_velo = m_actor->ar_nodes[0].Velocity;
     m_simbuf.simbuf_rotation = m_actor->getRotation();
     m_simbuf.simbuf_direction = m_actor->getDirection();
+    m_simbuf.simbuf_orientation = m_actor->getOrientation();
+    m_simbuf.simbuf_snow = m_actor->m_weather.GetSnow();
     m_simbuf.simbuf_wheel_speed = m_actor->ar_wheel_speed;
     m_simbuf.simbuf_top_speed = m_actor->ar_top_speed;
     m_simbuf.simbuf_aabb = m_actor->ar_bounding_box;

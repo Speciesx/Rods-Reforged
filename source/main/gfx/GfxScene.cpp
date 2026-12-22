@@ -424,6 +424,10 @@ void GfxScene::UpdateScene(float dt)
         gfx_actor->FinishFlexbodyTasks();
     }
     PerfAdd(PERF_SCENE_TASK_WAIT, perf_task_wait);
+    for (GfxActor* gfx_actor: m_all_gfx_actors)
+    {
+        gfx_actor->UpdateSnowCover(dt); // All meshes are ready
+    }
 }
 
 void GfxScene::SetParticlesVisible(bool visible)

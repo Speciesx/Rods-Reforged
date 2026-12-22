@@ -37,6 +37,7 @@ set(SOURCE_FILES
         gfx/GfxActor.{h,cpp}
         gfx/GfxData.{h,cpp}
         gfx/GfxScene.{h,cpp}
+        gfx/HeightMap.{h,cpp}
         gfx/HydraxPreset.h
         gfx/HydraxWater.{h,cpp}
         gfx/IGfxWater.h
@@ -45,12 +46,14 @@ set(SOURCE_FILES
         gfx/RTSSManager.{h,cpp}
         gfx/RainShelter.{h,cpp}
         gfx/SceneFog.h
+        gfx/SceneSnow.h
         gfx/SimBuffers.{h,cpp}
         gfx/Skidmark.{h,cpp}
         gfx/SkyLight.{h,cpp}
         gfx/SkyXManager.{h,cpp}
         gfx/SkyXRainParticles.{h,cpp}
         gfx/SkyXWeatherAudio.{h,cpp}
+        gfx/SnowCover.{h,cpp}
         gfx/WetSurface.{h,cpp}
         gfx/SurveyMapTextureCreator.{h,cpp}
         gfx/GfxWater.{h,cpp}

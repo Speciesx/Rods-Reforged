@@ -46,7 +46,7 @@ static SkyXManager* GetSky()
     return (terrain != nullptr) ? terrain->getSkyXManager() : nullptr;
 }
 
-static bool IsSupported()
+bool WetSurface::IsSupported()
 {
     // OGRE's Vulkan can't copy between textures on the GPU, what SkyLight needs
     return !Root::getSingleton().getRenderSystem()->getCapabilities()->hasCapability(RSC_FIXED_FUNCTION)
@@ -66,7 +66,7 @@ public:
     {
         const Any& key = src_pass->getUserObjectBindings().getUserAny(PASS_KEY);
         if (!key.has_value() || !src_pass->getLightingEnabled() || src_pass->getMaxSimultaneousLights() == 0
-            || src_pass->getIteratePerLight() || src_pass->isTransparent() || src_pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS
+            || src_pass->getIteratePerLight() || src_pass->isTransparent()
             || render_state->getLightCount() == 0 || dst_pass->getNumTextureUnitStates() + 2 > OGRE_MAX_TEXTURE_LAYERS
             || !(render_state->getSubRenderState(SRS_PER_PIXEL_LIGHTING) || render_state->getSubRenderState(SRS_COOK_TORRANCE_LIGHTING)))
         {
@@ -76,6 +76,7 @@ public:
         if (!sky || GetSky() == nullptr)
             return false; // Of a terrain unloaded meanwhile
 
+        m_is_foliage = src_pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
         m_light_count = render_state->getLightCount();
         SamplerPtr smooth = TextureManager::getSingleton().createSampler();
         smooth->setAddressingMode(TAM_CLAMP);
@@ -150,7 +151,12 @@ public:
         SkyXManager* sky = GetSky();
         if (sky != nullptr)
         {
-            m_water->setGpuParameter(sky->GetWaterForShaders());
+            Vector4 water = sky->GetWaterForShaders();
+            if (m_is_foliage)
+            {
+                water = Vector4(0.f, 0.f, water.z, 0.f);
+            }
+            m_water->setGpuParameter(water);
             m_snow->setGpuParameter(sky->GetLyingSnow());
             m_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
             sky->MarkWeatherTexturesUsed();
@@ -160,6 +166,7 @@ public:
 private:
     int                 m_light_count = 0;
     int                 m_sky_unit = 0;
+    bool                m_is_foliage = false;
     UniformParameterPtr m_snow;
     UniformParameterPtr m_shelter_area; //!< See `RainShelter::GetArea()`
     UniformParameterPtr m_water; //!< See `SkyXManager::GetWaterForShaders()`
