@@ -906,25 +906,56 @@ int Actor::getWheelNodeCount() const
     return m_wheel_node_count;
 }
 
+/// Converts an offset in the world (or definition file) to the actor's frame: x = right, y = up, z = forward
+static Ogre::Vector3 ConvertToActorFrame(Ogre::Vector3 const& offset, Ogre::Vector3 const& fwd, Ogre::Vector3 const& roll)
+{
+    Ogre::Vector3 up = roll.crossProduct(fwd);
+    if (fwd.isZeroLength() || up.isZeroLength())
+    {
+        return Ogre::Vector3::ZERO;
+    }
+    up.normalise();
+    if (up.y < 0.f)
+    {
+        up = -up; // the roll node may be on either side; assume the actor is not upside down
+    }
+    const Ogre::Vector3 right = fwd.crossProduct(up).normalisedCopy();
+    return Ogre::Vector3(offset.dotProduct(right), offset.dotProduct(up), offset.dotProduct(fwd));
+}
+
 Ogre::Vector3 Actor::getWheelPosition(int wheel)
 {
     if (wheel < 0 || wheel >= ar_num_wheels || ar_state == ActorState::DISPOSED)
+    {
         return Ogre::Vector3::ZERO;
-
-    // Actor's frame from the main camera nodes, like getDirection()
-    const Ogre::Vector3 fwd = this->getDirection();
-    const Ogre::Vector3 roll = ar_main_camera_dir_corr * this->GetCameraRoll();
-    Ogre::Vector3 up = roll.crossProduct(fwd);
-    if (fwd.isZeroLength() || up.isZeroLength())
-        return Ogre::Vector3::ZERO;
-    up.normalise();
-    if (up.y < 0.f)
-        up = -up; // the roll node may be on either side; assume the actor is not upside down
-    const Ogre::Vector3 right = fwd.crossProduct(up).normalisedCopy();
+    }
 
     const wheel_t& w = ar_wheels[wheel];
-    const Ogre::Vector3 rel = w.wh_axis_node_0->AbsPosition.midPoint(w.wh_axis_node_1->AbsPosition) - this->getPosition();
-    return Ogre::Vector3(rel.dotProduct(right), rel.dotProduct(up), rel.dotProduct(fwd));
+    const Ogre::Vector3 offset = w.wh_axis_node_0->AbsPosition.midPoint(w.wh_axis_node_1->AbsPosition) - this->getPosition();
+    // Frame from the main camera nodes, like getDirection()
+    return ConvertToActorFrame(offset, this->getDirection(), ar_main_camera_dir_corr * this->GetCameraRoll());
+}
+
+Ogre::Vector3 Actor::getWheelInitialPosition(int wheel)
+{
+    if (wheel < 0 || wheel >= ar_num_wheels || ar_state == ActorState::DISPOSED)
+    {
+        return Ogre::Vector3::ZERO;
+    }
+
+    Ogre::Vector3 center = Ogre::Vector3::ZERO;
+    for (int i = 0; i < ar_num_nodes; i++)
+    {
+        center += ar_nodes_spawn_offsets[i] / static_cast<float>(ar_num_nodes);
+    }
+
+    const wheel_t& w = ar_wheels[wheel];
+    const Ogre::Vector3 axis_center = ar_nodes_spawn_offsets[w.wh_axis_node_0->pos].midPoint(ar_nodes_spawn_offsets[w.wh_axis_node_1->pos]);
+    // Same frame as in `getWheelPosition()`
+    const Ogre::Vector3 camera_pos = ar_nodes_spawn_offsets[ar_main_camera_node_pos];
+    const Ogre::Vector3 fwd = (camera_pos - ar_nodes_spawn_offsets[ar_main_camera_node_dir]).normalisedCopy();
+    const Ogre::Vector3 roll = (camera_pos - ar_nodes_spawn_offsets[ar_main_camera_node_roll]).normalisedCopy();
+    return ConvertToActorFrame(axis_center - center, ar_main_camera_dir_corr * fwd, ar_main_camera_dir_corr * roll);
 }
 
 bool Actor::isWheelPropelled(int wheel) const

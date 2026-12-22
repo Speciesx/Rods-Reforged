@@ -63,6 +63,7 @@ void RoR::RegisterActorNative(asIScriptEngine *engine)
     result = engine->RegisterObjectMethod("BeamClass", "float getWheelSpeed()", asMETHOD(Actor,getWheelSpeed), asCALL_THISCALL); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "int getWheelCount()", asMETHOD(Actor,getWheelCount), asCALL_THISCALL); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "vector3 getWheelPosition(int)", asMETHOD(Actor,getWheelPosition), asCALL_THISCALL); ROR_ASSERT(result>=0);
+    result = engine->RegisterObjectMethod("BeamClass", "vector3 getWheelInitialPosition(int)", asMETHOD(Actor,getWheelInitialPosition), asCALL_THISCALL); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "bool isWheelPropelled(int)", asMETHOD(Actor,isWheelPropelled), asCALL_THISCALL); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "bool isWheelBraked(int)", asMETHOD(Actor,isWheelBraked), asCALL_THISCALL); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "bool isWheelOnGround(int)", asMETHOD(Actor,isWheelOnGround), asCALL_THISCALL); ROR_ASSERT(result>=0);

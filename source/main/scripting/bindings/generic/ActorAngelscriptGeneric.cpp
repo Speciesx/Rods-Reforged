@@ -69,6 +69,7 @@ void RoR::RegisterActorGeneric(asIScriptEngine *engine)
     result = engine->RegisterObjectMethod("BeamClass", "float getWheelSpeed()", WRAP_MFN(Actor,getWheelSpeed), asCALL_GENERIC); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "int getWheelCount()", WRAP_MFN(Actor,getWheelCount), asCALL_GENERIC); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "vector3 getWheelPosition(int)", WRAP_MFN(Actor,getWheelPosition), asCALL_GENERIC); ROR_ASSERT(result>=0);
+    result = engine->RegisterObjectMethod("BeamClass", "vector3 getWheelInitialPosition(int)", WRAP_MFN(Actor,getWheelInitialPosition), asCALL_GENERIC); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "bool isWheelPropelled(int)", WRAP_MFN(Actor,isWheelPropelled), asCALL_GENERIC); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "bool isWheelBraked(int)", WRAP_MFN(Actor,isWheelBraked), asCALL_GENERIC); ROR_ASSERT(result>=0);
     result = engine->RegisterObjectMethod("BeamClass", "bool isWheelOnGround(int)", WRAP_MFN(Actor,isWheelOnGround), asCALL_GENERIC); ROR_ASSERT(result>=0);

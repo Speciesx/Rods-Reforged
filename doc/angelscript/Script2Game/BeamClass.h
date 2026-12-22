@@ -164,6 +164,8 @@ public:
     int getWheelCount();
     /// Centre of the wheel's axis relative to the vehicle's centre: x = right, y = up, z = forward [m].
     vector3 getWheelPosition(int wheel);
+    /// Same, but of the undeformed vehicle as given in its definition file: doesn't change with steering, suspension or damage.
+    vector3 getWheelInitialPosition(int wheel);
     /// Is the wheel driven by the engine? Follows the transfer case (2WD/4WD).
     bool isWheelPropelled(int wheel);
     /// Does the wheel have brakes?

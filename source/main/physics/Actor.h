@@ -109,6 +109,7 @@ public:
     // Individual wheels and differentials (e.g. for dashboards); an invalid index gives 0 / false / -1
     int               getWheelCount() const { return ar_num_wheels; }
     Ogre::Vector3     getWheelPosition(int wheel);         //!< Centre of the wheel's axis relative to the actor's centre: x = right, y = up, z = forward [m].
+    Ogre::Vector3     getWheelInitialPosition(int wheel);  //!< Same, but of the undeformed actor as given in the definition file.
     bool              isWheelPropelled(int wheel) const;   //!< Driven by the engine (follows the transfer case).
     bool              isWheelBraked(int wheel) const;
     bool              isWheelOnGround(int wheel) const;    //!< A tyre node touches the ground (also mud), a mesh or the water.

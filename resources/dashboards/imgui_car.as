@@ -2014,27 +2014,25 @@ void DiffSymbol(float x, float y, int type, float rad)
 /// their slip, outlined in the air, a dot while ABS/TC acts on them; driven axles orange; the differentials
 array<TyreAxle@> g_ty_axles;   // axles of the current vehicle (BuildTyreAxles)
 int   g_ty_actor = -1;
-float g_ty_time = -1.f;
 
 /// Groups the wheels into axles by their longitudinal position (front first), sides by the lateral one (inner first).
-/// Wheels don't move much: rebuilt for a new vehicle, a changed wheel count or once a second.
+/// Uses the undeformed vehicle: steering, suspension or damage must not move a wheel to another axle.
 void BuildTyreAxles()
 {
     const int nw = thisActor.getWheelCount();
     int count = 0;
     for (uint a = 0; a < g_ty_axles.length(); a++)
         count += int(g_ty_axles[a].left.length() + g_ty_axles[a].right.length());
-    if (g_ty_actor == thisActor.getInstanceId() && count == nw && g_blink_time - g_ty_time < 1.f && g_blink_time >= g_ty_time)
+    if (g_ty_actor == thisActor.getInstanceId() && count == nw)
         return;
     g_ty_actor = thisActor.getInstanceId();
-    g_ty_time = g_blink_time;
     g_ty_axles.resize(0);
 
     array<int> order;
     array<float> zs, xs(nw);
     for (int i = 0; i < nw; i++)
     {
-        const vector3 p = thisActor.getWheelPosition(i);
+        const vector3 p = thisActor.getWheelInitialPosition(i);
         xs[i] = p.x;
         uint k = 0;
         while (k < zs.length() && zs[k] >= p.z) k++;
