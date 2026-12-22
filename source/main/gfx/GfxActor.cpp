@@ -2822,8 +2822,11 @@ void RoR::GfxActor::CalcPropAnimation(PropAnim& anim, float& cstate, int& div, f
         div++;
     }
 
+    const int shifter_anim = (has_engine && (anim.animFlags & PROP_ANIM_FLAG_SHIFTER))
+        ? static_cast<int>(anim.animOpt3) : SHIFTER_INVALID;
+
     //shifterseq, to amimate sequentiell shifting
-    if (has_engine && (anim.animFlags & PROP_ANIM_FLAG_SHIFTER) && anim.animOpt3 == SHIFTERSEQ)
+    if (shifter_anim == SHIFTERSEQ)
     {
         float shifterseq_cstate = 0;
         // opt1 &opt2 = 0   this is a shifter
@@ -2875,7 +2878,7 @@ void RoR::GfxActor::CalcPropAnimation(PropAnim& anim, float& cstate, int& div, f
     }
 
     //shifterman1, left/right
-    if (has_engine && (anim.animFlags & PROP_ANIM_FLAG_SHIFTER) && anim.animOpt3 == SHIFTERMAN1)
+    if (shifter_anim == SHIFTERMAN1)
     {
         float shifterman1_cstate = 0.f;
         int shifter = m_simbuf.simbuf_gear;
@@ -2897,7 +2900,7 @@ void RoR::GfxActor::CalcPropAnimation(PropAnim& anim, float& cstate, int& div, f
     }
 
     //shifterman2, up/down
-    if (has_engine && (anim.animFlags & PROP_ANIM_FLAG_SHIFTER) && anim.animOpt3 == SHIFTERMAN2)
+    if (shifter_anim == SHIFTERMAN2)
     {
         float shifterman2_cstate = 0.f;
         int shifter = m_simbuf.simbuf_gear;
@@ -2916,7 +2919,7 @@ void RoR::GfxActor::CalcPropAnimation(PropAnim& anim, float& cstate, int& div, f
     }
 
     //shifterlinear, to amimate cockpit gearselect gauge and autotransmission stick
-    if (has_engine && (anim.animFlags & PROP_ANIM_FLAG_SHIFTER) && anim.animOpt3 == SHIFTERLIN)
+    if (shifter_anim == SHIFTERLIN)
     {
         float shifterlin_cstate = 0.f;
         int shifter = m_simbuf.simbuf_gear;
@@ -2928,7 +2931,7 @@ void RoR::GfxActor::CalcPropAnimation(PropAnim& anim, float& cstate, int& div, f
     }
 
     //autoshifterlin, autotransmission stick with only R/N/D positions
-    if (has_engine && (anim.animFlags & PROP_ANIM_FLAG_SHIFTER) && anim.animOpt3 == AUTOSHIFTERLIN)
+    if (shifter_anim == AUTOSHIFTERLIN)
     {
         float shifterlin_cstate = 0.f;
         int shifter = std::min(m_simbuf.simbuf_gear, 1); // Clamp forward gears to 1

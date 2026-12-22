@@ -3647,7 +3647,7 @@ void Actor::updateVisual(float dt)
             m_avionic_chatter_timer -= dt;
             if (m_avionic_chatter_timer < 0)
             {
-                SOUND_PLAY_ONCE(ar_instance_id, SS_TRIG_AVICHAT01 + Math::RangeRandom(0, 12));
+                SOUND_PLAY_ONCE(ar_instance_id, SS_TRIG_AVICHAT01 + static_cast<int>(Math::RangeRandom(0, 12)));
                 m_avionic_chatter_timer = Math::RangeRandom(11, 30);
             }
             m_avionic_chatter_active = true;
