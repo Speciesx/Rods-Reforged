@@ -1056,7 +1056,7 @@ void ActorManager::CleanUpSimulation() // Called after simulation finishes
     }
 
     m_total_sim_time = 0.f;
-    m_last_simulation_speed = 0.1f;
+    m_last_simulation_speed = 1.f;
     m_simulation_paused = false;
     m_simulation_speed = 1.f;
 }
