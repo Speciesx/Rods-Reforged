@@ -27,7 +27,7 @@
 ///
 /// Fix: right before each draw, add a constant vertex stream for every input the shader reads but the geometry
 /// lacks. Colours/texcoords are zero (= "no damage blend", what D3D9 delivered), normals point up.
-/// The inputs of a program are parsed once from its HLSL source and cached.
+/// The inputs of a program are parsed once from its HLSL source and cached for as long as the program lives.
 
 #pragma once
 
@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -60,7 +61,7 @@ public:
     {
         if (!pass->hasVertexProgram())
             return;
-        const std::vector<Input>& inputs = this->GetInputs(pass->getVertexProgram().get());
+        const std::vector<Input>& inputs = this->GetInputs(pass->getVertexProgram());
         if (inputs.empty())
             return;
 
@@ -175,13 +176,22 @@ private:
         }
     }
 
-    const std::vector<Input>& GetInputs(Ogre::GpuProgram* prog)
+    struct CachedInputs
     {
-        auto found = m_inputs.find(prog);
-        if (found != m_inputs.end())
-            return found->second;
+        std::weak_ptr<Ogre::GpuProgram> program;
+        std::vector<Input> inputs;
+    };
 
-        std::vector<Input>& inputs = m_inputs[prog];
+    const std::vector<Input>& GetInputs(Ogre::GpuProgramPtr const& prog)
+    {
+        // RTSS and unloaded mods destroy programs all the time, a new one often gets the address of an old one
+        CachedInputs& cached = m_inputs[prog.get()];
+        std::vector<Input>& inputs = cached.inputs;
+        if (cached.program.lock() == prog)
+            return inputs;
+
+        cached.program = prog;
+        inputs.clear();
         if (prog->getLanguage() != "hlsl")
             return inputs;
         const std::string& src = prog->getSource();
@@ -274,7 +284,7 @@ private:
             + " - geometry has none, added a constant stream (" + Ogre::StringConverter::toString(num_verts) + " vertices)");
     }
 
-    std::unordered_map<Ogre::GpuProgram*, std::vector<Input>> m_inputs;
+    std::unordered_map<Ogre::GpuProgram*, CachedInputs> m_inputs;
 };
 
 } // namespace RoR
