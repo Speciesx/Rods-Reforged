@@ -250,7 +250,7 @@ void TerrainEditor::Leave()
 
 TerrainEditorMode TerrainEditor::GetMode() const
 {
-    return (App::mp_state->getEnum<MpState>() == MpState::CONNECTED) ? TerrainEditorMode::SELECT : m_mode;
+    return m_mode;
 }
 
 void TerrainEditor::SetMode(TerrainEditorMode mode)
@@ -369,8 +369,7 @@ void TerrainEditor::UpdateToolMode(float dt)
 /// Ctrl+Z, and Ctrl+Shift+Z to redo (Ctrl+Y leaves the editor)
 void TerrainEditor::UpdateHistoryKeys()
 {
-    if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED
-        || ImGui::GetIO().WantCaptureKeyboard // Ctrl+Z in a text field
+    if (ImGui::GetIO().WantCaptureKeyboard // Ctrl+Z in a text field
         || App::GetGuiManager()->TerrainEditorWindow.IsDialogOpen()
         || !IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL)
         || !App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(OIS::KC_Z)))
@@ -726,9 +725,6 @@ static const char* SAVE_RESOURCE_GROUP = "TerrainEditorSaveRG";
 
 bool TerrainEditor::SaveChanges()
 {
-    if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED)
-        return false;
-
     if (TerrainTool* tool = this->GetActiveTool())
     {
         tool->EndStroke();

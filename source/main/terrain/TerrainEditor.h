@@ -153,7 +153,7 @@ public:
 
     /// @name Tools
     /// @{
-    TerrainEditorMode GetMode() const; //!< In multiplayer only object selection is available
+    TerrainEditorMode GetMode() const;
     void SetMode(TerrainEditorMode mode);
     void Enter(); //!< Switches to the free camera
     void Leave(); //!< Finishes everything pending, so the simulation can go on

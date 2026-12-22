@@ -203,11 +203,7 @@ void TerrainEditorPanel::Draw()
 
     m_is_hovered = false;
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.06f, 0.06f, 0.93f));
-    const bool multiplayer = App::mp_state->getEnum<MpState>() == MpState::CONNECTED;
-    if (!multiplayer)
-    {
-        this->DrawToolbar();
-    }
+    this->DrawToolbar();
 
     switch (editor->GetMode())
     {
@@ -221,11 +217,8 @@ void TerrainEditorPanel::Draw()
     default:                         this->DrawSelectWindow(); break;
     }
 
-    if (!multiplayer)
-    {
-        this->DrawMapWindow();
-        this->DrawHintBar();
-    }
+    this->DrawMapWindow();
+    this->DrawHintBar();
     this->DrawCursorOutline();
     this->DrawVehicleOutline();
     this->DrawSelectionBox();

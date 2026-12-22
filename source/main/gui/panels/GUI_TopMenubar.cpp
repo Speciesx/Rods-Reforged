@@ -2911,7 +2911,7 @@ bool TopMenubar::IsMenuEnabled(TopMenu which)
     switch (which)
     {
     case TopMenu::TOPMENU_MAP:
-        return App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE && App::mp_state->getEnum<MpState>() != MpState::CONNECTED;
+        return App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE;
     case TopMenu::TOPMENU_AI:
         return App::mp_state->getEnum<MpState>() != MpState::CONNECTED;
     case TopMenu::TOPMENU_TUNING:

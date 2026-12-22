@@ -885,6 +885,10 @@ int main(int argc, char *argv[])
                     {
                         App::GetGuiManager()->LoadingWindow.SetVisible(false);
                         App::GetNetwork()->StopConnecting();
+                        if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE) // A script may connect at any time
+                        {
+                            App::GetGameContext()->PushMessage(Message(MSG_EDI_LEAVE_TERRN_EDITOR_REQUESTED));
+                        }
                         App::mp_state->setVal((int)RoR::MpState::CONNECTED);
                         RoR::ChatSystem::SendStreamSetup();
                         if (!App::GetMumble())
@@ -1869,7 +1873,13 @@ int main(int argc, char *argv[])
                 {
                     try
                     {
-                        if (App::sim_state->getEnum<SimState>() != SimState::EDITOR_MODE)
+                        if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED)
+                        {
+                            // Only this player would see the changes, and the vehicles of the others would stand still
+                            App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_WARNING,
+                                                          _L("The terrain editor is not available in multiplayer"));
+                        }
+                        else if (App::sim_state->getEnum<SimState>() != SimState::EDITOR_MODE)
                         {
                             for (ActorPtr& actor: App::GetGameContext()->GetActorManager()->GetActors())
                             {
