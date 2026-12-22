@@ -170,8 +170,19 @@ void TerrainEditor::OnObjectRemoved(TerrainEditorObjectID_t id)
         m_selected_object_id--;
 }
 
+void TerrainEditor::Enter()
+{
+    m_placer->GetObjectNames(); // Takes a moment, better now than on the first use
+    m_is_camera_switched = App::GetCameraManager()->StartFreeCamera();
+}
+
 void TerrainEditor::Leave()
 {
+    if (m_is_camera_switched)
+    {
+        App::GetCameraManager()->StopFreeCamera(); // Unless the user has switched it already
+        m_is_camera_switched = false;
+    }
     this->ClearSelectedObject();
     this->Deactivate();
     m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = m_is_flatten_requested = false;
@@ -236,23 +247,25 @@ bool TerrainEditor::GetCursor(Ogre::Vector3& out_position) const
 
 bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
 {
-    TerrainTool* tool = this->GetActiveTool();
-    if (!tool && mouse.buttonDown(OIS::MB_Left))
-        return true; // Selects and drags the handles, must not grab vehicles
-    if (!tool || mouse.buttonDown(OIS::MB_Right) || App::GetGuiManager()->TerrainEditorWindow.IsHovered())
-        return false; // The wheel scrolls the windows
+    if (mouse.buttonDown(OIS::MB_Right))
+        return false; // Look around, or zoom
 
-    if (mouse.Z.rel != 0)
-    {
-        const float direction = mouse.Z.rel > 0 ? 1.f : -1.f;
-        const bool ctrl = App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) || App::GetInputEngine()->isKeyDown(OIS::KC_RCONTROL);
-        if (this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::VEHICLES)
-            tool->OnWheel(direction); // Rotates, zoom with the right mouse button held
-        else if (ctrl)
-            tool->OnWheel(direction);
-        else
-            return false; // Camera zoom
-    }
+    // The free camera would turn with every movement, but here the mouse is needed for pointing
+    const bool can_zoom = App::GetCameraManager()->GetCurrentBehavior() != CameraManager::CAMERA_BEHAVIOR_FREE;
+    if (App::GetGuiManager()->TerrainEditorWindow.IsHovered() || mouse.Z.rel == 0)
+        return true;
+
+    TerrainTool* tool = this->GetActiveTool();
+    const float direction = mouse.Z.rel > 0 ? 1.f : -1.f;
+    const bool ctrl = IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL);
+    if (this->GetMode() == TerrainEditorMode::OBJECTS && ctrl)
+        m_placer->height_offset += 0.25f * direction;
+    else if (this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::VEHICLES)
+        tool->OnWheel(direction); // Rotates, zoom with the right mouse button held
+    else if (tool && ctrl)
+        tool->OnWheel(direction);
+    else
+        return !can_zoom;
     return true;
 }
 
@@ -293,10 +306,6 @@ void TerrainEditor::UpdateToolMode(float dt)
     {
         if (ImGui::IsKeyPressed(OIS::KC_DELETE, false) && input.cursor_valid)
             m_placer->DeleteNearest(input.cursor);
-        if (ImGui::IsKeyPressed(OIS::KC_PGUP) && !m_placer->vehicles)
-            m_placer->height_offset += 0.25f;
-        if (ImGui::IsKeyPressed(OIS::KC_PGDOWN) && !m_placer->vehicles)
-            m_placer->height_offset -= 0.25f;
     }
 }
 

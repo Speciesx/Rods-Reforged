@@ -1875,13 +1875,13 @@ int main(int argc, char *argv[])
                                 actor->muteAllSounds(); // Physics stands still while editing
                             }
                             App::sim_state->setVal((int)SimState::EDITOR_MODE);
-                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->GetPlacer().GetObjectNames();
+                            App::GetGameContext()->GetTerrain()->GetTerrainEditor()->Enter();
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
                                                           _L("Entered terrain editing mode"));
 
                             const std::string hint = App::GetGameContext()->GetTerrain()->GetTerrainEditor()->GetMode() != TerrainEditorMode::SELECT
                                 ? _L("Choose a tool in the editor window, 'Select' moves objects")
-                                : fmt::format(fmt::runtime(_L("Press {} or middle mouse click to select an object")),
+                                : fmt::format(fmt::runtime(_L("Press {} or left mouse click to select an object")),
                                     App::GetInputEngine()->getEventCommandTrimmed(EV_COMMON_ENTER_OR_EXIT_TRUCK));
                             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
                                 hint, "lightbulb.png");

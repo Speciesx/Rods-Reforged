@@ -79,6 +79,9 @@ public:
     void switchToNextBehavior();
     bool EvaluateSwitchBehavior();
 
+    bool StartFreeCamera(); //!< Returns false if it's free already. For the terrain editor, also before the first camera update
+    void StopFreeCamera();  //!< Back to the camera from before
+
 protected:
 
     void switchBehavior(CameraBehaviors new_behavior);

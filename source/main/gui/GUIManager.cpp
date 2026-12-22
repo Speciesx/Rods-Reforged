@@ -132,7 +132,9 @@ void GUIManager::ApplyGuiCaptureKeyboard()
 
 bool GUIManager::AreStaticMenusAllowed() //!< i.e. top menubar / vehicle UI buttons
 {
-    return (App::GetCameraManager()->GetCurrentBehavior() != CameraManager::CAMERA_BEHAVIOR_FREE &&
+    // The free camera takes the mouse, except in the terrain editor
+    return ((App::GetCameraManager()->GetCurrentBehavior() != CameraManager::CAMERA_BEHAVIOR_FREE ||
+             App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE) &&
             !this->ConsoleWindow.IsHovered() &&
             !this->GameControls.IsHovered() &&
             !this->FrictionSettings.IsHovered() &&

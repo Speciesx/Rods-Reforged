@@ -931,9 +931,10 @@ void TerrainEditorPanel::DrawSelectWindow()
     TerrainEditor* editor = GetEditor();
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - em * 20.f, em * 3.3f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(em * 19.f, 0.f), ImVec2(em * 19.f, ImGui::GetIO().DisplaySize.y));
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-    ImGui::TextUnformatted(_LC("TerrainEditor", "Left mouse: select an object, vehicle or tree"));
-    ImGui::TextUnformatted(_LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
+    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Left mouse: select an object, vehicle or tree"));
+    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
     if (editor->HasSelection())
     {
         ImGui::Text("%s: %s", _LC("TerrainEditor", "Selected"), editor->GetSelectionName().c_str());
@@ -1071,7 +1072,7 @@ void TerrainEditorPanel::DrawHintBar()
     case TerrainEditorMode::OBJECTS:
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
         Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
-        Hint("PgUp/PgDn", _LC("TerrainEditor", "height"));
+        Hint("Ctrl + wheel", _LC("TerrainEditor", "height"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::VEHICLES:
@@ -1101,7 +1102,15 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Del", _LC("TerrainEditor", "delete"));
         break;
     }
-    Hint(_LC("TerrainEditor", "Right mouse"), _LC("TerrainEditor", "camera"));
+    Hint(_LC("TerrainEditor", "Right mouse"), _LC("TerrainEditor", "look around"));
+    if (App::GetCameraManager()->GetCurrentBehavior() == CameraManager::CAMERA_BEHAVIOR_FREE)
+    {
+        InputEngine* input = App::GetInputEngine();
+        const std::string keys = fmt::format("{} {} {} {}",
+            input->getEventCommandTrimmed(EV_CHARACTER_FORWARD), input->getEventCommandTrimmed(EV_CHARACTER_SIDESTEP_LEFT),
+            input->getEventCommandTrimmed(EV_CHARACTER_BACKWARDS), input->getEventCommandTrimmed(EV_CHARACTER_SIDESTEP_RIGHT));
+        Hint(keys.c_str(), _LC("TerrainEditor", "fly"));
+    }
     Hint("Ctrl (+ Shift) + Z", _LC("TerrainEditor", "undo (redo)"));
     ImGui::End();
 }

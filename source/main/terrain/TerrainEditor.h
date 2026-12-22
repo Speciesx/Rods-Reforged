@@ -135,6 +135,7 @@ public:
     /// @{
     TerrainEditorMode GetMode() const; //!< In multiplayer only object selection is available
     void SetMode(TerrainEditorMode mode);
+    void Enter(); //!< Switches to the free camera
     void Leave(); //!< Finishes everything pending, so the simulation can go on
     void OnObjectRemoved(TerrainEditorObjectID_t id); //!< The IDs behind it have moved up
     TerrainBrush& GetBrush() { return *m_brush; }
@@ -190,6 +191,7 @@ private:
     bool                m_is_redo_requested = false;
     bool                m_is_revert_requested = false;
     bool                m_is_flatten_requested = false;
+    bool                m_is_camera_switched = false; //!< Back when leaving
     bool                m_is_finish_road_requested = false;
     bool                m_was_mouse_down = false;
     bool                m_is_stroke_held = false;

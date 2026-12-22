@@ -538,6 +538,8 @@ bool CameraManager::hasActiveBehavior()
 void CameraManager::ResetAllBehaviors()
 {
     this->SwitchBehaviorOnVehicleChange(CAMERA_BEHAVIOR_INVALID, nullptr);
+    m_cam_before_toggled = CAMERA_BEHAVIOR_INVALID;
+    m_prev_toggled_cam = CAMERA_BEHAVIOR_INVALID;
 }
 
 bool CameraManager::handleMouseMoved()
@@ -706,6 +708,33 @@ void CameraManager::ToggleCameraBehavior(CameraBehaviors new_behavior) // Only a
             m_prev_toggled_cam = m_current_behavior;
         }
         this->switchBehavior(new_behavior);
+    }
+}
+
+bool CameraManager::StartFreeCamera()
+{
+    if (m_current_behavior == CAMERA_BEHAVIOR_FREE)
+        return false;
+
+    if (m_current_behavior == CAMERA_BEHAVIOR_INVALID) // Terrain just loaded, nothing has placed the camera yet
+    {
+        if (Character* character = App::GetGameContext()->GetPlayerCharacter())
+        {
+            const Vector3 target = character->getPosition();
+            m_camera_node->setPosition(target + Vector3(0.f, 15.f, 25.f));
+            m_camera_node->lookAt(target, Ogre::Node::TS_WORLD);
+        }
+        m_current_behavior = CAMERA_BEHAVIOR_CHARACTER; // To return to
+    }
+    this->ToggleCameraBehavior(CAMERA_BEHAVIOR_FREE);
+    return true;
+}
+
+void CameraManager::StopFreeCamera()
+{
+    if (m_current_behavior == CAMERA_BEHAVIOR_FREE)
+    {
+        this->ToggleCameraBehavior(CAMERA_BEHAVIOR_FREE);
     }
 }
 
