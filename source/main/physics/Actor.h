@@ -39,6 +39,7 @@
 #include "SoundScriptManager.h"
 #include "TyrePressure.h"
 #include "VehicleAI.h"
+#include "VehicleWeather.h"
 
 #include <Ogre.h>
 #include <atomic>
@@ -763,6 +764,7 @@ private:
     bool              m_tractioncontrol = false;       //!< GUI state
     bool              m_has_axles_section = false;     //!< Temporary (legacy parsing helper) until central diffs are implemented
     TyrePressure      m_tyre_pressure;
+    VehicleWeather    m_weather;                       //!< Grip on wet and snowy ground
     std::vector<std::string>  m_description;
     std::vector<PropAnimKeyState> m_prop_anim_key_states;
 

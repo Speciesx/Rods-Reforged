@@ -756,6 +756,7 @@ void SkyControlsPanel::Draw()
                     skyx_mgr->SetGroundWaterAutomatic(false);
                     skyx_mgr->SetGroundWater(wetness_pct / 100.f, puddles_pct / 100.f, snow_pct / 100.f);
                 }
+                DrawGCheckbox(App::sim_weather_grip, _LC("SkySettings", "Rain and snow make the ground slippery"));
             }
 
             float speed = (prec != nullptr) ? prec->getSpeed() : 0.85f;

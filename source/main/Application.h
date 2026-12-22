@@ -673,6 +673,7 @@ extern CVar* sim_quickload_dialog;
 extern CVar* sim_live_repair_interval; //!< Hold EV_COMMON_REPAIR_TRUCK to enter LiveRepair mode. 0 or negative interval disables.
 extern CVar* sim_tuning_enabled;
 extern CVar* sim_editor_pbr_ground;       //!< New maps of the terrain editor get physically based ground textures
+extern CVar* sim_weather_grip;            //!< Rain and snow make the ground slippery (not in multiplayer)
 
 // Multiplayer
 extern CVar* mp_state;

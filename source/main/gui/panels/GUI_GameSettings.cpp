@@ -321,6 +321,8 @@ void GameSettings::DrawGameplaySettings()
     DrawGCheckbox(App::sim_quickload_dialog, _LC("GameSettings", "Show confirm. UI dialog for quickload"));
 
     DrawGCheckbox(App::sim_tuning_enabled, _LC("GameSettings", "Enable vehicle tuning"));
+
+    DrawGCheckbox(App::sim_weather_grip, _LC("GameSettings", "Rain and snow make the ground slippery"));
 }
 
 void GameSettings::DrawAudioSettings()

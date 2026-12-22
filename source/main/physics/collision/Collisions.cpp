@@ -980,7 +980,12 @@ bool Collisions::permitEvent(Actor* b, CollisionEventFilter filter)
     }
 }
 
-bool Collisions::nodeCollision(node_t *node, float dt)
+static float GetGrip(WeatherGrip const& grip, ground_model_t const* gm)
+{
+    return (gm->fx_type == Collisions::FX_HARD) ? grip.hard : grip.loose;
+}
+
+bool Collisions::nodeCollision(node_t *node, float dt, WeatherGrip const& grip)
 {
     // find the correct cell
     int refx = (int)(node->AbsPosition.x / CELL_SIZE);
@@ -1060,7 +1065,7 @@ bool Collisions::nodeCollision(node_t *node, float dt)
                             if (cbox->refined) normal = cbox->rot * normal;
 
                             // collision boxes are always out of concrete as it seems
-                            node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm);
+                            node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm, 0.f, GetGrip(grip, defaultgm));
                             node->nd_last_collision_gm = defaultgm;
                         }
                     }
@@ -1094,7 +1099,7 @@ bool Collisions::nodeCollision(node_t *node, float dt)
                         if (cbox->refined) normal = cbox->rot * normal;
 
                         // collision boxes are always out of concrete as it seems
-                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm);
+                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm, 0.f, GetGrip(grip, defaultgm));
                         node->nd_last_collision_gm = defaultgm;
                     }
                 }
@@ -1135,7 +1140,7 @@ bool Collisions::nodeCollision(node_t *node, float dt)
         // we need the normal
         // resume repere for the normal
         Vector3 normal = minctri->reverse * Vector3::UNIT_Z;
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, minctri->gm);
+        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, minctri->gm, 0.f, GetGrip(grip, minctri->gm));
         node->nd_last_collision_gm = minctri->gm;
     }
 
@@ -1283,7 +1288,7 @@ bool Collisions::isInside(Ogre::Vector3 pos, collision_box_t *cbox, float border
     return false;
 }
 
-bool Collisions::groundCollision(node_t *node, float dt)
+bool Collisions::groundCollision(node_t *node, float dt, WeatherGrip const& grip)
 {
     Real v = App::GetGameContext()->GetTerrain()->getHeightAt(node->AbsPosition.x, node->AbsPosition.z);
     if (v > node->AbsPosition.y)
@@ -1292,14 +1297,14 @@ bool Collisions::groundCollision(node_t *node, float dt)
         // when landuse fails or we don't have it, use the default value
         if (!ogm) ogm = defaultgroundgm;
         Ogre::Vector3 normal = App::GetGameContext()->GetTerrain()->GetNormalAt(node->AbsPosition.x, v, node->AbsPosition.z);
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - node->AbsPosition.y);
+        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - node->AbsPosition.y, GetGrip(grip, ogm));
         node->nd_last_collision_gm = ogm;
         return true;
     }
     return false;
 }
 
-Vector3 RoR::primitiveCollision(node_t *node, Ogre::Vector3 velocity, float mass, Ogre::Vector3 normal, float dt, ground_model_t* gm, float penetration)
+Vector3 RoR::primitiveCollision(node_t *node, Ogre::Vector3 velocity, float mass, Ogre::Vector3 normal, float dt, ground_model_t* gm, float penetration, float grip)
 {
     Vector3 force = Vector3::ZERO;
     float Vnormal = velocity.dotProduct(normal);
@@ -1362,7 +1367,7 @@ Vector3 RoR::primitiveCollision(node_t *node, Ogre::Vector3 velocity, float mass
             // we have a downforce and the slip forces are lower than static friction
             // forces then it's time to go into static friction physics mode.
             // This code is a direct translation of textbook static friction physics
-            float Greaction = Freaction * gm->strength * node->friction_coef; //General moderated reaction
+            float Greaction = Freaction * gm->strength * node->friction_coef * grip; //General moderated reaction
             float msGreaction = gm->ms * Greaction;
             if (slipv < gm->va && Greaction > 0.0f && slipf.squaredLength() <= msGreaction * msGreaction)
             {

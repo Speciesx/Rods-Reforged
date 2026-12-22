@@ -171,6 +171,7 @@ set(SOURCE_FILES
         physics/CmdKeyInertia.{h,cpp}
         physics/Differentials.{h,cpp}
         physics/Savegame.cpp
+        physics/VehicleWeather.{h,cpp}
         physics/SimConstants.h
         physics/SimData.{h,cpp}
         physics/SlideNode.{h,cpp}
