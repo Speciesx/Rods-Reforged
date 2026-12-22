@@ -369,20 +369,21 @@ void GfxScene::UpdateScene(float dt)
 
     // Actors - update misc visuals
     const auto perf_actors = PerfNow();
+    for (GfxActor* gfx_actor: m_live_gfx_actors)
+    {
+        float dt_actor = (!gfx_actor->GetSimDataBuffer().simbuf_physics_paused) ? dt : 0.f;
+        gfx_actor->UpdateRods();
+        gfx_actor->UpdateCabMesh();
+        gfx_actor->UpdateWingMeshes();
+        gfx_actor->UpdateAirbrakes();
+        gfx_actor->UpdateCParticles();
+        gfx_actor->UpdateExhausts();
+        gfx_actor->UpdateAeroEngines();
+        gfx_actor->UpdatePropAnimations(dt_actor);
+    }
     for (GfxActor* gfx_actor: m_all_gfx_actors)
     {
         float dt_actor = (!gfx_actor->GetSimDataBuffer().simbuf_physics_paused) ? dt : 0.f;
-        if (gfx_actor->IsUpdateDue())
-        {
-            gfx_actor->UpdateRods();
-            gfx_actor->UpdateCabMesh();
-            gfx_actor->UpdateWingMeshes();
-            gfx_actor->UpdateAirbrakes();
-            gfx_actor->UpdateCParticles();
-            gfx_actor->UpdateExhausts();
-            gfx_actor->UpdateAeroEngines();
-            gfx_actor->UpdatePropAnimations(dt_actor);
-        }
         // Beacon flares must always be updated
         gfx_actor->UpdateProps(dt_actor, (gfx_actor == player_gfx_actor));
         // Blinkers (turn signals) must always be updated
@@ -467,18 +468,14 @@ void GfxScene::BufferSimulationData()
     m_simbuf.simbuf_dir_arrow_text = App::GetGameContext()->GetRaceSystem().GetDirArrowText();
     m_simbuf.simbuf_dir_arrow_visible = App::GetGameContext()->GetRaceSystem().IsDirArrowVisible();
 
-    // Visuals follow simulated actors, and also actors that were moved while not simulated
-    // (new, reset, respawned, restored from a savegame, moved in the terrain editor...)
     m_live_gfx_actors.clear();
     for (GfxActor* a: m_all_gfx_actors)
     {
-        const bool update_due = a->IsActorLive() || a->HaveNodesMoved();
-        a->SetUpdateDue(update_due);
-        if (update_due)
+        if (a->IsActorLive() || a->GetActor()->ar_gfx_dirty)
         {
             a->UpdateSimDataBuffer();
             m_live_gfx_actors.push_back(a);
-            a->MarkNodesSeen();
+            a->GetActor()->ar_gfx_dirty = false;
         }
     }
 

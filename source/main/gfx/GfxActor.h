@@ -132,11 +132,7 @@ public:
 
     // Helpers
 
-    bool                 IsActorLive() const; //!< Is the actor simulated?
-    bool                 HaveNodesMoved() const; //!< Did the node positions change since the visuals were last updated? Also true for a new actor.
-    void                 MarkNodesSeen(); //!< The visuals now follow the current node positions.
-    bool                 IsUpdateDue() const { return m_update_due; } //!< Should the visuals be updated this frame? Set by `GfxScene::BufferSimulationData()`.
-    void                 SetUpdateDue(bool due) { m_update_due = due; }
+    bool                 IsActorLive() const; //!< Should the visuals be updated for this actor?
     void                 CalculateDriverPos(Ogre::Vector3& out_pos, Ogre::Quaternion& out_rot);
     int                  GetActorId() const;
     int                  GetActorState() const;
@@ -178,9 +174,6 @@ private:
     std::vector<RodBatch>       m_rod_batches;
 
     // Game state
-    unsigned int                m_nodes_seen_count = 0;   //!< `Actor::ar_nodes_moved_count` at the last visual update
-    bool                        m_nodes_seen = false;     //!< False until the first visual update
-    bool                        m_update_due = false;
     VideoCamState               m_vidcam_state = VideoCamState::VCSTATE_ENABLED_ONLINE;
     unsigned int                m_vidcam_frame = 0; //!< Videocameras/mirrors are rendered every 2nd frame, alternating
     DebugViewType               m_debug_view = DebugViewType::DEBUGVIEW_NONE;

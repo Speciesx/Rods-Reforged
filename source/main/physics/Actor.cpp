@@ -1318,7 +1318,7 @@ inline void PadBoundingBox(Ogre::AxisAlignedBox& box) // Internal helper
 
 void Actor::UpdateBoundingBoxes()
 {
-    ar_nodes_moved_count++; // Node positions changed - see `GfxActor::HaveNodesMoved()`
+    ar_gfx_dirty = true;
 
     // Reset
     ar_bounding_box = AxisAlignedBox::BOX_NULL;
