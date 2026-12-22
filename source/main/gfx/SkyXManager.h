@@ -133,6 +133,9 @@ public:
 	void SetGroundWater(float wetness, float puddles, float snow) { mGroundWetness = wetness; mPuddles = puddles; mLyingSnow = snow; }
 	/// For the shaders, updated every frame: wetness, puddles, height of the sea, how far above it the waves wet the shore
 	Ogre::Vector4 const& GetWaterForShaders() const { return mWaterForShaders; }
+	static constexpr float MAX_SNOW_HEIGHT = 0.25f; //!< Meters. Deeper tracks don't look good
+	/// Meters, of the untouched snow. The ground of the physics stays where it is.
+	float GetSnowHeight() const { return mLyingSnow * Ogre::Math::Clamp(App::sim_snow_height->getFloat(), 0.f, MAX_SNOW_HEIGHT); }
 	float GetRainfall() const { return mRainfall; } //!< 0 - 1
 	float GetSnowfall() const { return mSnowfall; } //!< 0 - 1
 	/// If not automatic, the ground stays as it is.

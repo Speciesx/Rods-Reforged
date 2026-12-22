@@ -50,6 +50,7 @@ public:
     /// @param side Level, along the width
     void Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, Ogre::Vector3 const& side, float width, float length);
 
+    float GetPressed(Ogre::Vector3 const& position) const; //!< 0 = untouched, 1 = down to the ground
     void Fill(float amount); //!< New snow, 1 = all tracks are gone
     void Clear();
     void Update(Ogre::Vector3 const& camera_position); //!< Call it before the scene is rendered

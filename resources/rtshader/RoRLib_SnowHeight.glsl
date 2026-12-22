@@ -4,22 +4,21 @@
 
 #include "RoRLib_Water.glsl"
 
-#define SNOW_HEIGHT 0.08     // Meters
 #define SNOW_NEAR 50.0       // Meters from the camera: from there on it gets lower,
 #define SNOW_FAR 80.0        // and here it's gone. The shelter map must reach further
 
-// `spacing`: meters between the points of the terrain. `clipPos` is moved along.
-void RoR_SnowHeight(in f32mat4 world, in f32mat4 viewProj, in f32vec3 camera, in f32vec4 position, in f32vec4 water, in float lyingSnow,
+// `snowHeight`: meters, where nothing prevents it. `spacing`: meters between the points of the terrain. `clipPos` is moved along.
+void RoR_SnowHeight(in f32mat4 world, in f32mat4 viewProj, in f32vec3 camera, in f32vec4 position, in f32vec4 water, in float snowHeight,
                     in sampler2D rainShelter, in f32vec4 shelterArea, in sampler2D globalNormal, in f32vec2 uv, in float spacing,
                     inout f32vec4 clipPos, out float height)
 {
     f32vec3 pos = mul(world, position).xyz;
     float32_t dist = length(pos - camera);
     height = 0.0;
-    if (lyingSnow > 0.0 && dist < SNOW_FAR)
+    if (snowHeight > 0.0 && dist < SNOW_FAR)
     {
         float up = normalize(texture2DLod(globalNormal, uv, 0.0).xyz * 2.0 - 1.0).y;
-        height = SNOW_HEIGHT * lyingSnow * (1.0 - smoothstep(SNOW_NEAR, SNOW_FAR, dist)) * smoothstep(0.6, 0.85, up)
+        height = snowHeight * (1.0 - smoothstep(SNOW_NEAR, SNOW_FAR, dist)) * smoothstep(0.6, 0.85, up)
             * smoothstep(0.0, 0.3, pos.y - water.z - water.w);
 
         // Not near roads and objects, it would cover those which lie flat on the ground

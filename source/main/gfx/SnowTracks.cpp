@@ -122,6 +122,24 @@ void SnowTracks::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, Ogre:
     }
 }
 
+float SnowTracks::GetPressed(Ogre::Vector3 const& position) const
+{
+    if (!IsFiniteVector(position))
+        return 0.f;
+
+    const int x = static_cast<int>(std::floor(position.x / POINT));
+    const int z = static_cast<int>(std::floor(position.z / POINT));
+    const int tile_x = static_cast<int>(std::floor(static_cast<float>(x) / TILE));
+    const int tile_z = static_cast<int>(std::floor(static_cast<float>(z) / TILE));
+    auto found = m_tiles.find(MakeKey(tile_x, tile_z));
+    if (found == m_tiles.end())
+        return 0.f;
+
+    Tile const& tile = found->second;
+    const int point = tile.points[(z - tile_z * TILE) * TILE + (x - tile_x * TILE)] - (m_filled - tile.filled);
+    return std::max(0, point) / 255.f;
+}
+
 void SnowTracks::ApplyFill(Tile& tile)
 {
     const int amount = m_filled - tile.filled;

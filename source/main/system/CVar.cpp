@@ -63,6 +63,7 @@ void Console::cVarSetupBuiltins()
     App::sim_tuning_enabled      = this->cVarCreate("sim_tuning_enabled",      "",                           CVAR_ARCHIVE | CVAR_TYPE_BOOL,    "true");
     App::sim_editor_pbr_ground   = this->cVarCreate("sim_editor_pbr_ground",   "",                           CVAR_ARCHIVE | CVAR_TYPE_BOOL,    "true");
     App::sim_weather_grip        = this->cVarCreate("sim_weather_grip",        "",                           CVAR_ARCHIVE | CVAR_TYPE_BOOL,    "true");
+    App::sim_snow_height         = this->cVarCreate("sim_snow_height",         "",                           CVAR_ARCHIVE | CVAR_TYPE_FLOAT,   "0.08");
 
     App::mp_state                = this->cVarCreate("mp_state",                "",                                          CVAR_TYPE_INT,     "0"/*(int)MpState::DISABLED*/);
     App::mp_join_on_startup      = this->cVarCreate("mp_join_on_startup",      "Auto connect",               CVAR_ARCHIVE | CVAR_TYPE_BOOL,    "false");

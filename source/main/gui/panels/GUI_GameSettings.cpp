@@ -322,7 +322,7 @@ void GameSettings::DrawGameplaySettings()
 
     DrawGCheckbox(App::sim_tuning_enabled, _LC("GameSettings", "Enable vehicle tuning"));
 
-    DrawGCheckbox(App::sim_weather_grip, _LC("GameSettings", "Rain and snow make the ground slippery"));
+    DrawGCheckbox(App::sim_weather_grip, _LC("GameSettings", "Rain and snow affect driving"));
 }
 
 void GameSettings::DrawAudioSettings()

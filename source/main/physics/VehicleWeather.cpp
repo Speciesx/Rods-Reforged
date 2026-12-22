@@ -53,14 +53,20 @@ void VehicleWeather::Update(Actor& actor, float dt)
     this->UpdateGrip(*sky);
     if (sky->GetLyingSnow() > 0.05f && !m_is_under_roof)
     {
-        this->PressSnow(actor, sky->GetSnowTracks(), dt);
+        this->PressSnow(actor, sky->GetSnowTracks(), sky->GetSnowHeight(), dt);
+    }
+    else
+    {
+        m_wheel_contacts.clear();
     }
 }
 
-void VehicleWeather::PressSnow(Actor& actor, SnowTracks& tracks, float dt)
+void VehicleWeather::PressSnow(Actor& actor, SnowTracks& tracks, float snow_height, float dt)
 {
     const float MAX_GAP = 0.15f; // Seconds. The few nodes of a rolling wheel don't touch the ground all the time
     const float MAX_STEP = 6.f;  // Meters, more is a reset
+    const float RESISTANCE_PER_METER = 0.8f; // In 25 cm of snow, a vehicle needs a fifth of its weight to move on
+    const float PRESSED_SNOW_HELPS = 0.7f;
 
     m_wheel_contacts.resize(actor.ar_num_wheels);
     for (int i = 0; i < actor.ar_num_wheels; i++)
@@ -75,6 +81,21 @@ void VehicleWeather::PressSnow(Actor& actor, SnowTracks& tracks, float dt)
 
         const Ogre::Vector3 axle = wheel.wh_axis_node_1->AbsPosition - wheel.wh_axis_node_0->AbsPosition;
         const Ogre::Vector3 position = (wheel.wh_axis_node_0->AbsPosition + wheel.wh_axis_node_1->AbsPosition) * 0.5f;
+
+        // Pushing the snow down costs energy, in the track of another wheel much less. When it stands, what was before counts.
+        Ogre::Vector3 way = (wheel.wh_axis_node_0->Velocity + wheel.wh_axis_node_1->Velocity) * 0.5f;
+        way.y = 0.f;
+        if (!m_is_driving_affected)
+        {
+            last.resistance = 0.f;
+        }
+        else if (way.normalise() > 0.3f)
+        {
+            const float pressed = tracks.GetPressed(position + way * (0.3f * wheel.wh_radius + 0.15f));
+            const float resistance = RESISTANCE_PER_METER * snow_height * (1.f - PRESSED_SNOW_HELPS * pressed);
+            last.resistance += (resistance - last.resistance) * std::min(1.f, 8.f * dt);
+        }
+
         const bool is_rolling = last.age < MAX_GAP && last.position.squaredDistance(position) < MAX_STEP * MAX_STEP;
         tracks.Press(is_rolling ? last.position : position, position, axle, std::max(axle.length(), 0.1f), 0.6f * wheel.wh_radius);
         last.position = position;
@@ -124,10 +145,12 @@ void VehicleWeather::UpdateGrip(SkyXManager& sky)
     const float SNOW_LOOSE = 0.8f;
 
     m_grip = WeatherGrip();
+    m_is_driving_affected = false;
     const bool is_multiplayer = App::mp_state->getEnum<MpState>() == MpState::CONNECTED; // Everyone would have another weather
     if (!App::sim_weather_grip->getBool() || is_multiplayer || m_is_under_roof)
         return;
 
+    m_is_driving_affected = true;
     const float wetness = sky.GetGroundWetness();
     const float snow = sky.GetLyingSnow();
     m_grip.hard = Ogre::Math::lerp(Ogre::Math::lerp(1.f, WET_HARD, wetness), SNOW_HARD, snow);

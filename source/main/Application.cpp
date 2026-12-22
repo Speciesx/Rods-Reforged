@@ -116,6 +116,7 @@ CVar* sim_live_repair_interval;
 CVar* sim_tuning_enabled;
 CVar* sim_editor_pbr_ground;
 CVar* sim_weather_grip;
+CVar* sim_snow_height;
 
 // Multiplayer
 CVar* mp_state;

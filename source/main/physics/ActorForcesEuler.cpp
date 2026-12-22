@@ -457,6 +457,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         ar_wheels[i].wh_speed = 0.0f;
 
         Real contact_counter = 0.0f;
+        bool touches_terrain = false;
         Vector3 slip = Vector3::ZERO;
         Vector3 force = Vector3::ZERO;
         for (int j = 0; j < ar_wheels[i].wh_num_nodes; j++)
@@ -483,6 +484,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 slip  += ar_wheels[i].wh_nodes[j]->nd_last_collision_slip * force_ratio;
                 force += ar_wheels[i].wh_nodes[j]->nd_last_collision_force;
             }
+            touches_terrain = touches_terrain || ar_wheels[i].wh_nodes[j]->nd_has_terrain_contact;
         }
         if (contact_counter > 0.0f && !force.isZeroLength())
         {
@@ -495,6 +497,18 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             ar_wheels[i].debug_vel   += vel / (float)num_steps;
             ar_wheels[i].debug_slip  += slip / (float)num_steps;
             ar_wheels[i].debug_force += force / (float)num_steps;
+        }
+
+        // Snow: on the axle, at the ground the static friction would cancel it
+        const float snow_resistance = m_weather.GetSnowResistance(i);
+        if (touches_terrain && snow_resistance > 0.f)
+        {
+            const float load = ar_total_mass * std::abs(App::GetGameContext()->GetTerrain()->getGravity()) / ar_num_wheels;
+            Vector3 velocity = ar_wheels[i].wh_axis_node_0->Velocity.midPoint(ar_wheels[i].wh_axis_node_1->Velocity);
+            velocity.y = 0.f;
+            const Vector3 resistance = velocity * (-snow_resistance * load / std::max(0.5f, velocity.length())); // Fades out until it stands
+            ar_wheels[i].wh_axis_node_0->Forces += resistance * 0.5f;
+            ar_wheels[i].wh_axis_node_1->Forces += resistance * 0.5f;
         }
 
         ar_wheels[i].wh_speed /= (Real)ar_wheels[i].wh_num_nodes;
@@ -1623,6 +1637,7 @@ void Actor::CalcNodes()
         {
             Vector3 oripos = ar_nodes[i].AbsPosition;
             bool contacted = App::GetGameContext()->GetTerrain()->GetCollisions()->groundCollision(&ar_nodes[i], PHYSICS_DT, m_weather.GetGrip());
+            ar_nodes[i].nd_has_terrain_contact = contacted;
             contacted = contacted | App::GetGameContext()->GetTerrain()->GetCollisions()->nodeCollision(&ar_nodes[i], PHYSICS_DT, m_weather.GetGrip());
             ar_nodes[i].nd_has_ground_contact = contacted;
             if (ar_nodes[i].nd_has_ground_contact || ar_nodes[i].nd_has_mesh_contact)

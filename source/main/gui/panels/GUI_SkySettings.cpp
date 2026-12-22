@@ -756,7 +756,12 @@ void SkyControlsPanel::Draw()
                     skyx_mgr->SetGroundWaterAutomatic(false);
                     skyx_mgr->SetGroundWater(wetness_pct / 100.f, puddles_pct / 100.f, snow_pct / 100.f);
                 }
-                DrawGCheckbox(App::sim_weather_grip, _LC("SkySettings", "Rain and snow make the ground slippery"));
+                float snow_height_cm = App::sim_snow_height->getFloat() * 100.f;
+                if (ImGui::SliderFloat(_LC("SkySettings", "Snow height:"), &snow_height_cm, 0.f, SkyXManager::MAX_SNOW_HEIGHT * 100.f, "%.0f cm"))
+                {
+                    App::sim_snow_height->setVal(snow_height_cm / 100.f);
+                }
+                DrawGCheckbox(App::sim_weather_grip, _LC("SkySettings", "Rain and snow affect driving"));
             }
 
             float speed = (prec != nullptr) ? prec->getSpeed() : 0.85f;

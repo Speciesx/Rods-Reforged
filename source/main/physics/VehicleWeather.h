@@ -46,21 +46,25 @@ public:
     void Update(Actor& actor, float dt); //!< On the main thread, while the physics doesn't run
 
     WeatherGrip const& GetGrip() const { return m_grip; }
+    /// Resistance of the snow in front of a wheel, as a part of the load on it. Only on the terrain itself, roads count as cleared.
+    float GetSnowResistance(int wheel) const { return (wheel < static_cast<int>(m_wheel_contacts.size())) ? m_wheel_contacts[wheel].resistance : 0.f; }
     float GetSnow() const { return m_snow; } //!< On the vehicle, 0 - 1. See `SnowCover`
 
 private:
     void UpdateSnow(SkyXManager& sky, float speed, float dt);
     void UpdateGrip(SkyXManager& sky);
-    void PressSnow(Actor& actor, SnowTracks& tracks, float dt);
+    void PressSnow(Actor& actor, SnowTracks& tracks, float snow_height, float dt);
 
     struct WheelContact
     {
         Ogre::Vector3 position = Ogre::Vector3::ZERO;
         float         age = 1.0e6f;      //!< Seconds
+        float         resistance = 0.f;
     };
 
     std::vector<WheelContact> m_wheel_contacts; //!< The last ones
     WeatherGrip m_grip;
+    bool        m_is_driving_affected = false;
     float       m_roof_check_time = 0.f; //!< Until the next one, seconds
     float       m_snow = 0.f;
     bool        m_is_under_roof = false;

@@ -101,14 +101,16 @@ vec3 RoR_SnowTrack(in sampler2D snowTracks, in f32vec4 area, in float depth, in 
         return vec3(0.0, 0.0, 0.0);
     }
     f32vec3 view = pos - mul(inverseView, FULL_VEC4(0.0, 0.0, 0.0, 1.0)).xyz;
-    f32vec2 stepAlong = view.xz * (depth / (8.0 * max(-view.y, 0.12 * length(view))));
+    int steps = int(clamp(depth * 80.0, 8.0, 24.0)); // Deep tracks need smaller ones
+    float down = 1.0 / float(steps);
+    f32vec2 stepAlong = view.xz * (depth * down / max(-view.y, 0.12 * length(view)));
     f32vec2 p = pos.xz + (RoR_ValueNoise(pos.xz * 11.0) - 0.5) * 0.05; // Crumbled edges
     float level = 0.0;
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < steps; ++i)
     {
         if (RoR_TrackAt(snowTracks, area, p) > level)
         {
-            level += 0.125;
+            level += down;
             p += stepAlong;
         }
     }

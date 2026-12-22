@@ -234,7 +234,7 @@ public:
         m_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
         m_tracks_area->setGpuParameter(sky->GetSnowTracks().GetArea());
         m_ground_water->setGpuParameter(sky->GetWaterForShaders());
-        m_vs_snow->setGpuParameter(sky->GetLyingSnow());
+        m_vs_snow_height->setGpuParameter(sky->GetSnowHeight());
         m_vs_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
         m_vs_ground_water->setGpuParameter(sky->GetWaterForShaders());
     }
@@ -259,7 +259,7 @@ private:
     {
         Function* vs_main = vs_program->getMain();
         ParameterPtr height = vs_main->resolveOutputParameter(Parameter::SPC_CUSTOM_CONTENT_BEGIN, GCT_FLOAT1);
-        m_vs_snow = vs_program->resolveParameter(GCT_FLOAT1, "lyingSnow");
+        m_vs_snow_height = vs_program->resolveParameter(GCT_FLOAT1, "snowHeight");
         m_vs_shelter_area = vs_program->resolveParameter(GCT_FLOAT4, "shelterArea");
         m_vs_ground_water = vs_program->resolveParameter(GCT_FLOAT4, "groundWater");
         const float spacing = Math::Clamp(2.f * m_terrain->getWorldSize() / (m_terrain->getSize() - 1), 2.f, 10.f); // Of the second level of detail
@@ -267,7 +267,7 @@ private:
         vs_main->getStage(FFP_VS_LIGHTING).callFunction("RoR_SnowHeight", {
             In(vs_program->resolveParameter(GpuProgramParameters::ACT_WORLD_MATRIX)),
             In(vs_program->resolveParameter(GpuProgramParameters::ACT_VIEWPROJ_MATRIX)),
-            In(vs_program->resolveParameter(GpuProgramParameters::ACT_CAMERA_POSITION)), In(position), In(m_vs_ground_water), In(m_vs_snow),
+            In(vs_program->resolveParameter(GpuProgramParameters::ACT_CAMERA_POSITION)), In(position), In(m_vs_ground_water), In(m_vs_snow_height),
             In(vs_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", shelter_unit)), In(m_vs_shelter_area),
             In(vs_program->resolveParameter(GCT_SAMPLER2D, "globalNormal", m_first_unit)),
             In(vs_main->resolveOutputParameter(Parameter::SPC_TEXTURE_COORDINATE0, GCT_FLOAT2)), In(spacing),
@@ -284,7 +284,7 @@ private:
     UniformParameterPtr              m_shelter_area; //!< See `RainShelter::GetArea()`
     UniformParameterPtr              m_tracks_area; //!< See `SnowTracks::GetArea()`
     UniformParameterPtr              m_ground_water; //!< See `SkyXManager::GetWaterForShaders()`
-    UniformParameterPtr              m_vs_snow, m_vs_shelter_area, m_vs_ground_water; //!< The same for the vertex shader
+    UniformParameterPtr              m_vs_snow_height, m_vs_shelter_area, m_vs_ground_water; //!< For the vertex shader
     std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
 };
 
