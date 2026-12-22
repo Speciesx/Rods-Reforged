@@ -42,6 +42,7 @@ public:
         std::string mesh;
         std::string collision_mesh; //!< Empty: the trees have no collision
         float       scale = 1.f;    //!< Natural size, from the .odef; the random scale comes on top
+        bool        is_bush = false;
         bool        selected = false;
     };
 
@@ -60,7 +61,7 @@ public:
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;
 
-    /// Tree meshes used by the terrain, those in 'editor_content/Trees' and those shipped with the game
+    /// Tree meshes used by the terrain, those in 'editor_content' (folders 'Trees' and 'Bushes') and those shipped with the game; trees first, sorted by name
     std::vector<TreeType>& GetTreeTypes();
 
 private:
@@ -70,8 +71,8 @@ private:
     void Plant(Ogre::Vector3 const& center);
     void Remove(Ogre::Vector3 const& center);
     bool CanGrowAt(float x, float z) const;
-    void AddTreeType(std::string const& name, std::string const& mesh, std::string const& collision_mesh, float scale);
-    void AddOwnTreeTypes();
+    void AddTreeType(std::string const& name, std::string const& mesh, std::string const& collision_mesh, float scale, bool is_bush);
+    void AddOwnTreeTypes(std::string const& folder, bool is_bush);
 
     std::vector<TreeType> m_types;
     TreeList              m_stroke_trees;

@@ -906,20 +906,29 @@ void TerrainEditorPanel::DrawTreeWindow()
         }
         ImGui::TextUnformatted(_LC("TerrainEditor", "Species (several possible)"));
         std::vector<TerrainTreePainter::TreeType>& types = painter.GetTreeTypes();
-        const int rows = (static_cast<int>(types.size()) + 2) / 3;
         const float row_height = em * 5.4f + ImGui::GetStyle().ItemSpacing.y; // See `Card()`
-        ImGui::BeginChild("##species", ImVec2(0.f, row_height * std::min(rows, 3)));
+        ImGui::BeginChild("##species", ImVec2(0.f, row_height * 3.f + ImGui::GetTextLineHeightWithSpacing()));
         const float width = ColumnWidth(3);
-        for (int i = 0; i < static_cast<int>(types.size()); i++)
+        for (const bool bushes : {false, true})
         {
-            if (i % 3 != 0)
-                ImGui::SameLine();
-            const std::string mesh = types[i].mesh;
-            Ogre::TexturePtr preview;
-            if (ImGui::IsRectVisible(ImVec2(width, em * 5.4f)))
-                preview = m_thumbnails.GetMesh(mesh);
-            if (this->Card(mesh, types[i].name, preview, types[i].selected, width, em * 4.f))
-                types[i].selected = !types[i].selected;
+            int column = 0;
+            for (TerrainTreePainter::TreeType& type : types)
+            {
+                if (type.is_bush != bushes)
+                    continue;
+
+                if (column == 0)
+                    ImGui::TextDisabled("%s", bushes ? _LC("TerrainEditor", "Bushes") : _LC("TerrainEditor", "Trees"));
+                else if (column % 3 != 0)
+                    ImGui::SameLine();
+                column++;
+
+                Ogre::TexturePtr preview;
+                if (ImGui::IsRectVisible(ImVec2(width, em * 5.4f)))
+                    preview = m_thumbnails.GetMesh(type.mesh);
+                if (this->Card(type.mesh, type.name, preview, type.selected, width, em * 4.f))
+                    type.selected = !type.selected;
+            }
         }
         ImGui::EndChild();
 

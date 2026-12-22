@@ -29,7 +29,9 @@
 #include "TerrainObjectPlacer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
+#include <tuple>
 
 using namespace RoR;
 using Ogre::Vector3;
@@ -78,23 +80,24 @@ static std::string FindUprightMesh(std::string const& mesh)
     return mesh;
 }
 
-void TerrainTreePainter::AddTreeType(std::string const& name, std::string const& mesh, std::string const& collision_mesh, float scale)
+void TerrainTreePainter::AddTreeType(std::string const& name, std::string const& mesh, std::string const& collision_mesh, float scale, bool is_bush)
 {
     const bool known = std::any_of(m_types.begin(), m_types.end(),
         [&mesh](TreeType const& t) { return t.mesh == mesh; });
     if (!mesh.empty() && !known && Ogre::ResourceGroupManager::getSingleton().resourceExistsInAnyGroup(mesh))
     {
-        m_types.push_back({name, mesh, collision_mesh, scale, m_types.empty()});
+        m_types.push_back({name, mesh, collision_mesh, scale, is_bush});
     }
 }
 
-void TerrainTreePainter::AddOwnTreeTypes()
+void TerrainTreePainter::AddOwnTreeTypes(std::string const& folder, bool is_bush)
 {
     // Content often has the same mesh in several sizes. One species is enough, the brush has its own scale:
-    // the object named like the mesh, else the largest one
+    // the object closest to the size the mesh was made in
+    auto get_resize = [](ODefDocument const& odef) { return std::abs(std::log(std::max(odef.header.scale.y, 0.001f))); };
     struct Candidate { std::string name; ODefDocument* odef; };
     std::map<std::string, Candidate> by_mesh;
-    for (std::string const& name : TerrainObjectPlacer::GetOwnTreeNames())
+    for (std::string const& name : TerrainObjectPlacer::GetOwnObjectNames(folder))
     {
         ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(name);
         if (odef == nullptr || odef->header.mesh_name == "none")
@@ -106,8 +109,7 @@ void TerrainTreePainter::AddOwnTreeTypes()
         {
             by_mesh.insert({mesh, {name, odef}});
         }
-        else if (name == StripExtension(mesh)
-            || (found->second.name != StripExtension(mesh) && odef->header.scale.y > found->second.odef->header.scale.y))
+        else if (get_resize(*odef) < get_resize(*found->second.odef))
         {
             found->second = {name, odef};
         }
@@ -122,7 +124,7 @@ void TerrainTreePainter::AddOwnTreeTypes()
         {
             collision_mesh = FindUprightMesh(odef.collision_meshes.front().mesh_name);
         }
-        this->AddTreeType(pair.second.name, FindUprightMesh(pair.first), collision_mesh, odef.header.scale.y);
+        this->AddTreeType(pair.second.name, FindUprightMesh(pair.first), collision_mesh, odef.header.scale.y, is_bush);
     }
 }
 
@@ -131,20 +133,31 @@ std::vector<TerrainTreePainter::TreeType>& TerrainTreePainter::GetTreeTypes()
     if (!m_types.empty())
         return m_types;
 
+    // First the own ones, they have names and natural sizes; the terrain may use the same meshes
+    this->AddOwnTreeTypes(TerrainObjectPlacer::TREES_FOLDER, /*is_bush:*/false);
+    this->AddOwnTreeTypes(TerrainObjectPlacer::BUSHES_FOLDER, /*is_bush:*/true);
+
     for (TObjDocumentPtr const& tobj : App::GetGameContext()->GetTerrain()->getObjectManager()->GetTobjCache())
     {
         for (TObjTree const& tree : tobj->trees)
         {
-            this->AddTreeType(StripExtension(tree.tree_mesh), tree.tree_mesh, tree.collision_mesh, 1.f);
+            this->AddTreeType(StripExtension(tree.tree_mesh), tree.tree_mesh, tree.collision_mesh, 1.f, /*is_bush:*/false);
         }
     }
-
-    this->AddOwnTreeTypes();
 
     App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::PAGED);
     for (const char* mesh : {"tree.mesh", "tree2.mesh", "tree_02.mesh", "Pine1.mesh", "palm.mesh"})
     {
-        this->AddTreeType(StripExtension(mesh), mesh, "", 1.f);
+        this->AddTreeType(StripExtension(mesh), mesh, "", 1.f, /*is_bush:*/false);
+    }
+
+    std::sort(m_types.begin(), m_types.end(), [](TreeType const& a, TreeType const& b)
+        {
+            return std::tie(a.is_bush, a.name) < std::tie(b.is_bush, b.name);
+        });
+    if (!m_types.empty())
+    {
+        m_types.front().selected = true;
     }
     return m_types;
 }

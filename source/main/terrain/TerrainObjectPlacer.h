@@ -66,8 +66,10 @@ public:
     static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
     /// Folder 'editor_content' next to 'projects': own .odef files with meshes, materials and textures, also in subfolders and .zip files. Created and loaded once, at startup; returns the resource group.
     static std::string EnsureContentGroup();
-    /// The .odef files in the subfolder 'Trees' of 'editor_content' (also in its subfolders and .zip files), without extension, sorted
-    static std::vector<std::string> GetOwnTreeNames();
+    static const char* const TREES_FOLDER;  //!< In 'editor_content'; species of the tree brush
+    static const char* const BUSHES_FOLDER; //!< Same, listed separately
+    /// The .odef files in a subfolder of 'editor_content' (also in its subfolders and .zip files), without extension, sorted
+    static std::vector<std::string> GetOwnObjectNames(std::string const& folder);
 
     void Delete(TerrainEditorObjectID_t id); //!< Undoable
 
