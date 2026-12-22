@@ -120,7 +120,8 @@ void VehicleWeather::UpdateGrip(SkyXManager& sky)
 {
     const float WET_HARD = 0.7f;
     const float WET_LOOSE = 0.85f;
-    const float SNOW = 0.4f;
+    const float SNOW_HARD = 0.55f; // Together about like the ground model 'snow', far from 'ice'
+    const float SNOW_LOOSE = 0.8f;
 
     m_grip = WeatherGrip();
     const bool is_multiplayer = App::mp_state->getEnum<MpState>() == MpState::CONNECTED; // Everyone would have another weather
@@ -128,7 +129,7 @@ void VehicleWeather::UpdateGrip(SkyXManager& sky)
         return;
 
     const float wetness = sky.GetGroundWetness();
-    const float snow = Ogre::Math::Clamp(sky.GetLyingSnow() * 1.5f, 0.f, 1.f); // Patches are enough to slip
-    m_grip.hard = Ogre::Math::lerp(Ogre::Math::lerp(1.f, WET_HARD, wetness), SNOW, snow);
-    m_grip.loose = Ogre::Math::lerp(Ogre::Math::lerp(1.f, WET_LOOSE, wetness), SNOW, snow);
+    const float snow = sky.GetLyingSnow();
+    m_grip.hard = Ogre::Math::lerp(Ogre::Math::lerp(1.f, WET_HARD, wetness), SNOW_HARD, snow);
+    m_grip.loose = Ogre::Math::lerp(Ogre::Math::lerp(1.f, WET_LOOSE, wetness), SNOW_LOOSE, snow);
 }
