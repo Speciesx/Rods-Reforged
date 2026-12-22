@@ -305,6 +305,8 @@ void TerrainEditor::UpdateToolMode(float dt)
     {
         const ImVec2 mouse = io.MousePos / io.DisplaySize;
         const Ogre::Ray ray = App::GetCameraManager()->GetCamera()->getCameraToViewportRay(mouse.x, mouse.y);
+        input.ray = ray;
+        input.pixel_size = 2.f * std::tan(App::GetCameraManager()->GetCamera()->getFOVy().valueRadians() * 0.5f) / io.DisplaySize.y;
         const Ogre::TerrainGroup::RayResult result =
             App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup()->rayIntersects(ray);
         if (result.hit)
@@ -319,6 +321,7 @@ void TerrainEditor::UpdateToolMode(float dt)
     // A stroke must begin over the terrain, not on a window
     const bool mouse_down = ImGui::IsMouseDown(0);
     input.pressed = mouse_down && !m_was_mouse_down && input.cursor_valid;
+    input.double_click = input.pressed && ImGui::IsMouseDoubleClicked(0);
     m_is_stroke_held = mouse_down && (m_is_stroke_held || input.pressed);
     m_was_mouse_down = mouse_down;
     input.held = m_is_stroke_held;
@@ -327,10 +330,12 @@ void TerrainEditor::UpdateToolMode(float dt)
 
     this->GetActiveTool()->Update(input, dt);
 
-    if (this->GetActiveTool() == m_placer.get() && !save_prompt && !io.WantCaptureKeyboard)
+    if (!save_prompt && !io.WantCaptureKeyboard && ImGui::IsKeyPressed(OIS::KC_DELETE, false))
     {
-        if (ImGui::IsKeyPressed(OIS::KC_DELETE, false) && input.cursor_valid)
+        if (this->GetActiveTool() == m_placer.get() && input.cursor_valid)
             m_placer->DeleteNearest(input.cursor);
+        else if (this->GetActiveTool() == m_road_builder.get())
+            m_road_builder->DeleteSelectedPiece();
     }
 }
 
@@ -370,7 +375,7 @@ void TerrainEditor::HandleRequests()
             m_history->Redo();
         if (m_is_revert_requested)
             m_history->RevertToSaved();
-        m_road_builder->RebuildChangedMeshes();
+        m_road_builder->OnHistoryChanged();
         if (!this->IsTreeSelected())
             m_selected_tree_id = -1; // Undone
         this->TrackTransform();

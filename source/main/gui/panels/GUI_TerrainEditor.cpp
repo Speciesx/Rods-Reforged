@@ -252,6 +252,7 @@ void TerrainEditorPanel::Draw()
     this->DrawCursorOutline();
     this->DrawVehicleOutline();
     this->DrawSelectionBox();
+    this->DrawRoadHandles();
     this->DrawRotationGizmo();
     if (editor->GetMode() == TerrainEditorMode::SELECT && m_gizmo_axis == -1 && !this->IsDialogOpen() // No handle took the click
         && !ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseClicked(0))
@@ -762,6 +763,59 @@ void TerrainEditorPanel::DrawSelectionBox()
     }
 }
 
+/// Outline and centre line
+static void DrawRoadPiece(ImDrawList* drawlist, std::vector<TerrainRoadBuilder::Segment> const& segments, ImU32 color, ImU32 fill)
+{
+    for (TerrainRoadBuilder::Segment const& segment : segments)
+    {
+        const Ogre::Vector3 path = segment.end - segment.start;
+        const Ogre::Vector3 side = Ogre::Vector3(-path.z, 0.f, path.x).normalisedCopy() * segment.half_width;
+        ImVec2 corners[4];
+        if (ProjectToScreen(segment.start - side, corners[0]) && ProjectToScreen(segment.end - side, corners[1])
+            && ProjectToScreen(segment.end + side, corners[2]) && ProjectToScreen(segment.start + side, corners[3]))
+        {
+            drawlist->AddConvexPolyFilled(corners, 4, fill);
+            drawlist->AddLine(corners[0], corners[1], color, 2.f);
+            drawlist->AddLine(corners[3], corners[2], color, 2.f);
+        }
+    }
+}
+
+void TerrainEditorPanel::DrawRoadHandles()
+{
+    TerrainEditor* editor = GetEditor();
+    if (editor->GetMode() != TerrainEditorMode::ROADS)
+        return;
+
+    const ImU32 yellow = IM_COL32(255, 210, 60, 255);
+    const ImU32 white = IM_COL32(255, 255, 255, 255);
+    const ImU32 green = IM_COL32(110, 220, 110, 255);
+    const ImU32 outline = IM_COL32(20, 20, 20, 220);
+    TerrainRoadBuilder& builder = editor->GetRoadBuilder();
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainRoad");
+
+    TerrainRoadBuilder::Preview const& preview = builder.GetPreview();
+    DrawRoadPiece(drawlist, builder.GetHoveredPiece(), IM_COL32(255, 255, 255, 150), IM_COL32(255, 255, 255, 25));
+    DrawRoadPiece(drawlist, builder.GetSelectedPiece(), yellow, IM_COL32(255, 210, 60, 70));
+    DrawRoadPiece(drawlist, preview.segments, preview.snaps ? green : yellow, preview.snaps ? IM_COL32(110, 220, 110, 60) : IM_COL32(255, 210, 60, 45));
+
+    for (TerrainRoadBuilder::Handle const& handle : builder.GetHandles())
+    {
+        ImVec2 center;
+        if (handle.point >= handle.road->getNumPoints() || !ProjectToScreen(handle.road->points[handle.point]->position, center))
+            continue;
+
+        const bool is_hovered = builder.IsHovered(handle);
+        const float radius = (handle.is_end ? 9.f : 6.f) + (is_hovered ? 3.f : 0.f);
+        drawlist->AddCircleFilled(center, radius + 2.f, outline, 24);
+        drawlist->AddCircleFilled(center, radius, is_hovered ? white : yellow, 24);
+        if (builder.IsActiveEnd(handle)) // Building goes on here
+        {
+            drawlist->AddCircle(center, radius + 5.f, yellow, 32, 2.5f);
+        }
+    }
+}
+
 void TerrainEditorPanel::DrawRoadWindow()
 {
     TerrainEditor* editor = GetEditor();
@@ -777,6 +831,8 @@ void TerrainEditorPanel::DrawRoadWindow()
 
         ProceduralObjectPtr road = builder.GetCurrentRoad();
         ImGui::Text("%s (%s %d)", _LC("TerrainEditor", "Type"), _LC("TerrainEditor", "points:"), road ? road->getNumPoints() : 0);
+        TerrainRoadBuilder::Settings& settings = builder.settings;
+        const TerrainRoadBuilder::Settings old_settings = settings;
         bool changed = false;
         const std::pair<RoadType, std::string> types[] = {
             {RoadType::ROAD_AUTOMATIC, _LC("TerrainEditor", "Automatic")}, {RoadType::ROAD_FLAT, _LC("TerrainEditor", "Flat")},
@@ -787,36 +843,39 @@ void TerrainEditorPanel::DrawRoadWindow()
         {
             if (i % 2 != 0)
                 ImGui::SameLine();
-            if (Toggle(types[i].second.c_str(), builder.type == types[i].first, half))
+            if (Toggle(types[i].second.c_str(), settings.type == types[i].first, half))
             {
-                builder.type = types[i].first;
+                settings.type = types[i].first;
                 changed = true;
             }
         }
         ImGui::SameLine();
-        if (Toggle(_LC("TerrainEditor", "No pillars"), !builder.pillars, half))
+        if (Toggle(_LC("TerrainEditor", "No pillars"), !settings.pillars, half))
         {
-            builder.pillars = !builder.pillars;
+            settings.pillars = !settings.pillars;
             changed = true;
         }
 
-        changed |= Slider(_LC("TerrainEditor", "Width"), "##width", builder.width, 2.f, 40.f, "%.0f m");
-        float smoothing = static_cast<float>(builder.smoothing);
+        changed |= Slider(_LC("TerrainEditor", "Width"), "##width", settings.width, 2.f, 40.f, "%.0f m");
+        float smoothing = static_cast<float>(settings.smoothing);
         changed |= Slider(_LC("TerrainEditor", "Smoothing"), "##smoothing", smoothing, 0.f, 20.f, "%.0f");
-        builder.smoothing = static_cast<int>(smoothing + 0.5f);
-        changed |= ImGui::Checkbox(_LC("TerrainEditor", "Collision"), &builder.collision);
+        settings.smoothing = static_cast<int>(smoothing + 0.5f);
+        changed |= ImGui::Checkbox(_LC("TerrainEditor", "Collision"), &settings.collision);
         const bool fit_now = ImGui::Checkbox(_LC("TerrainEditor", "Fit the ground to the road"), &builder.fit_ground) && builder.fit_ground;
         if (changed && road)
         {
-            builder.ApplySettings();
+            builder.ApplySettings(old_settings);
         }
         if (fit_now)
         {
             builder.FitCurrentRoad();
         }
 
-        if (ImGui::Button(_LC("TerrainEditor", "Delete point"), half))
-            builder.DeleteLastPoint();
+        const bool has_piece = !builder.GetSelectedPiece().empty();
+        if (has_piece && ImGui::Button(_LC("TerrainEditor", "Delete piece"), half))
+            builder.DeleteSelectedPiece();
+        if (!has_piece && ImGui::Button(_LC("TerrainEditor", "Delete point"), half))
+            builder.DeleteEndPoint();
         ImGui::SameLine();
         if (Toggle(_LC("TerrainEditor", "Done"), road != nullptr, half) && road)
             editor->RequestFinishRoad();
@@ -1631,7 +1690,13 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::ROADS:
-        Hint(lmb.c_str(), _LC("TerrainEditor", "set point"), true);
+        if (!GetEditor()->GetRoadBuilder().GetSelectedPiece().empty())
+        {
+            Hint("Del", _LC("TerrainEditor", "delete piece"), true);
+            Hint(_LC("TerrainEditor", "Double click"), _LC("TerrainEditor", "insert point"));
+            break;
+        }
+        Hint(lmb.c_str(), _LC("TerrainEditor", "set point, pick end or piece"), true);
         Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "move point"));
         Hint("Shift + click", _LC("TerrainEditor", "remove point"));
         break;
@@ -1918,6 +1983,8 @@ void TerrainEditorPanel::DrawCursorOutline()
     // An object tool shows the object itself instead of a ring
     if ((mode == TerrainEditorMode::OBJECTS && !editor->GetPlacer().object_name.empty())
         || (mode == TerrainEditorMode::VEHICLES && !editor->GetPlacer().vehicle_name.empty()) || mode == TerrainEditorMode::RAILS)
+        return;
+    if (mode == TerrainEditorMode::ROADS && editor->GetRoadBuilder().IsMouseOnRoad())
         return;
     const bool uses_brush = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::TREES;
     const float radius = uses_brush ? editor->GetBrush().radius : 2.f;

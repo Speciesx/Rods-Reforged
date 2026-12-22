@@ -53,34 +53,65 @@ public:
     TerrainRoadBuilder(TerrainEditHistory& history, TerrainBrush& brush, TerrainSculptor& sculptor, TerrainTreePainter& tree_painter):
         TerrainTool(history, brush), m_sculptor(sculptor), m_tree_painter(tree_painter) {}
 
-    // Settings of new points
-    RoadType type = RoadType::ROAD_FLAT;
-    bool     pillars = true;          //!< Bridges and monorails
-    float    width = 10.f;
-    float    border_width = 1.4f;
-    float    border_height = 0.2f;
-    int      smoothing = 0;           //!< Splits of the whole road
-    bool     collision = true;
+    /// Of new points. Selecting a road loads its own
+    struct Settings
+    {
+        RoadType type = RoadType::ROAD_FLAT;
+        bool     pillars = true;          //!< Bridges and monorails
+        float    width = 10.f;
+        float    border_width = 1.4f;
+        float    border_height = 0.2f;
+        int      smoothing = 0;           //!< Splits of the whole road
+        bool     collision = true;
+    };
+    Settings settings;
     bool     fit_ground = true;       //!< Raise or cut the ground so that roads neither float nor run through it
 
-    /// Left click appends to the current road, dragging moves a point, Shift+click removes one
+    /// Left click on an end: build on from there; on the terrain: next point; on the road: select the piece between two points.
+    /// Dragging moves a point, Shift+click removes it, a double click on the road inserts one.
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;
+    void Deactivate() override;
     bool UsesBrush() const override { return false; }
 
     ProceduralObjectPtr const& GetCurrentRoad() const { return m_road; }
     void FinishRoad(); //!< The next click starts a new one
     void DeleteRoad();
-    void DeleteLastPoint();
-    void ApplySettings(); //!< To all points of the current road
+    void DeleteEndPoint(); //!< Where the road is being built
+    void DeleteSelectedPiece(); //!< In the middle this leaves two roads
+    void ApplySettings(Settings const& old_settings); //!< What differs is applied to all points of the current road
     void FitCurrentRoad(); //!< After turning `fit_ground` on
     /// After the ground was shaped with a brush: road points move along, then the ground between them is fitted again
     void FollowGround(TerrainSculptor::GroundChange const& get_change);
-    void RebuildChangedMeshes(); //!< After undo or redo, when the ground is in place, too
+    void OnHistoryChanged(); //!< After undo or redo, when the ground is in place, too: rebuilds the meshes
     void OnWheel(float) override {}
 
     /// All roads changed with the builder; some may not be in a .tobj file yet
     std::vector<ProceduralObjectPtr> const& GetEditedRoads() const { return m_edited_roads; }
+
+    /// A point which can be picked with the mouse: the ends of all roads and every point of the current one
+    struct Handle
+    {
+        ProceduralObjectPtr road;
+        int                 point = -1;
+        bool                is_end = false;
+
+        bool operator==(Handle const& other) const { return road == other.road && point == other.point; }
+    };
+    std::vector<Handle> const& GetHandles() const { return m_handles; }
+    bool IsHovered(Handle const& handle) const { return handle == m_hovered_point; }
+    bool IsActiveEnd(Handle const& handle) const; //!< Building goes on here
+    bool IsMouseOnRoad() const { return m_hovered_point.road || m_hovered_piece.road || m_drag_point >= 0; }
+    std::vector<Segment> GetSelectedPiece() const { return GetPiece(m_road, m_selected_piece); }
+    std::vector<Segment> GetHoveredPiece() const { return GetPiece(m_hovered_piece.road, m_hovered_piece.point); }
+
+    /// The road as the next click would build it
+    struct Preview
+    {
+        std::vector<Segment> segments;
+        bool                 snaps = false; //!< Connects to the end of another road
+    };
+    Preview const& GetPreview() const { return m_preview; }
 
 private:
     struct RoadState
@@ -90,24 +121,81 @@ private:
         bool                         collision = true;
     };
     struct RoadCommand;
+    struct FittedGroundCommand;
 
     static RoadState CopyState(ProceduralObjectPtr const& road);
     static void SetState(ProceduralObjectPtr road, RoadState const& state); //!< Without the mesh
+    static ProceduralObjectPtr MakeRoad(RoadState const& state);
+    static RoadState Reverse(RoadState state); //!< Same road, built from the other end
     static void Refresh(ProceduralObjectPtr road);
     static void AlignPoints(ProceduralObjectPtr road, int changed_point);
+    static bool IsClosed(ProceduralObjectPtr const& road); //!< A ring: starts and ends at the same place
+    static bool IsEnd(ProceduralObjectPtr const& road, int point);
+    static bool CanMerge(ProceduralObjectPtr const& a, ProceduralObjectPtr const& b);
+    static std::vector<Segment> GetPiece(ProceduralObjectPtr const& road, int point);
+
     struct PointRange { int first, last; }; //!< Inclusive, empty if last < first
+    static std::vector<Segment> Pick(std::vector<Segment> const& segments, PointRange range);
+
+    /// Roads joined end to end
+    struct Joined
+    {
+        RoadState state;
+        int       joint = 0; //!< Last point of the first road
+    };
+    /// `is_same_point`: both ends are at the same place, one is left; else a new piece connects them
+    Joined Join(RoadState const& road, bool at_front, RoadState const& other, bool other_at_front, bool is_same_point) const;
+    /// The current road takes over the other one
+    void Merge(RoadState const& before, bool at_front, Handle const& other_end, bool is_same_point);
+
+    std::vector<ProceduralObjectPtr> GetRoads() const; //!< Also those with only one point yet
+    void UpdateHandles();
+    void UpdateHover(TerrainEditorInput const& input);
+    void UpdatePreview(TerrainEditorInput const& input);
+    Handle FindSnapTarget(TerrainEditorInput const& input) const;
+    void Press(TerrainEditorInput const& input);
+    void Drag(TerrainEditorInput const& input);
+    void SelectRoad(ProceduralObjectPtr road, int point);
+    int  GetActivePoint() const { return m_builds_at_front ? 0 : m_road->getNumPoints() - 1; }
+    void AddPoint(ProceduralObjectPtr road, bool at_front, Ogre::Vector3 const& position) const;
+    void InsertPoint(Handle const& piece, Ogre::Vector3 const& cursor);
+    void DeletePoint(ProceduralObjectPtr road, int point);
+    void ApplyType(ProceduralPoint& point) const;
+
     /// Undo step for the road, its ground and the trees in the way; builds the mesh. `extra`: points to fit even if they didn't change
     void Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra = {0, -1});
+    void PushChange(ProceduralObjectPtr road, RoadState const& before); //!< Undo step for the road alone
+    struct RoadPart
+    {
+        ProceduralObjectPtr road;
+        PointRange          range;
+    };
+    /// Trees and ground for the changed parts and where road was before
+    void PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments);
 
     TerrainSculptor&    m_sculptor;
     TerrainTreePainter& m_tree_painter;
-    std::map<ProceduralObject*, TerrainSculptor::FittedGround> m_fitted_ground; //!< Roads in `m_edited_roads`
+    TerrainSculptor::FittedGround    m_fitted_ground;
+    std::vector<ProceduralObjectPtr> m_fitted_roads;  //!< The ground beside them was shaped, too
     std::vector<ProceduralObjectPtr> m_changed_meshes;
+    std::vector<ProceduralObjectPtr> m_edited_roads;
 
     ProceduralObjectPtr m_road;
-    std::vector<ProceduralObjectPtr> m_edited_roads;
+    bool                m_builds_at_front = false;
+    bool                m_is_building = false;        //!< A click on the terrain adds a point to `m_road`
+    int                 m_selected_piece = -1;        //!< Of `m_road`; the point it leads to
+
+    std::vector<Handle> m_handles;
+    Handle              m_hovered_point;
+    Handle              m_hovered_piece;              //!< `point`: the one it leads to
+    Handle              m_snap_target;
+    Preview             m_preview;
+
     RoadState           m_drag_before;
+    Ogre::Vector3       m_drag_start = Ogre::Vector3::ZERO;
     int                 m_drag_point = -1;
+    bool                m_is_end_dragged = false;     //!< Not a point in the middle
+    bool                m_is_dragging = false;        //!< The mouse moved far enough, it isn't just a click
 };
 
 /// @} // addtogroup Terrain

@@ -75,6 +75,7 @@ private:
     void DrawHintBar();
     void DrawCursorOutline();
     void DrawVehicleOutline();   //!< Where the next vehicle will stand, and which way it will face
+    void DrawRoadHandles();      //!< Circles to pick, the selected piece and the next one
     void DrawSelectionBox();     //!< Around the selected object or vehicle
     void DrawRotationGizmo(); //!< Three rings around the selected object: drag one to turn the object about that axis
 

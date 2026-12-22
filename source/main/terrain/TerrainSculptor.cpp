@@ -311,7 +311,7 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
             }
             for (RoadBed const& bed : others)
             {
-                if (AreNear(bed, area, reach + bed.half_width + margin)) { near_others.push_back(&bed); }
+                if (AreNear(bed, area, reach + bed.half_width + margin + ROAD_SLOPE_LENGTH)) { near_others.push_back(&bed); }
             }
 
             const int x0 = std::max(0, static_cast<int>(std::ceil(grid.VertexX(std::min(area.start.x, area.end.x) - reach))));
@@ -352,6 +352,15 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                     float bed_height = 0.f;
                     float lowest = -std::numeric_limits<float>::max();
                     float highest = std::numeric_limits<float>::max();
+                    auto limit = [&lowest, &highest](float bed_y, float beside)
+                    {
+                        if (beside > 0.f && beside < ROAD_SLOPE_LENGTH)
+                        {
+                            const float difference = beside * ROAD_SLOPE / (1.f - beside / ROAD_SLOPE_LENGTH);
+                            lowest = std::max(lowest, bed_y - difference);
+                            highest = std::min(highest, bed_y + difference);
+                        }
+                    };
                     for (RoadBed const* bed : near_road)
                     {
                         const BedHit hit = MeasureBed(*bed, wx, wz);
@@ -361,11 +370,14 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                             nearest = beside;
                             bed_height = hit.height;
                         }
-                        if (beside > 0.f && beside < ROAD_SLOPE_LENGTH)
+                        limit(hit.height, beside);
+                    }
+                    for (RoadBed const* bed : near_others)
+                    {
+                        if (bed->has_slopes)
                         {
-                            const float difference = beside * ROAD_SLOPE / (1.f - beside / ROAD_SLOPE_LENGTH);
-                            lowest = std::max(lowest, hit.height - difference);
-                            highest = std::min(highest, hit.height + difference);
+                            const BedHit hit = MeasureBed(*bed, wx, wz);
+                            limit(hit.height, hit.distance - margin);
                         }
                     }
 

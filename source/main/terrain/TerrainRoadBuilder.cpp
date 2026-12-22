@@ -19,6 +19,7 @@
 #include "TerrainRoadBuilder.h"
 
 #include "Application.h"
+#include "CameraManager.h"
 #include "GameContext.h"
 #include "ProceduralRoad.h"
 #include "Terrain.h"
@@ -27,11 +28,17 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <tuple>
 
 using namespace RoR;
 using Ogre::Vector3;
 
-static const float PICK_DISTANCE = 3.f;
+static const float SNAP_DISTANCE = 3.f;
+static const float END_PICK_PIXELS = 14.f;
+static const float POINT_PICK_PIXELS = 10.f;
+static const float DRAG_PIXELS = 5.f;     //!< Less is just a click
+static const float HANDLE_RANGE = 800.f;  //!< Of the other roads
+static const int   MAX_BLOCKS = 850;      //!< See `ProceduralRoad::MAX_VERTEX`, with bridges and pillars
 static const float ROAD_HEIGHT = 0.2f;  //!< Surface above the ground
 static const float DRAG_STEP = 0.5f;    //!< Rebuilding the mesh and its collision isn't free
 static const float AUTOMATIC_BRIDGE_HEIGHT = 4.f; //!< See `ProceduralRoad::addBlock()`
@@ -54,6 +61,35 @@ struct TerrainRoadBuilder::RoadCommand: public TerrainEditCommand
     ProceduralObjectPtr road;
     RoadState           before;
     RoadState           after;
+};
+
+/// The original ground, needed to restore it once the road is gone. The heights have their own command.
+struct TerrainRoadBuilder::FittedGroundCommand: public TerrainEditCommand
+{
+    typedef TerrainSculptor::FittedGround FittedGround;
+
+    FittedGroundCommand(FittedGround& target, FittedGround const& old_ground): ground(target)
+    {
+        std::set_difference(old_ground.begin(), old_ground.end(), target.begin(), target.end(), std::inserter(before, before.end()), &IsLess);
+        std::set_difference(target.begin(), target.end(), old_ground.begin(), old_ground.end(), std::inserter(after, after.end()), &IsLess);
+    }
+
+    void Undo() override { this->Replace(after, before); }
+    void Redo() override { this->Replace(before, after); }
+
+    void Replace(FittedGround const& from, FittedGround const& to)
+    {
+        for (auto const& vertex : from) { ground.erase(vertex.first); }
+        for (auto const& vertex : to) { ground[vertex.first] = vertex.second; }
+    }
+
+    static bool IsLess(FittedGround::value_type const& a, FittedGround::value_type const& b)
+    {
+        return std::tie(a.first, a.second.original, a.second.fitted) < std::tie(b.first, b.second.original, b.second.fitted);
+    }
+
+    FittedGround& ground;
+    FittedGround  before, after; //!< Only what differs
 };
 
 TerrainRoadBuilder::RoadState TerrainRoadBuilder::CopyState(ProceduralObjectPtr const& road)
@@ -79,13 +115,45 @@ void TerrainRoadBuilder::SetState(ProceduralObjectPtr road, RoadState const& sta
     }
 }
 
-void TerrainRoadBuilder::RebuildChangedMeshes()
+ProceduralObjectPtr TerrainRoadBuilder::MakeRoad(RoadState const& state)
+{
+    ProceduralObjectPtr road(new ProceduralObject());
+    SetState(road, state);
+    return road;
+}
+
+TerrainRoadBuilder::RoadState TerrainRoadBuilder::Reverse(RoadState state)
+{
+    const RoadState original = state;
+    const size_t count = original.points.size();
+    for (size_t i = 0; i < count; i++)
+    {
+        ProceduralPoint& point = state.points[i];
+        point = original.points[count - 1 - i];
+        point.rotation = point.rotation * Ogre::Quaternion(Ogre::Degree(180.f), Vector3::UNIT_Y);
+        // The type is that of the piece leading to the point
+        ProceduralPoint const& type_source = original.points[(i == 0) ? 0 : count - i];
+        point.type = type_source.type;
+        point.pillartype = type_source.pillartype;
+        if (type_source.type == RoadType::ROAD_LEFT) { point.type = RoadType::ROAD_RIGHT; }
+        if (type_source.type == RoadType::ROAD_RIGHT) { point.type = RoadType::ROAD_LEFT; }
+    }
+    return state;
+}
+
+void TerrainRoadBuilder::OnHistoryChanged()
 {
     for (ProceduralObjectPtr const& road : m_changed_meshes)
     {
         Refresh(road);
     }
     m_changed_meshes.clear();
+
+    m_selected_piece = -1;
+    if (m_road && m_road->getNumPoints() == 0)
+    {
+        this->FinishRoad();
+    }
 }
 
 float TerrainRoadBuilder::Segment::GetDistance(float x, float z) const
@@ -146,118 +214,667 @@ void TerrainRoadBuilder::Refresh(ProceduralObjectPtr road)
     }
 }
 
+bool TerrainRoadBuilder::IsClosed(ProceduralObjectPtr const& road)
+{
+    const int count = road->getNumPoints();
+    return count > 3 && road->points[0]->position.positionEquals(road->points[count - 1]->position, 0.01f);
+}
+
+bool TerrainRoadBuilder::IsEnd(ProceduralObjectPtr const& road, int point)
+{
+    return (point == 0 || point == road->getNumPoints() - 1) && !IsClosed(road);
+}
+
 /// Turns the changed point and those next to it along the road (local +X); the others keep the rotation given in the .tobj file
 void TerrainRoadBuilder::AlignPoints(ProceduralObjectPtr road, int changed_point)
 {
     const int count = road->getNumPoints();
-    const int last = std::min(changed_point + 1, count - 1);
-    for (int i = std::max(changed_point - 1, 0); i <= last && count > 1; i++)
+    if (count < 2)
+        return;
+
+    const bool closed = IsClosed(road);
+    for (int i : {changed_point - 1, changed_point, changed_point + 1})
     {
-        const Vector3 direction = road->points[std::min(i + 1, count - 1)]->position - road->points[std::max(i - 1, 0)]->position;
+        int previous = std::max(i - 1, 0), next = std::min(i + 1, count - 1);
+        if (closed) // Both ends are the same corner
+        {
+            i = (i + count - 1) % (count - 1);
+            previous = (i == 0) ? count - 2 : i - 1;
+            next = i + 1;
+        }
+        else if (i < 0 || i >= count)
+        {
+            continue;
+        }
+        const Vector3 direction = road->points[next]->position - road->points[previous]->position;
         road->points[i]->rotation = Ogre::Quaternion(Ogre::Radian(std::atan2(-direction.z, direction.x)), Vector3::UNIT_Y);
+    }
+    if (closed)
+    {
+        road->points[count - 1]->rotation = road->points[0]->rotation;
     }
 }
 
-void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
+std::vector<TerrainRoadBuilder::Segment> TerrainRoadBuilder::Pick(std::vector<Segment> const& segments, PointRange range)
 {
-    if (m_drag_point >= 0)
-    {
-        if (!input.held)
-        {
-            this->EndStroke();
-        }
-        else if (input.cursor_valid)
-        {
-            const Vector3 target = input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f);
-            if (m_road->points[m_drag_point]->position.distance(target) > DRAG_STEP)
-            {
-                m_road->points[m_drag_point]->position = target;
-                AlignPoints(m_road, m_drag_point);
-                Refresh(m_road);
-            }
-        }
-        return;
-    }
+    std::vector<Segment> picked;
+    std::copy_if(segments.begin(), segments.end(), std::back_inserter(picked),
+        [range](Segment const& s) { return s.point_index >= range.first && s.point_index <= range.last; });
+    return picked;
+}
 
-    if (!input.pressed)
-        return;
+std::vector<TerrainRoadBuilder::Segment> TerrainRoadBuilder::GetPiece(ProceduralObjectPtr const& road, int point)
+{
+    return (road && point > 0) ? Pick(GetSegments(road), {point, point}) : std::vector<Segment>();
+}
 
-    // Is there a point under the cursor? The current road first, then all others
+// ------------------------------------
+// Mouse
+
+std::vector<ProceduralObjectPtr> TerrainRoadBuilder::GetRoads() const
+{
     std::vector<ProceduralObjectPtr> roads;
-    if (m_road) { roads.push_back(m_road); }
     ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
     for (int i = 0; i < manager->getNumObjects(); i++)
     {
         roads.push_back(manager->getObject(i));
     }
-    for (ProceduralObjectPtr const& road : roads)
-    {
-        for (int i = 0; i < road->getNumPoints(); i++)
-        {
-            const Vector3 position = road->points[i]->position;
-            if (Ogre::Vector2(position.x - input.cursor.x, position.z - input.cursor.z).length() > PICK_DISTANCE)
-                continue;
+    std::copy_if(m_edited_roads.begin(), m_edited_roads.end(), std::back_inserter(roads),
+        [](ProceduralObjectPtr const& road) { return road->getNumPoints() == 1; });
+    return roads;
+}
 
-            m_road = road;
-            if (input.shift)
+void TerrainRoadBuilder::UpdateHandles()
+{
+    m_handles.clear();
+    const Vector3 camera = App::GetCameraManager()->GetCameraNode()->getPosition();
+    for (ProceduralObjectPtr const& road : this->GetRoads())
+    {
+        const int count = road->getNumPoints();
+        const int shown_count = IsClosed(road) ? count - 1 : count; // The last point of a ring is the first one
+        for (int i = 0; i < shown_count; i++)
+        {
+            const bool is_end = IsEnd(road, i);
+            if (road == m_road || (is_end && road->points[i]->position.distance(camera) < HANDLE_RANGE))
             {
-                const RoadState before = CopyState(m_road);
-                m_road->deletePoint(i);
-                AlignPoints(m_road, i);
-                this->Commit(m_road, before);
+                m_handles.push_back({road, i, is_end});
             }
-            else
-            {
-                m_drag_point = i;
-                m_drag_before = CopyState(m_road);
-            }
-            return;
         }
     }
-    if (input.shift)
+}
+
+void TerrainRoadBuilder::UpdateHover(TerrainEditorInput const& input)
+{
+    m_hovered_point = m_hovered_piece = m_snap_target = Handle();
+    if (input.pixel_size <= 0.f)
         return;
 
-    if (!m_road)
+    // The current road's points come first where several are close together
+    float nearest = 1.f;
+    for (Handle const& handle : m_handles)
     {
-        m_road = ProceduralObjectPtr(new ProceduralObject());
-        m_road->smoothing_num_splits = smoothing;
-        m_road->collision_enabled = collision;
+        float distance = input.GetPixelDistance(handle.road->points[handle.point]->position)
+            / (handle.is_end ? END_PICK_PIXELS : POINT_PICK_PIXELS);
+        if (distance > 1.f)
+            continue;
+        if (handle.road == m_road) { distance *= 0.25f; }
+        if (distance < nearest)
+        {
+            nearest = distance;
+            m_hovered_point = handle;
+        }
     }
-    const RoadState before = CopyState(m_road);
-    ProceduralPointPtr point(new ProceduralPoint());
-    point->position = input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f);
-    point->type = type;
-    point->width = width;
-    point->bwidth = border_width;
-    point->bheight = border_height;
-    point->pillartype = !pillars ? 0 : (type == RoadType::ROAD_MONORAIL ? 2 : 1);
-    m_road->points.push_back(point);
-    AlignPoints(m_road, m_road->getNumPoints() - 1);
-    this->Commit(m_road, before);
+    if (m_is_building)
+    {
+        m_snap_target = this->FindSnapTarget(input);
+    }
+    if (m_hovered_point.road || m_snap_target.road)
+        return;
+
+    // The road itself: where does the line of sight meet the plane of a segment?
+    float nearest_hit = input.cursor_valid ? input.ray.getOrigin().distance(input.cursor) + 3.f : 1e6f;
+    for (ProceduralObjectPtr const& road : this->GetRoads())
+    {
+        if (m_is_building && road != m_road)
+            continue; // The next point may well be on another road
+
+        for (Segment const& segment : GetSegments(road))
+        {
+            const Vector3 path = segment.end - segment.start;
+            const Ogre::Plane plane(Vector3(-path.z, 0.f, path.x).crossProduct(path), segment.start);
+            const std::pair<bool, float> hit = input.ray.intersects(plane);
+            if (!hit.first || hit.second >= nearest_hit)
+                continue;
+
+            const Vector3 position = input.ray.getPoint(hit.second);
+            if (segment.GetDistance(position.x, position.z) <= 0.f)
+            {
+                nearest_hit = hit.second;
+                m_hovered_piece = {road, segment.point_index, false};
+            }
+        }
+    }
+}
+
+/// The end of a road near the mouse which the moved or next point could connect to
+TerrainRoadBuilder::Handle TerrainRoadBuilder::FindSnapTarget(TerrainEditorInput const& input) const
+{
+    Handle target;
+    float nearest = 1.f;
+    auto consider = [&input, &target, &nearest](Handle const& handle)
+    {
+        const Vector3 position = handle.road->points[handle.point]->position;
+        float distance = input.GetPixelDistance(position) / END_PICK_PIXELS;
+        if (input.cursor_valid)
+        {
+            distance = std::min(distance, Ogre::Vector2(position.x - input.cursor.x, position.z - input.cursor.z).length() / SNAP_DISTANCE);
+        }
+        if (distance < nearest)
+        {
+            nearest = distance;
+            target = handle;
+        }
+    };
+    for (Handle const& handle : m_handles)
+    {
+        if (handle.is_end && handle.road != m_road) { consider(handle); }
+    }
+    if (m_drag_point >= 0 && m_road->getNumPoints() > 3) // Enough for a ring
+    {
+        consider({m_road, (m_drag_point == 0) ? m_road->getNumPoints() - 1 : 0, true});
+    }
+    return target;
+}
+
+void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
+{
+    m_preview = Preview();
+    const bool is_on_terrain = input.cursor_valid && !this->IsMouseOnRoad();
+    if (!m_is_building || !m_road || input.shift || (!is_on_terrain && !m_snap_target.road))
+        return;
+
+    // The points further away don't matter
+    RoadState state = CopyState(m_road);
+    const size_t count = state.points.size();
+    if (count > 4)
+    {
+        if (m_builds_at_front)
+            state.points.resize(4);
+        else
+            state.points.erase(state.points.begin(), state.points.end() - 4);
+    }
+
+    PointRange changed;
+    if (m_snap_target.road)
+    {
+        const Joined joined = this->Join(state, m_builds_at_front, CopyState(m_snap_target.road), m_snap_target.point == 0, /*is_same_point:*/false);
+        state = joined.state;
+        changed = {joined.joint, joined.joint + 1};
+        m_preview.snaps = true;
+    }
+    ProceduralObjectPtr road = MakeRoad(state);
+    if (!m_snap_target.road)
+    {
+        this->AddPoint(road, m_builds_at_front, input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f));
+        const int last = road->getNumPoints() - 1;
+        changed = m_builds_at_front ? PointRange{0, 2} : PointRange{last - 1, last};
+    }
+    m_preview.segments = Pick(GetSegments(road), changed);
+}
+
+void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
+{
+    this->UpdateHandles();
+    if (m_drag_point >= 0)
+    {
+        m_preview = Preview();
+        if (input.held)
+        {
+            this->Drag(input);
+            return;
+        }
+        const bool is_click = !m_is_dragging;
+        const int point = m_drag_point;
+        this->EndStroke();
+        if (is_click && IsEnd(m_road, point))
+        {
+            m_builds_at_front = (point == 0 && m_road->getNumPoints() > 1);
+            m_is_building = true;
+        }
+        this->UpdateHandles();
+    }
+
+    this->UpdateHover(input);
+    if (input.pressed)
+    {
+        this->Press(input);
+        this->UpdateHandles();
+        this->UpdateHover(input);
+    }
+    this->UpdatePreview(input);
+}
+
+void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
+{
+    const int old_selected_piece = m_selected_piece;
+    m_selected_piece = -1;
+
+    if (input.shift)
+    {
+        if (m_hovered_point.road)
+        {
+            this->DeletePoint(m_hovered_point.road, m_hovered_point.point);
+        }
+        return;
+    }
+
+    if (m_snap_target.road)
+    {
+        const Handle target = m_snap_target;
+        if (CanMerge(m_road, target.road))
+        {
+            this->Merge(CopyState(m_road), m_builds_at_front, target, /*is_same_point:*/false);
+        }
+        else // Then it ends there
+        {
+            const RoadState before = CopyState(m_road);
+            this->AddPoint(m_road, m_builds_at_front, target.road->points[target.point]->position);
+            this->Commit(m_road, before);
+        }
+        m_is_building = false;
+    }
+    else if (m_hovered_point.road)
+    {
+        if (m_hovered_point.road != m_road)
+        {
+            this->SelectRoad(m_hovered_point.road, m_hovered_point.point);
+        }
+        m_drag_point = m_hovered_point.point;
+        m_drag_before = CopyState(m_road);
+        m_drag_start = m_road->points[m_drag_point]->position;
+        m_is_dragging = false;
+        m_is_end_dragged = IsEnd(m_road, m_drag_point);
+    }
+    else if (m_hovered_piece.road)
+    {
+        const Handle piece = m_hovered_piece;
+        if (piece.road != m_road)
+        {
+            this->SelectRoad(piece.road, piece.point);
+        }
+        m_is_building = false;
+        if (input.double_click)
+            this->InsertPoint(piece, input.cursor);
+        else
+            m_selected_piece = piece.point;
+    }
+    else if (m_is_building || old_selected_piece == -1) // Else the click only deselects
+    {
+        if (!m_is_building)
+        {
+            m_road = ProceduralObjectPtr(new ProceduralObject());
+            m_road->smoothing_num_splits = settings.smoothing;
+            m_road->collision_enabled = settings.collision;
+            m_builds_at_front = false;
+            m_is_building = true;
+        }
+        const RoadState before = CopyState(m_road);
+        this->AddPoint(m_road, m_builds_at_front, input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f));
+        this->Commit(m_road, before);
+    }
+}
+
+void TerrainRoadBuilder::Drag(TerrainEditorInput const& input)
+{
+    m_is_dragging |= input.GetPixelDistance(m_drag_start) > END_PICK_PIXELS + DRAG_PIXELS;
+    if (!m_is_dragging)
+        return;
+
+    m_snap_target = m_is_end_dragged ? this->FindSnapTarget(input) : Handle();
+    if (!m_snap_target.road && !input.cursor_valid)
+        return;
+
+    const Vector3 target = m_snap_target.road
+        ? m_snap_target.road->points[m_snap_target.point]->position : input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f);
+    const Vector3 position = m_road->points[m_drag_point]->position;
+    if (m_snap_target.road ? position == target : position.distance(target) <= DRAG_STEP)
+        return;
+
+    const bool moves_ring = IsClosed(MakeRoad(m_drag_before));
+    m_road->points[m_drag_point]->position = target;
+    if (moves_ring && m_drag_point == 0)
+    {
+        m_road->points[m_road->getNumPoints() - 1]->position = target;
+    }
+    AlignPoints(m_road, m_drag_point);
+    Refresh(m_road);
 }
 
 void TerrainRoadBuilder::EndStroke()
 {
     if (m_drag_point < 0)
         return;
-    const bool moved = m_road->points[m_drag_point]->position != m_drag_before.points[m_drag_point].position;
-    m_drag_point = -1;
 
-    if (moved) // A mere click on a point is no change
-    {
+    const int point = m_drag_point;
+    const Handle target = m_snap_target;
+    const bool moved = m_road->points[point]->position != m_drag_before.points[point].position;
+    m_drag_point = -1;
+    m_is_dragging = false;
+    m_snap_target = Handle();
+    if (!moved) // A mere click on a point is no change
+        return;
+
+    if (target.road && target.road != m_road && CanMerge(m_road, target.road))
+        this->Merge(m_drag_before, point == 0 && m_road->getNumPoints() > 1, target, /*is_same_point:*/true);
+    else
         this->Commit(m_road, m_drag_before);
+    if (IsClosed(m_road))
+    {
+        m_is_building = false;
     }
 }
 
-void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra)
+void TerrainRoadBuilder::Deactivate()
+{
+    this->EndStroke();
+    m_hovered_point = m_hovered_piece = m_snap_target = Handle();
+    m_preview = Preview();
+}
+
+bool TerrainRoadBuilder::IsActiveEnd(Handle const& handle) const
+{
+    return m_is_building && handle.road == m_road && handle.point == this->GetActivePoint();
+}
+
+/// `point`: the one that was clicked, its settings are shown
+void TerrainRoadBuilder::SelectRoad(ProceduralObjectPtr road, int point)
+{
+    m_road = road;
+    m_is_building = false;
+    m_builds_at_front = false;
+    m_selected_piece = -1;
+
+    // The first point has no piece leading to it
+    ProceduralPointPtr source = road->points[Ogre::Math::Clamp(point, std::min(1, road->getNumPoints() - 1), road->getNumPoints() - 1)];
+    settings.type = source->type;
+    settings.pillars = source->pillartype != 0;
+    settings.smoothing = road->smoothing_num_splits;
+    settings.collision = road->collision_enabled;
+    if (source->width > 0.f) // May be left out for the automatic type
+    {
+        settings.width = source->width;
+        settings.border_width = source->bwidth;
+        settings.border_height = source->bheight;
+    }
+}
+
+// ------------------------------------
+// Changes
+
+void TerrainRoadBuilder::ApplyType(ProceduralPoint& point) const
+{
+    point.type = settings.type;
+    point.pillartype = !settings.pillars ? 0 : (settings.type == RoadType::ROAD_MONORAIL ? 2 : 1);
+}
+
+void TerrainRoadBuilder::AddPoint(ProceduralObjectPtr road, bool at_front, Vector3 const& position) const
+{
+    ProceduralPointPtr point(new ProceduralPoint());
+    point->position = position;
+    point->width = settings.width;
+    point->bwidth = settings.border_width;
+    point->bheight = settings.border_height;
+    this->ApplyType(*point.GetRef());
+    if (at_front && road->getNumPoints() > 0)
+    {
+        this->ApplyType(*road->points[0].GetRef()); // The new piece leads to it
+        road->points.insert(road->points.begin(), point);
+        AlignPoints(road, 0);
+    }
+    else
+    {
+        road->points.push_back(point);
+        AlignPoints(road, road->getNumPoints() - 1);
+    }
+}
+
+/// Between two points, on the centre line
+void TerrainRoadBuilder::InsertPoint(Handle const& piece, Vector3 const& cursor)
+{
+    const RoadState before = CopyState(m_road);
+    ProceduralPoint const& a = before.points[piece.point - 1];
+    ProceduralPoint const& b = before.points[piece.point];
+
+    float nearest = std::numeric_limits<float>::max();
+    Vector3 position = (a.position + b.position) * 0.5f;
+    for (Segment const& segment : GetPiece(m_road, piece.point))
+    {
+        const Vector3 path = segment.end - segment.start;
+        const Vector3 flat(path.x, 0.f, path.z);
+        const float t = Ogre::Math::Clamp((cursor - segment.start).dotProduct(flat) / std::max(flat.squaredLength(), 0.01f), 0.f, 1.f);
+        const Vector3 candidate = segment.start + path * t;
+        const float distance = Ogre::Vector2(candidate.x - cursor.x, candidate.z - cursor.z).length();
+        if (distance < nearest)
+        {
+            nearest = distance;
+            position = candidate;
+        }
+    }
+    const float length = std::max(a.position.distance(b.position), 0.01f);
+    const float progress = Ogre::Math::Clamp(a.position.distance(position) / length, 0.f, 1.f);
+
+    ProceduralPointPtr point(new ProceduralPoint(b));
+    point->position = position;
+    point->width = Ogre::Math::lerp(a.width, b.width, progress);
+    point->bwidth = Ogre::Math::lerp(a.bwidth, b.bwidth, progress);
+    point->bheight = Ogre::Math::lerp(a.bheight, b.bheight, progress);
+    point->comments.clear();
+    m_road->points.insert(m_road->points.begin() + piece.point, point);
+    AlignPoints(m_road, piece.point);
+    this->Commit(m_road, before);
+}
+
+void TerrainRoadBuilder::DeletePoint(ProceduralObjectPtr road, int point)
+{
+    const RoadState before = CopyState(road);
+    if (IsClosed(road) && (point == 0 || road->getNumPoints() == 4)) // Open afterwards
+    {
+        road->deletePoint(road->getNumPoints() - 1); // The same place
+    }
+    road->deletePoint(point);
+    AlignPoints(road, point);
+    this->Commit(road, before);
+    if (m_road && m_road->getNumPoints() == 0)
+    {
+        this->FinishRoad();
+    }
+}
+
+void TerrainRoadBuilder::DeleteEndPoint()
+{
+    this->EndStroke();
+    m_selected_piece = -1;
+    if (m_road && m_road->getNumPoints() > 0)
+    {
+        this->DeletePoint(m_road, this->GetActivePoint());
+    }
+}
+
+void TerrainRoadBuilder::DeleteSelectedPiece()
+{
+    this->EndStroke();
+    if (!m_road || m_selected_piece < 1 || m_selected_piece >= m_road->getNumPoints())
+        return;
+
+    const int piece = m_selected_piece;
+    const RoadState before = CopyState(m_road);
+    RoadState front = before, back = before;
+    front.points.assign(before.points.begin(), before.points.begin() + piece);
+    back.points.assign(before.points.begin() + piece, before.points.end());
+    if (IsClosed(m_road)) // Then it's still in one piece
+    {
+        back.points.insert(back.points.end(), front.points.begin() + 1, front.points.end());
+        front.points.clear();
+    }
+    if (front.points.size() < 2) { front.points.clear(); }
+    if (back.points.size() < 2) { back.points.clear(); }
+
+    m_history.BeginGroup();
+    std::vector<RoadPart> parts;
+    if (!front.points.empty() && !back.points.empty())
+    {
+        ProceduralObjectPtr second = MakeRoad(back);
+        second->custom_material = m_road->custom_material;
+        second->custom_groundmodel = m_road->custom_groundmodel;
+        AlignPoints(second, 0);
+        RoadState nothing = back;
+        nothing.points.clear();
+        this->PushChange(second, nothing);
+        parts.push_back({second, {0, 1}});
+        SetState(m_road, front);
+        AlignPoints(m_road, piece - 1);
+        parts.push_back({m_road, {piece - 1, piece - 1}});
+    }
+    else
+    {
+        SetState(m_road, front.points.empty() ? back : front);
+        const int last = m_road->getNumPoints() - 1;
+        AlignPoints(m_road, 0);
+        AlignPoints(m_road, last);
+        parts.push_back({m_road, {0, 1}});
+        parts.push_back({m_road, {last, last}});
+    }
+    this->PushChange(m_road, before);
+    this->PrepareGround(parts, Pick(GetSegments(MakeRoad(before)), {piece - 1, piece + 1}));
+    m_history.EndGroup();
+    if (parts.front().road != m_road)
+    {
+        Refresh(parts.front().road);
+    }
+    Refresh(m_road);
+
+    m_selected_piece = -1;
+    m_is_building = false;
+    if (m_road->getNumPoints() == 0)
+    {
+        this->FinishRoad();
+    }
+}
+
+void TerrainRoadBuilder::DeleteRoad()
+{
+    this->EndStroke();
+    if (!m_road)
+        return;
+
+    const RoadState before = CopyState(m_road);
+    m_road->points.clear();
+    this->Commit(m_road, before);
+    this->FinishRoad();
+}
+
+void TerrainRoadBuilder::FinishRoad()
+{
+    this->EndStroke();
+    m_road = ProceduralObjectPtr();
+    m_is_building = false;
+    m_builds_at_front = false;
+    m_selected_piece = -1;
+}
+
+void TerrainRoadBuilder::ApplySettings(Settings const& old_settings)
+{
+    this->EndStroke();
+    if (!m_road)
+        return;
+
+    const RoadState before = CopyState(m_road);
+    m_road->smoothing_num_splits = settings.smoothing;
+    m_road->collision_enabled = settings.collision;
+    for (ProceduralPointPtr& point : m_road->points)
+    {
+        if (settings.type != old_settings.type || settings.pillars != old_settings.pillars)
+        {
+            this->ApplyType(*point.GetRef());
+        }
+        if (settings.width != old_settings.width || point->width <= 0.f)
+        {
+            point->width = settings.width;
+            point->bwidth = settings.border_width;
+            point->bheight = settings.border_height;
+        }
+    }
+    this->Commit(m_road, before);
+}
+
+/// Only roads whose look and shape is the same all along
+bool TerrainRoadBuilder::CanMerge(ProceduralObjectPtr const& a, ProceduralObjectPtr const& b)
+{
+    return a->custom_material == b->custom_material
+        && a->custom_groundmodel == b->custom_groundmodel
+        && a->collision_enabled == b->collision_enabled
+        && a->smoothing_num_splits == b->smoothing_num_splits
+        && ProceduralManager::ComputeBlocks(a).size() + ProceduralManager::ComputeBlocks(b).size() < MAX_BLOCKS;
+}
+
+TerrainRoadBuilder::Joined TerrainRoadBuilder::Join(RoadState const& road, bool at_front, RoadState const& other, bool other_at_front, bool is_same_point) const
+{
+    // Both in the same direction; `road` keeps its own
+    const RoadState turned = (at_front == other_at_front) ? Reverse(other) : other;
+    RoadState const& first = at_front ? turned : road;
+    RoadState const& second = at_front ? road : turned;
+
+    Joined joined;
+    joined.state = first;
+    joined.joint = static_cast<int>(first.points.size()) - 1;
+    joined.state.points.insert(joined.state.points.end(), second.points.begin() + (is_same_point ? 1 : 0), second.points.end());
+    if (!is_same_point)
+    {
+        this->ApplyType(joined.state.points[joined.joint + 1]); // The new piece leads to it
+    }
+    return joined;
+}
+
+void TerrainRoadBuilder::Merge(RoadState const& before, bool at_front, Handle const& other_end, bool is_same_point)
+{
+    ProceduralObjectPtr other = other_end.road;
+    const RoadState other_before = CopyState(other);
+    const Joined joined = this->Join(CopyState(m_road), at_front, other_before, other_end.point == 0, is_same_point);
+
+    m_history.BeginGroup();
+    SetState(m_road, joined.state);
+    AlignPoints(m_road, joined.joint);
+    if (!is_same_point)
+    {
+        AlignPoints(m_road, joined.joint + 1);
+    }
+    other->points.clear();
+    this->PushChange(m_road, before);
+    this->PushChange(other, other_before);
+
+    // The rest of both roads stays as it is
+    const int old_count = static_cast<int>(before.points.size());
+    const PointRange old_range = at_front ? PointRange{0, 2} : PointRange{old_count - 2, old_count};
+    this->PrepareGround({{m_road, {joined.joint - 1, joined.joint + 3}}}, Pick(GetSegments(MakeRoad(before)), old_range));
+    m_history.EndGroup();
+    Refresh(other);
+    Refresh(m_road);
+}
+
+void TerrainRoadBuilder::PushChange(ProceduralObjectPtr road, RoadState const& before)
 {
     if (std::find(m_edited_roads.begin(), m_edited_roads.end(), road) == m_edited_roads.end())
     {
         m_edited_roads.push_back(road);
     }
+    m_history.Push(std::make_unique<RoadCommand>(*this, road, before, CopyState(road)));
+}
+
+void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra)
+{
     const RoadState after = CopyState(road);
     m_history.BeginGroup();
-    m_history.Push(std::make_unique<RoadCommand>(*this, road, before, after));
+    this->PushChange(road, before);
 
     // Which points differ? The road may be a long one of the map, the rest of it stays as its author made it.
     const int old_count = static_cast<int>(before.points.size());
@@ -286,43 +903,57 @@ void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& befor
         }
         return range;
     };
-    auto pick = [](std::vector<Segment> const& segments, PointRange range)
-    {
-        std::vector<Segment> picked;
-        std::copy_if(segments.begin(), segments.end(), std::back_inserter(picked),
-            [range](Segment const& s) { return s.point_index >= range.first && s.point_index <= range.last; });
-        return picked;
-    };
-    auto add_beds = [](std::vector<Segment> const& segments, std::vector<TerrainSculptor::RoadBed>& beds)
+    this->PrepareGround({{road, get_range(new_count)}}, Pick(GetSegments(MakeRoad(before)), get_range(old_count)));
+    m_history.EndGroup();
+    Refresh(road); // Last, because its shape depends on the ground
+}
+
+void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments)
+{
+    auto add_beds = [](std::vector<Segment> const& segments, std::vector<TerrainSculptor::RoadBed>& beds, bool has_slopes)
     {
         const Vector3 depth(0.f, ROAD_HEIGHT, 0.f);
         for (Segment const& s : segments)
         {
-            if (s.is_on_ground) { beds.push_back({ s.start - depth, s.end - depth, s.half_width }); }
+            if (s.is_on_ground) { beds.push_back({ s.start - depth, s.end - depth, s.half_width, has_slopes }); }
         }
     };
-
-    ProceduralObjectPtr old_road(new ProceduralObject());
-    SetState(old_road, before);
-    const std::vector<Segment> segments = GetSegments(road);
-    const std::vector<Segment> changed = pick(segments, get_range(new_count));
-    m_tree_painter.DeleteTreesOnRoad(changed);
-
-    if (fit_ground)
+    auto contains = [](std::vector<ProceduralObjectPtr> const& roads, ProceduralObjectPtr const& road)
     {
-        std::vector<TerrainSculptor::RoadBed> beds, area, others;
-        add_beds(segments, beds);
-        add_beds(changed, area);
-        add_beds(pick(GetSegments(old_road), get_range(old_count)), area);
-        ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
-        for (int i = 0; i < manager->getNumObjects(); i++)
+        return std::find(roads.begin(), roads.end(), road) != roads.end();
+    };
+
+    std::vector<TerrainSculptor::RoadBed> beds, area, others;
+    std::vector<ProceduralObjectPtr> changed_roads;
+    add_beds(old_segments, area, false);
+    for (RoadPart const& part : changed)
+    {
+        const std::vector<Segment> segments = GetSegments(part.road);
+        const std::vector<Segment> changed_segments = Pick(segments, part.range);
+        m_tree_painter.DeleteTreesOnRoad(changed_segments);
+        add_beds(changed_segments, area, false);
+        if (!contains(changed_roads, part.road))
         {
-            if (manager->getObject(i) != road) { add_beds(GetSegments(manager->getObject(i)), others); }
+            changed_roads.push_back(part.road);
+            add_beds(segments, beds, false);
         }
-        m_sculptor.FitToRoad(beds, area, others, m_fitted_ground[road.GetRef()]);
     }
-    m_history.EndGroup();
-    Refresh(road); // Last, because its shape depends on the ground
+    if (!fit_ground)
+        return;
+
+    ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
+    for (int i = 0; i < manager->getNumObjects(); i++)
+    {
+        ProceduralObjectPtr road = manager->getObject(i);
+        if (!contains(changed_roads, road)) { add_beds(GetSegments(road), others, contains(m_fitted_roads, road)); }
+    }
+    for (ProceduralObjectPtr const& road : changed_roads)
+    {
+        if (!contains(m_fitted_roads, road)) { m_fitted_roads.push_back(road); }
+    }
+    const TerrainSculptor::FittedGround old_ground = m_fitted_ground;
+    m_sculptor.FitToRoad(beds, area, others, m_fitted_ground);
+    m_history.Push(std::make_unique<FittedGroundCommand>(m_fitted_ground, old_ground));
 }
 
 void TerrainRoadBuilder::FitCurrentRoad()
@@ -378,56 +1009,4 @@ void TerrainRoadBuilder::FollowGround(TerrainSculptor::GroundChange const& get_c
         }
         this->Commit(road, before, touched);
     }
-}
-
-void TerrainRoadBuilder::FinishRoad()
-{
-    this->EndStroke();
-    m_road = ProceduralObjectPtr();
-}
-
-void TerrainRoadBuilder::DeleteRoad()
-{
-    this->EndStroke();
-    if (!m_road)
-        return;
-
-    const RoadState before = CopyState(m_road);
-    RoadState empty = before;
-    empty.points.clear();
-    SetState(m_road, empty);
-    this->Commit(m_road, before);
-    m_road = ProceduralObjectPtr();
-}
-
-void TerrainRoadBuilder::ApplySettings()
-{
-    this->EndStroke();
-    if (!m_road)
-        return;
-
-    const RoadState before = CopyState(m_road);
-    m_road->smoothing_num_splits = smoothing;
-    m_road->collision_enabled = collision;
-    for (ProceduralPointPtr& point : m_road->points)
-    {
-        point->type = type;
-        point->width = width;
-        point->bwidth = border_width;
-        point->bheight = border_height;
-        point->pillartype = !pillars ? 0 : (type == RoadType::ROAD_MONORAIL ? 2 : 1);
-    }
-    this->Commit(m_road, before);
-}
-
-void TerrainRoadBuilder::DeleteLastPoint()
-{
-    this->EndStroke();
-    if (!m_road || m_road->getNumPoints() == 0)
-        return;
-
-    const RoadState before = CopyState(m_road);
-    m_road->deletePoint(m_road->getNumPoints() - 1);
-    AlignPoints(m_road, m_road->getNumPoints() - 1);
-    this->Commit(m_road, before);
 }

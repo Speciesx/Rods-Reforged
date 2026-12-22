@@ -52,10 +52,22 @@ struct TerrainEditorInput
 {
     bool          cursor_valid = false;     //!< The mouse points at the terrain
     Ogre::Vector3 cursor = Ogre::Vector3::ZERO;
+    Ogre::Ray     ray;                      //!< From the camera through the mouse
+    float         pixel_size = 0.f;         //!< Of a pixel seen from 1 m away, 0 if the mouse is on a window
     bool          pressed = false;          //!< Left button went down over the terrain in this frame
+    bool          double_click = false;     //!< `pressed` for the second time
     bool          held = false;             //!< Left button is held since `pressed`
     bool          shift = false;            //!< Inverts the tool
     bool          alt = false;              //!< Picks instead of applying
+
+    /// Pixels between the mouse and a world position; a large number if that is behind the camera
+    float GetPixelDistance(Ogre::Vector3 const& position) const
+    {
+        const float depth = (position - ray.getOrigin()).dotProduct(ray.getDirection());
+        if (depth <= 0.1f || pixel_size <= 0.f)
+            return 1e6f;
+        return ray.getPoint(depth).distance(position) / (depth * pixel_size);
+    }
 };
 
 /// One undo step

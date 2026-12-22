@@ -54,13 +54,14 @@ public:
     {
         Ogre::Vector3 start, end;
         float         half_width;
+        bool          has_slopes = false; //!< Of another road: the ground beside it was fitted, too
     };
     /// Ground at its height before this road was built, and as the road left it: moving the road again starts from the old ground
     struct FittedVertex { float original, fitted; };
     typedef std::map<std::pair<Ogre::Terrain*, int>, FittedVertex> FittedGround;
 
     /// Makes the ground meet the road, with slopes beside it. Only touches the surroundings of `changed` (where the road is or was);
-    /// the ground right under `others` stays. One undo step.
+    /// the ground under `others` stays, their slopes are considered. One undo step.
     void FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& changed, std::vector<RoadBed> const& others, FittedGround& fitted);
 
     typedef std::function<float(float x, float z)> GroundChange; //!< Meters up or down at the world position

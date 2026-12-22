@@ -46,6 +46,19 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         pillartype(orig.pillartype),
         comments(orig.comments){}
 
+    ProceduralPoint& operator=(const ProceduralPoint& orig) // Not the reference count
+    {
+        position = orig.position;
+        rotation = orig.rotation;
+        type = orig.type;
+        width = orig.width;
+        bwidth = orig.bwidth;
+        bheight = orig.bheight;
+        pillartype = orig.pillartype;
+        comments = orig.comments;
+        return *this;
+    }
+
     virtual ~ProceduralPoint() override {};
 
     Ogre::Vector3 position = Ogre::Vector3::ZERO;
