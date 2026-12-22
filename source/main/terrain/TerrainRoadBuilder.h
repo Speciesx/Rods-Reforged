@@ -70,6 +70,8 @@ public:
         bool     collision = true;
     };
     Settings settings;
+    bool     limit_slope = false;     //!< New and moved points get a height at which the road isn't steeper than this, cutting into hills or on a bank
+    float    max_slope = 0.12f;
     bool     fit_ground = true;       //!< Raise or cut the ground so that roads neither float nor run through it
 
     /// Left click on an end: build on from there; on the terrain: next point; on the road: select the piece between two points.
@@ -84,9 +86,11 @@ public:
     void DeleteRoad();
     void DeleteEndPoint(); //!< Where the road is being built
     void DeleteSelectedPiece(); //!< In the middle this leaves two roads
-    void ApplySettings(Settings const& old_settings); //!< What differs is applied to all points of the current road
+    void ApplySettings(); //!< What was changed since the last time is applied to all points of the current road
     bool HasSharpBends() const; //!< The current road was made with the old smoothing or without any
     void RoundCurrentRoad(); //!< All bends get the radius
+    float GetSteepestSlope() const { return m_road ? GetSteepestSlope(m_road) : 0.f; } //!< Of the current road
+    void FlattenCurrentRoad(); //!< To the maximum slope
     void FitCurrentRoad(); //!< After turning `fit_ground` on
     /// After the ground was shaped with a brush: road points move along, then the ground between them is fitted again
     void FollowGround(TerrainSculptor::GroundChange const& get_change);
@@ -116,7 +120,9 @@ public:
     struct Preview
     {
         std::vector<Segment> segments;
-        bool                 is_possible = true; //!< Else there is no room for a bend
+        bool                 is_possible = true; //!< Else there is no room for a bend, or
+        bool                 is_too_steep = false;
+        float                slope = 0.f; //!< Of the new piece
         bool                 snaps = false; //!< Connects to the end or side of another road
     };
     Preview const& GetPreview() const { return m_preview; }
@@ -139,6 +145,12 @@ private:
     static void AlignPoints(ProceduralObjectPtr road, int changed_point);
     static bool IsClosed(ProceduralObjectPtr const& road); //!< A ring: starts and ends at the same place
     static bool IsEnd(ProceduralObjectPtr const& road, int point);
+    static std::vector<float> GetSlopes(ProceduralObjectPtr const& road); //!< The steepest part of each piece; the first one is unused
+    static float GetSteepestSlope(ProceduralObjectPtr const& road);
+    bool IsTooSteep(ProceduralObjectPtr const& road, float slope_before) const;
+    void LimitSlope(ProceduralObjectPtr road, std::vector<int> const& movable_points) const; //!< Changes their height
+    /// `AddPoint()` with the maximum slope. Moves the point before the new one, too, if that isn't enough
+    void ExtendRoad(ProceduralObjectPtr road, bool at_front, Ogre::Vector3 const& position, float joined_half_width = 0.f) const;
     static bool HasMoreTightCurves(ProceduralObjectPtr const& road, RoadState const& before);
     static int  CountTightCurves(ProceduralObjectPtr const& road);
     static bool CanMerge(ProceduralObjectPtr const& a, ProceduralObjectPtr const& b);
@@ -221,6 +233,7 @@ private:
     std::vector<ProceduralObjectPtr> m_edited_roads;
 
     ProceduralObjectPtr m_road;
+    Settings            m_applied_settings;           //!< Of `m_road`
     bool                m_builds_at_front = false;
     bool                m_is_building = false;        //!< A click on the terrain adds a point to `m_road`
     int                 m_selected_piece = -1;        //!< Of `m_road`; the point it leads to
@@ -234,6 +247,7 @@ private:
 
     RoadState           m_drag_before;
     Ogre::Vector3       m_drag_start = Ogre::Vector3::ZERO;
+    Ogre::Vector3       m_drag_target = Ogre::Vector3::ZERO; //!< Where the mouse was when the point was last moved
     int                 m_drag_point = -1;
     bool                m_is_end_dragged = false;     //!< Not a point in the middle
     bool                m_is_dragging = false;        //!< The mouse moved far enough, it isn't just a click

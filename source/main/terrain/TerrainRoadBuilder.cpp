@@ -41,6 +41,7 @@ static const float HANDLE_RANGE = 800.f;  //!< Of the other roads
 static const float END_DISTANCE = 1.f;    //!< See `ProceduralManager::findMainRoad()`
 static const int   MAX_BLOCKS = 850;      //!< See `ProceduralRoad::MAX_VERTEX`, with bridges and pillars
 static const float ROAD_HEIGHT = 0.2f;  //!< Surface above the ground
+static const float BED_DEPTH = 0.25f;    //!< Of the ground under it; deeper than the border, so that this isn't half covered
 static const float DRAG_STEP = 0.5f;    //!< Rebuilding the mesh and its collision isn't free
 static const float AUTOMATIC_BRIDGE_HEIGHT = 4.f; //!< See `ProceduralRoad::addBlock()`
 
@@ -566,7 +567,9 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
         const std::vector<Segment> segments = GetSegments(ring);
         m_preview.segments = Pick(segments, m_builds_at_front ? PointRange{1, 2} : PointRange{last - 1, last});
         m_preview.snaps = true;
-        m_preview.is_possible = ProceduralManager::ComputeBlocks(ring).size() < MAX_BLOCKS;
+        m_preview.slope = GetSlopes(ring)[m_builds_at_front ? 1 : last];
+        m_preview.is_too_steep = this->IsTooSteep(ring, GetSteepestSlope(m_road));
+        m_preview.is_possible = !m_preview.is_too_steep && ProceduralManager::ComputeBlocks(ring).size() < MAX_BLOCKS;
         return;
     }
 
@@ -593,7 +596,7 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
     if (!m_snap_target.road)
     {
         const JunctionTarget target = m_junction_target;
-        this->AddPoint(road, m_builds_at_front, target.main ? target.position : input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f), target.half_width);
+        this->ExtendRoad(road, m_builds_at_front, target.main ? target.position : input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f), target.half_width);
         const int last = road->getNumPoints() - 1;
         changed = m_builds_at_front ? PointRange{0, 2} : PointRange{last - 1, last};
     }
@@ -601,7 +604,11 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
 
     int old_tight_curves = CountTightCurves(m_road);
     if (m_snap_target.road) { old_tight_curves += CountTightCurves(m_snap_target.road); }
-    m_preview.is_possible = CountTightCurves(road) <= old_tight_curves
+    float old_slope = GetSteepestSlope(m_road);
+    if (m_snap_target.road) { old_slope = std::max(old_slope, GetSteepestSlope(m_snap_target.road)); }
+    m_preview.slope = GetSlopes(road)[m_snap_target.road ? changed.last : (m_builds_at_front ? 1 : changed.last)];
+    m_preview.is_too_steep = this->IsTooSteep(road, old_slope);
+    m_preview.is_possible = CountTightCurves(road) <= old_tight_curves && !m_preview.is_too_steep
         && ProceduralManager::ComputeBlocks(m_road).size() < MAX_BLOCKS;
     if (m_junction_target.main)
     {
@@ -693,7 +700,7 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
     else if (m_junction_target.main)
     {
         const RoadState before = CopyState(m_road);
-        this->AddPoint(m_road, m_builds_at_front, m_junction_target.position, m_junction_target.half_width);
+        this->ExtendRoad(m_road, m_builds_at_front, m_junction_target.position, m_junction_target.half_width);
         this->Commit(m_road, before);
         m_is_building = false;
     }
@@ -705,7 +712,7 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
         }
         m_drag_point = m_hovered_point.point;
         m_drag_before = CopyState(m_road);
-        m_drag_start = m_road->points[m_drag_point]->position;
+        m_drag_start = m_drag_target = m_road->points[m_drag_point]->position;
         m_is_dragging = false;
         m_is_end_dragged = IsEnd(m_road, m_drag_point);
     }
@@ -730,9 +737,10 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
             m_road->collision_enabled = settings.collision;
             m_builds_at_front = false;
             m_is_building = true;
+            m_applied_settings = settings;
         }
         const RoadState before = CopyState(m_road);
-        this->AddPoint(m_road, m_builds_at_front, input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f));
+        this->ExtendRoad(m_road, m_builds_at_front, input.cursor + Vector3(0.f, ROAD_HEIGHT, 0.f));
         this->Commit(m_road, before);
     }
 }
@@ -753,9 +761,9 @@ void TerrainRoadBuilder::Drag(TerrainEditorInput const& input)
         target = m_snap_target.road->points[m_snap_target.point]->position;
     else if (m_junction_target.main)
         target = m_junction_target.position;
-    const Vector3 position = m_road->points[m_drag_point]->position;
-    if (m_snap_target.road ? position == target : position.distance(target) <= DRAG_STEP)
+    if (m_snap_target.road ? m_road->points[m_drag_point]->position == target : m_drag_target.distance(target) <= DRAG_STEP)
         return;
+    m_drag_target = target;
 
     const RoadState last_state = CopyState(m_road);
     const bool moves_ring = IsClosed(MakeRoad(m_drag_before));
@@ -766,8 +774,19 @@ void TerrainRoadBuilder::Drag(TerrainEditorInput const& input)
         m_road->points[m_road->getNumPoints() - 1]->position = target;
     }
     AlignPoints(m_road, m_drag_point);
+    if (!m_snap_target.road && !m_junction_target.main)
+    {
+        ProceduralPointPtr first = m_road->points.front();
+        ProceduralPointPtr last = m_road->points.back();
+        const bool is_ring_corner = moves_ring && m_drag_point == 0;
+        this->LimitSlope(m_road, is_ring_corner ? std::vector<int>{0, m_road->getNumPoints() - 1} : std::vector<int>{m_drag_point});
+        if (is_ring_corner)
+        {
+            first->position.y = last->position.y = (first->position.y + last->position.y) * 0.5f;
+        }
+    }
 
-    bool is_possible = !HasMoreTightCurves(m_road, m_drag_before);
+    bool is_possible = !HasMoreTightCurves(m_road, m_drag_before) && !this->IsTooSteep(m_road, GetSteepestSlope(MakeRoad(m_drag_before)));
     if (is_possible && m_snap_target.road && m_snap_target.road != m_road && CanMerge(m_road, m_snap_target.road))
     {
         const Joined joined = this->Join(CopyState(m_road), m_drag_point == 0 && m_road->getNumPoints() > 1,
@@ -849,6 +868,7 @@ void TerrainRoadBuilder::SelectRoad(ProceduralObjectPtr road, int point)
     {
         settings.curve_radius = source->curve_radius;
     }
+    m_applied_settings = settings;
 }
 
 // ------------------------------------
@@ -928,6 +948,130 @@ void TerrainRoadBuilder::CloseRing(ProceduralObjectPtr road, bool at_front) cons
     added->bwidth = other_end->bwidth;
     added->bheight = other_end->bheight;
     added->curve_radius = other_end->curve_radius;
+    this->LimitSlope(road, {at_front ? 1 : road->getNumPoints() - 2});
+}
+
+std::vector<float> TerrainRoadBuilder::GetSlopes(ProceduralObjectPtr const& road)
+{
+    std::vector<float> slopes(std::max(road->getNumPoints(), 1), 0.f);
+    const std::vector<ProceduralBlock> blocks = ProceduralManager::ComputeBlocks(road);
+    for (size_t i = 1; i < blocks.size(); i++)
+    {
+        const Vector3 path = blocks[i].position - blocks[i - 1].position;
+        const float length = Ogre::Vector2(path.x, path.z).length();
+        if (length > 0.05f)
+        {
+            slopes[blocks[i].point_index] = std::max(slopes[blocks[i].point_index], std::abs(path.y) / length);
+        }
+    }
+    return slopes;
+}
+
+float TerrainRoadBuilder::GetSteepestSlope(ProceduralObjectPtr const& road)
+{
+    const std::vector<float> slopes = GetSlopes(road);
+    return *std::max_element(slopes.begin(), slopes.end());
+}
+
+/// Pieces which were too steep before don't count
+bool TerrainRoadBuilder::IsTooSteep(ProceduralObjectPtr const& road, float slope_before) const
+{
+    static const float TOLERANCE = 0.005f;
+    return limit_slope && GetSteepestSlope(road) > std::max(max_slope, slope_before) + TOLERANCE;
+}
+
+void TerrainRoadBuilder::LimitSlope(ProceduralObjectPtr road, std::vector<int> const& movable_points) const
+{
+    const int count = road->getNumPoints();
+    if (!limit_slope || count < 2)
+        return;
+
+    std::vector<bool> is_movable(count, false);
+    for (int point : movable_points)
+    {
+        is_movable[point] = road->points[point]->joined_half_width <= 0.f;
+    }
+
+    // Bends make pieces shorter and junctions need level ends, so the possible difference in height depends on the shape
+    for (int attempt = 0; attempt < 8; attempt++)
+    {
+        const std::vector<float> slopes = GetSlopes(road);
+        std::vector<float> lengths(count, 0.f);
+        const std::vector<ProceduralBlock> blocks = ProceduralManager::ComputeBlocks(road);
+        for (size_t i = 1; i < blocks.size(); i++)
+        {
+            const Vector3 path = blocks[i].position - blocks[i - 1].position;
+            lengths[blocks[i].point_index] += Ogre::Vector2(path.x, path.z).length();
+        }
+
+        bool is_done = true;
+        std::vector<float> max_differences(count, 0.f);
+        for (int i = 1; i < count; i++)
+        {
+            const float difference = std::abs(road->points[i]->position.y - road->points[i - 1]->position.y);
+            const float average = difference / std::max(lengths[i], 0.1f);
+            const float excess = (average > 0.001f) ? std::max(1.f, slopes[i] / average) : 1.f;
+            max_differences[i] = max_slope * lengths[i] / excess;
+            if (slopes[i] > max_slope * 1.005f && (is_movable[i] || is_movable[i - 1])) { is_done = false; }
+        }
+        if (is_done)
+            return;
+
+        for (int pass = 0; pass < 200; pass++)
+        {
+            float largest_change = 0.f;
+            for (int i = 1; i < count; i++)
+            {
+                float& a = road->points[i - 1]->position.y;
+                float& b = road->points[i]->position.y;
+                const float excess = std::abs(b - a) - max_differences[i];
+                if (excess <= 0.f || (!is_movable[i] && !is_movable[i - 1]))
+                    continue;
+
+                const float change = (b > a ? excess : -excess) / ((is_movable[i] && is_movable[i - 1]) ? 2.f : 1.f);
+                if (is_movable[i - 1]) { a += change; }
+                if (is_movable[i]) { b -= change; }
+                largest_change = std::max(largest_change, std::abs(change));
+            }
+            if (largest_change < 0.001f)
+                break;
+        }
+    }
+}
+
+void TerrainRoadBuilder::ExtendRoad(ProceduralObjectPtr road, bool at_front, Vector3 const& position, float joined_half_width) const
+{
+    this->AddPoint(road, at_front, position, joined_half_width);
+    const int count = road->getNumPoints();
+    const int added = at_front ? 0 : count - 1;
+    this->LimitSlope(road, {added});
+    if (count > 2)
+    {
+        this->LimitSlope(road, {added, at_front ? 1 : count - 2});
+    }
+}
+
+void TerrainRoadBuilder::FlattenCurrentRoad()
+{
+    this->EndStroke();
+    if (!m_road)
+        return;
+
+    const RoadState before = CopyState(m_road);
+    const bool is_ring = IsClosed(m_road);
+    std::vector<int> points;
+    for (int i = 0; i < m_road->getNumPoints(); i++) { points.push_back(i); }
+    for (int pass = 0; pass < (is_ring ? 20 : 1); pass++)
+    {
+        this->LimitSlope(m_road, points);
+        if (is_ring) // Both ends are the same corner
+        {
+            float& first = m_road->points.front()->position.y;
+            float& last = m_road->points.back()->position.y;
+            first = last = (first + last) * 0.5f;
+        }
+    }
+    this->Commit(m_road, before);
 }
 
 /// Between two points, on the centre line
@@ -1082,11 +1226,14 @@ void TerrainRoadBuilder::FinishRoad()
     m_selected_piece = -1;
 }
 
-void TerrainRoadBuilder::ApplySettings(Settings const& old_settings)
+void TerrainRoadBuilder::ApplySettings()
 {
     this->EndStroke();
     if (!m_road)
         return;
+
+    const Settings old_settings = m_applied_settings;
+    m_applied_settings = settings;
 
     const RoadState before = CopyState(m_road);
     const bool had_sharp_bends = this->HasSharpBends();
@@ -1115,7 +1262,7 @@ void TerrainRoadBuilder::ApplySettings(Settings const& old_settings)
     if (!had_sharp_bends && HasMoreTightCurves(m_road, before)) // As far as there is room
     {
         SetState(m_road, before);
-        settings = old_settings;
+        settings = m_applied_settings = old_settings;
         return;
     }
     this->Commit(m_road, before);
@@ -1423,7 +1570,7 @@ void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed
 
 void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments)
 {
-    const Vector3 depth(0.f, ROAD_HEIGHT, 0.f);
+    const Vector3 depth(0.f, BED_DEPTH, 0.f);
     auto add_beds = [&depth](std::vector<Segment> const& segments, std::vector<TerrainSculptor::RoadBed>& beds, bool has_slopes, int rank)
     {
         for (Segment const& s : segments)

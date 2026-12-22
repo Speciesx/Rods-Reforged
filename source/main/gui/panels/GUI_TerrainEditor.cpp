@@ -802,6 +802,19 @@ void TerrainEditorPanel::DrawRoadHandles()
     else
         DrawRoadPiece(drawlist, preview.segments, yellow, IM_COL32(255, 210, 60, 45));
 
+    if (!preview.segments.empty())
+    {
+        std::string text = fmt::format("{} {:.0f} %", std::string(_LC("TerrainEditor", "Slope")), preview.slope * 100.f);
+        if (preview.is_too_steep)
+            text += std::string("\n") + _LC("TerrainEditor", "Too steep");
+        else if (!preview.is_possible)
+            text += std::string("\n") + _LC("TerrainEditor", "Not enough room");
+        const ImVec2 pos(ImGui::GetIO().MousePos.x + ImGui::GetFontSize() * 2.f, ImGui::GetIO().MousePos.y);
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        drawlist->AddRectFilled(ImVec2(pos.x - 6.f, pos.y - 4.f), ImVec2(pos.x + size.x + 6.f, pos.y + size.y + 4.f), IM_COL32(15, 15, 15, 230));
+        drawlist->AddText(pos, preview.is_possible ? IM_COL32(230, 230, 230, 255) : IM_COL32(255, 130, 120, 255), text.c_str());
+    }
+
     for (TerrainRoadBuilder::Handle const& handle : builder.GetHandles())
     {
         ImVec2 center;
@@ -835,7 +848,6 @@ void TerrainEditorPanel::DrawRoadWindow()
         ProceduralObjectPtr road = builder.GetCurrentRoad();
         ImGui::Text("%s (%s %d)", _LC("TerrainEditor", "Type"), _LC("TerrainEditor", "points:"), road ? road->getNumPoints() : 0);
         TerrainRoadBuilder::Settings& settings = builder.settings;
-        const TerrainRoadBuilder::Settings old_settings = settings;
         bool changed = false;
         const std::pair<RoadType, std::string> types[] = {
             {RoadType::ROAD_AUTOMATIC, _LC("TerrainEditor", "Automatic")}, {RoadType::ROAD_FLAT, _LC("TerrainEditor", "Flat")},
@@ -862,13 +874,28 @@ void TerrainEditorPanel::DrawRoadWindow()
         changed |= Slider(_LC("TerrainEditor", "Width"), "##width", settings.width, 2.f, 40.f, "%.0f m");
         settings.curve_radius = std::max(settings.curve_radius, settings.GetMinRadius());
         changed |= Slider(_LC("TerrainEditor", "Radius"), "##radius", settings.curve_radius, settings.GetMinRadius(), 100.f, "%.0f m");
+        ImGui::Checkbox(_LC("TerrainEditor", "Limit the slope"), &builder.limit_slope);
+        const float steepest = builder.GetSteepestSlope();
+        if (road && road->getNumPoints() > 1)
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s %.0f %%)", _LC("TerrainEditor", "now"), steepest * 100.f);
+        }
+        if (builder.limit_slope)
+        {
+            float percent = builder.max_slope * 100.f;
+            Slider(_LC("TerrainEditor", "Maximum slope"), "##max_slope", percent, 2.f, 40.f, "%.0f %%");
+            builder.max_slope = percent / 100.f;
+            if (steepest > builder.max_slope + 0.005f && ImGui::Button(_LC("TerrainEditor", "Flatten this road"), ImVec2(-1.f, 0.f)))
+                builder.FlattenCurrentRoad();
+        }
         if (builder.HasSharpBends() && ImGui::Button(_LC("TerrainEditor", "Round all bends"), ImVec2(-1.f, 0.f)))
             builder.RoundCurrentRoad();
         changed |= ImGui::Checkbox(_LC("TerrainEditor", "Collision"), &settings.collision);
         const bool fit_now = ImGui::Checkbox(_LC("TerrainEditor", "Fit the ground to the road"), &builder.fit_ground) && builder.fit_ground;
         if (changed && road)
         {
-            builder.ApplySettings(old_settings);
+            builder.ApplySettings();
         }
         if (fit_now)
         {
