@@ -161,6 +161,9 @@ private:
     const Ogre::Vector3 m_terrain_size;
 
     void hash_add(int cell_x, int cell_z, int value, float h);
+    void hash_remove(int cell_x, int cell_z, int value);
+    void hash_add_area(Ogre::Vector3 const& lo, Ogre::Vector3 const& hi, int value);    //!< All cells touched by the box
+    void hash_remove_area(Ogre::Vector3 const& lo, Ogre::Vector3 const& hi, int value); //!< Same box as when added
     int hash_find(int cell_x, int cell_z); /// Returns index to 'hashtable'
     unsigned int hashfunc(unsigned int cellid);
     void parseGroundConfig(Ogre::ConfigFile* cfg, Ogre::String groundModel = "");

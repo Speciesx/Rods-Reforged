@@ -352,23 +352,25 @@ void Collisions::setupLandUse(const char *configfile)
 
 void Collisions::removeCollisionBox(int number)
 {
-    if (number > -1 && number < m_collision_boxes.size())
+    if (number > -1 && number < m_collision_boxes.size() && m_collision_boxes[number].enabled)
     {
         m_collision_boxes[number].enabled = false;
+        this->hash_remove_area(m_collision_boxes[number].lo, m_collision_boxes[number].hi, number);
         if (m_collision_boxes[number].eventsourcenum >= 0 && m_collision_boxes[number].eventsourcenum < free_eventsource)
         {
             eventsources[m_collision_boxes[number].eventsourcenum].es_enabled = false;
         }
-        // Is it worth to update the hashmap? ~ ulteq 01/19
     }
 }
 
 void Collisions::removeCollisionTri(int number)
 {
-    if (number > -1 && number < m_collision_tris.size())
+    if (number > -1 && number < m_collision_tris.size() && m_collision_tris[number].enabled)
     {
         m_collision_tris[number].enabled = false;
-        // Is it worth to update the hashmap? ~ ulteq 01/19
+        // Physics walk through all elements of a cell for every node and step, so dead ones must not pile up there
+        this->hash_remove_area(m_collision_tris[number].aab.getMinimum(), m_collision_tris[number].aab.getMaximum(),
+            number + hash_coll_element_t::ELEMENT_TRI_BASE_INDEX);
     }
 }
 
@@ -398,6 +400,49 @@ void Collisions::hash_add(int cell_x, int cell_z, int value, float h)
 
     hashtable[pos].emplace_back(cell_id, value);
     hashtable_height[pos] = std::max(hashtable_height[pos], h);
+}
+
+void Collisions::hash_remove(int cell_x, int cell_z, int value)
+{
+    const int pos = this->hash_find(cell_x, cell_z);
+
+    std::erase_if(hashtable[pos], [value](hash_coll_element_t const& element) { return element.element_index == value; });
+    if (hashtable[pos].empty())
+    {
+        hashtable_height[pos] = std::numeric_limits<float>::min();
+    }
+}
+
+/// Clamped between 0 and MAXIMUM_CELL
+static int GetCell(float coord, int cell_size, int maximum_cell)
+{
+    return static_cast<int>(Math::Clamp(coord / static_cast<float>(cell_size), 0.f, static_cast<float>(maximum_cell)));
+}
+
+void Collisions::hash_add_area(Vector3 const& lo, Vector3 const& hi, int value)
+{
+    const int last_x = GetCell(hi.x, CELL_SIZE, MAXIMUM_CELL);
+    const int last_z = GetCell(hi.z, CELL_SIZE, MAXIMUM_CELL);
+    for (int x = GetCell(lo.x, CELL_SIZE, MAXIMUM_CELL); x <= last_x; x++)
+    {
+        for (int z = GetCell(lo.z, CELL_SIZE, MAXIMUM_CELL); z <= last_z; z++)
+        {
+            this->hash_add(x, z, value, hi.y);
+        }
+    }
+}
+
+void Collisions::hash_remove_area(Vector3 const& lo, Vector3 const& hi, int value)
+{
+    const int last_x = GetCell(hi.x, CELL_SIZE, MAXIMUM_CELL);
+    const int last_z = GetCell(hi.z, CELL_SIZE, MAXIMUM_CELL);
+    for (int x = GetCell(lo.x, CELL_SIZE, MAXIMUM_CELL); x <= last_x; x++)
+    {
+        for (int z = GetCell(lo.z, CELL_SIZE, MAXIMUM_CELL); z <= last_z; z++)
+        {
+            this->hash_remove(x, z, value);
+        }
+    }
 }
 
 int Collisions::hash_find(int cell_x, int cell_z)
@@ -542,22 +587,7 @@ int Collisions::addCollisionBox(bool rotating, bool virt, Vector3 pos, Ogre::Vec
     }
 
     // register this collision box in the index
-    Vector3 ilo = Ogre::Vector3(coll_box.lo / Ogre::Real(CELL_SIZE));
-    Vector3 ihi = Ogre::Vector3(coll_box.hi / Ogre::Real(CELL_SIZE));
-    
-    // clamp between 0 and MAXIMUM_CELL;
-    ilo.makeCeil(Ogre::Vector3(0.0f));
-    ilo.makeFloor(Ogre::Vector3(MAXIMUM_CELL));
-    ihi.makeCeil(Ogre::Vector3(0.0f));
-    ihi.makeFloor(Ogre::Vector3(MAXIMUM_CELL));
-
-    for (int i = ilo.x; i <= ihi.x; i++)
-    {
-        for (int j = ilo.z; j <= ihi.z; j++)
-        {
-            hash_add(i, j, coll_box_index,coll_box.hi.y);
-        }
-    }
+    this->hash_add_area(coll_box.lo, coll_box.hi, coll_box_index);
 
     m_collision_aab.merge(AxisAlignedBox(coll_box.lo, coll_box.hi));
     m_collision_boxes.push_back(coll_box);
@@ -593,22 +623,7 @@ int Collisions::addCollisionTri(Vector3 p1, Vector3 p2, Vector3 p3, ground_model
     new_tri.aab.setMaximum(new_tri.aab.getMaximum() + 0.1f);
     
     // register this collision tri in the index
-    Ogre::Vector3 ilo(new_tri.aab.getMinimum() / Ogre::Real(CELL_SIZE));
-    Ogre::Vector3 ihi(new_tri.aab.getMaximum() / Ogre::Real(CELL_SIZE));
-    
-    // clamp between 0 and MAXIMUM_CELL;
-    ilo.makeCeil(Ogre::Vector3(0.0f));
-    ilo.makeFloor(Ogre::Vector3(MAXIMUM_CELL));
-    ihi.makeCeil(Ogre::Vector3(0.0f));
-    ihi.makeFloor(Ogre::Vector3(MAXIMUM_CELL));
-    
-    for (int i = ilo.x; i <= ihi.x; i++)
-    {
-        for (int j = ilo.z; j<=ihi.z; j++)
-        {
-            hash_add(i, j, new_tri_index + hash_coll_element_t::ELEMENT_TRI_BASE_INDEX, new_tri.aab.getMaximum().y);
-        }
-    }
+    this->hash_add_area(new_tri.aab.getMinimum(), new_tri.aab.getMaximum(), new_tri_index + hash_coll_element_t::ELEMENT_TRI_BASE_INDEX);
 
     m_collision_aab.merge(new_tri.aab);
     m_collision_tris.push_back(new_tri);
@@ -823,8 +838,7 @@ bool Collisions::collisionCorrect(Vector3 *refpos, bool envokeScriptCallbacks)
     bool contacted = false;
     bool isScriptCallbackEnvoked = false;
 
-    size_t num_elements = hashtable[hash].size();
-    for (size_t k = 0; k < num_elements; k++)
+    for (size_t k = 0; k < hashtable[hash].size(); k++) // Script callbacks may add or remove objects
     {
         if (hashtable[hash][k].IsCollisionBox())
         {
