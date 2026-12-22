@@ -17,10 +17,10 @@
 */
 
 /// @file
-/// @brief Which lights are used if there are more than the shaders can take.
+/// @brief How many lights the shaders take, and which ones if there are more.
 ///
-/// Materials get the first OGRE_MAX_SIMULTANEOUS_LIGHTS lights of one list for the whole view. OGRE sorts it by the
-/// distance to the camera: the tail lights of a truck seen from behind displace its headlights, and with many
+/// Materials get the first `GetMaxLights()` lights of one list for the whole view. OGRE sorts it by the distance
+/// to the camera: the tail lights of a truck seen from behind displace its headlights, and with many
 /// headlights at almost the same distance, the last places change hands with every vibration - the lit ground, trees
 /// and grass flicker.
 ///
@@ -42,6 +42,15 @@ namespace RoR {
 class LightSelection : public Ogre::ShadowTextureListener
 {
 public:
+    /// The size of the light arrays in all our shaders. OGRE_MAX_SIMULTANEOUS_LIGHTS is the limit of the fixed function
+    /// pipeline; shaders can read the light list as far as they want. Render systems which still have that pipeline
+    /// (Direct3D 9, the old OpenGL) keep it: ps_3_0 has room for 224 constants, 32 lights alone need up to 192.
+    static int GetMaxLights()
+    {
+        const Ogre::RenderSystemCapabilities* caps = Ogre::Root::getSingleton().getRenderSystem()->getCapabilities();
+        return caps->hasCapability(Ogre::RSC_FIXED_FUNCTION) ? OGRE_MAX_SIMULTANEOUS_LIGHTS : 32;
+    }
+
     static void Install(Ogre::SceneManager* scene_manager)
     {
         static LightSelection s_instance;
@@ -88,11 +97,12 @@ public:
                 return a.rank < b.rank;
             });
 
+        const size_t max_lights = static_cast<size_t>(GetMaxLights());
         used.clear();
         for (size_t i = 0; i < candidates.size(); i++)
         {
             lights[i] = candidates[i].light;
-            if (i < OGRE_MAX_SIMULTANEOUS_LIGHTS)
+            if (i < max_lights)
             {
                 used.push_back(candidates[i].light);
             }

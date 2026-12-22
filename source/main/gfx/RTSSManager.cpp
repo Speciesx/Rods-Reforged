@@ -23,6 +23,7 @@
 #include "Actor.h"
 #include "CameraManager.h"
 #include "GfxScene.h"
+#include "LightSelection.h"
 #include "AppContext.h"
 
 #include <Ogre.h>
@@ -223,11 +224,10 @@ void RTSSManager::SetupRTSS()
         renderState->addTemplateSubRenderState(shaderGen->createSubRenderState(RTShader::SRS_PER_PIXEL_LIGHTING));
 
         // RTSS sizes its light arrays from the number of lights in the frustum, which has no upper bound: the flares of
-        // one vehicle alone push it past 70. OGRE never binds more than OGRE_MAX_SIMULTANEOUS_LIGHTS to a pass, so the
-        // rest is dead weight - on D3D9 the oversized arrays overrun the ps_3_0 constant registers and the shader fails
-        // to assemble, elsewhere every change of the visible light count rebuilds the shaders.
+        // one vehicle alone push it past 70. On D3D9 the oversized arrays overrun the ps_3_0 constant registers and the
+        // shader fails to assemble, elsewhere every change of the visible light count rebuilds the shaders.
         renderState->setLightCountAutoUpdate(false);
-        renderState->setLightCount(OGRE_MAX_SIMULTANEOUS_LIGHTS);
+        renderState->setLightCount(LightSelection::GetMaxLights());
     }
 
     // RTSS PSSM3

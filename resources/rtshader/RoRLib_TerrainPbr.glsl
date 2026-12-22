@@ -134,7 +134,11 @@ void RoR_TerrainLighting(
         {
             light -= viewPos;
             float32_t dist = length(light);
-            atten = (dist > attenuation[i].x) ? 0.0 : getDistanceAttenuation(attenuation[i], dist);
+            if (dist > attenuation[i].x)
+            {
+                continue; // Out of reach, and so are the unused entries
+            }
+            atten = getDistanceAttenuation(attenuation[i], dist);
         }
         light = normalize(light);
         if (spotParams[i].w != 0.0)

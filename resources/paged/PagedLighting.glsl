@@ -3,7 +3,7 @@
 // One place for all programs of PagedGeometry: per pixel in the unified Default_fp.glsl (Direct3D 11, OpenGL 3+, Vulkan),
 // per vertex in the programs generated in BatchPage.cpp / GrassLoader.cpp (Direct3D 9, old OpenGL).
 //
-// PAGED_MAX_LIGHTS comes from PagedLighting::MAX_LIGHTS (define or preprocessor_defines).
+// PAGED_MAX_LIGHTS comes from PagedLighting::MaxLights() (define or preprocessor_defines).
 // Declare before including (auto constants set by PagedLighting::SetParameters(), see PagedLighting.h):
 //   vec4 lightPosition[PAGED_MAX_LIGHTS]      light_position_object_space_array
 //   vec4 lightDiffuseColour[PAGED_MAX_LIGHTS] derived_light_diffuse_colour_array

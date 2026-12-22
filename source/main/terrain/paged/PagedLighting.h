@@ -25,18 +25,20 @@
 // lights (vehicle headlights, terrain object lights). The formula lives in resources/paged/PagedLighting.glsl,
 // shared by the unified shaders and the generated HLSL/GLSL programs.
 
+#include "LightSelection.h"
+
 #include <Ogre.h>
 
 namespace PagedLighting {
 
-/// Lights per page: the sun plus the nearest point and spot lights (OGRE sorts the light list by distance).
-static const int MAX_LIGHTS = 8;
+/// Lights per page: the sun plus the nearest point and spot lights, as many as in all other materials.
+inline int MaxLights() { return RoR::LightSelection::GetMaxLights(); }
 
 /// Uniform declarations and the shared lighting function for a generated program.
 /// `hlsl`: HLSL / Cg type names (float4), otherwise GLSL (vec4).
 inline Ogre::String Source(bool hlsl)
 {
-    const Ogre::String n = Ogre::StringConverter::toString(MAX_LIGHTS);
+    const Ogre::String n = Ogre::StringConverter::toString(MaxLights());
     const Ogre::String type = hlsl ? "uniform float4 " : "uniform vec4 ";
     return "#define PAGED_MAX_LIGHTS " + n + "\n"
         + type + "lightPosition[" + n + "];\n"
@@ -51,10 +53,10 @@ inline Ogre::String Source(bool hlsl)
 /// Preprocessor define for the unified shaders (Default_fp.glsl).
 inline Ogre::String Defines()
 {
-    return "PAGED_MAX_LIGHTS=" + Ogre::StringConverter::toString(MAX_LIGHTS) + ",";
+    return "PAGED_MAX_LIGHTS=" + Ogre::StringConverter::toString(MaxLights()) + ",";
 }
 
-/// Auto constants of the lighting uniforms; the pass gets as many lights as the program reads.
+/// Auto constants of the lighting uniforms.
 inline void SetParameters(Ogre::Pass* pass)
 {
     using Ogre::GpuProgramParameters;
@@ -64,13 +66,14 @@ inline void SetParameters(Ogre::Pass* pass)
     {
         params = pass->getFragmentProgramParameters();
     }
-    params->setNamedAutoConstant("lightPosition", GpuProgramParameters::ACT_LIGHT_POSITION_OBJECT_SPACE_ARRAY, MAX_LIGHTS);
-    params->setNamedAutoConstant("lightDiffuseColour", GpuProgramParameters::ACT_DERIVED_LIGHT_DIFFUSE_COLOUR_ARRAY, MAX_LIGHTS);
-    params->setNamedAutoConstant("lightAttenuation", GpuProgramParameters::ACT_LIGHT_ATTENUATION_ARRAY, MAX_LIGHTS);
-    params->setNamedAutoConstant("lightDirection", GpuProgramParameters::ACT_LIGHT_DIRECTION_OBJECT_SPACE_ARRAY, MAX_LIGHTS);
-    params->setNamedAutoConstant("spotlightParams", GpuProgramParameters::ACT_SPOTLIGHT_PARAMS_ARRAY, MAX_LIGHTS);
+    const int max_lights = MaxLights();
+    params->setNamedAutoConstant("lightPosition", GpuProgramParameters::ACT_LIGHT_POSITION_OBJECT_SPACE_ARRAY, max_lights);
+    params->setNamedAutoConstant("lightDiffuseColour", GpuProgramParameters::ACT_DERIVED_LIGHT_DIFFUSE_COLOUR_ARRAY, max_lights);
+    params->setNamedAutoConstant("lightAttenuation", GpuProgramParameters::ACT_LIGHT_ATTENUATION_ARRAY, max_lights);
+    params->setNamedAutoConstant("lightDirection", GpuProgramParameters::ACT_LIGHT_DIRECTION_OBJECT_SPACE_ARRAY, max_lights);
+    params->setNamedAutoConstant("spotlightParams", GpuProgramParameters::ACT_SPOTLIGHT_PARAMS_ARRAY, max_lights);
     params->setNamedAutoConstant("lightAmbient", GpuProgramParameters::ACT_DERIVED_AMBIENT_LIGHT_COLOUR);
-    pass->setMaxSimultaneousLights(MAX_LIGHTS);
+    pass->setMaxSimultaneousLights(OGRE_MAX_SIMULTANEOUS_LIGHTS); // OGRE's default: the program gets the whole list
 }
 
 } // namespace PagedLighting
