@@ -1148,19 +1148,17 @@ void GrassLayer::_updateShaders()
 				tmpMat->setLightingEnabled(false);
 				//tmpMat->setReceiveShadows(false);
 
-				const bool d3d11 = Root::getSingleton().getRenderSystem()->getName().find("Direct3D11") != String::npos;
-
 				//Check if the desired shader already exists (if not, compile it)
 				String shaderLanguage;
 				HighLevelGpuProgramPtr vertexShader = Ogre::static_pointer_cast<HighLevelGpuProgram>(HighLevelGpuProgramManager::getSingleton().getByName(vsName));
 				const String unifiedLanguage = PagedD3D11::UnifiedShaderLanguage();
 				if (!vertexShader && !unifiedLanguage.empty())
 				{
-					//OpenGL 3+ / Vulkan: the unified shader file (Vulkan compiles neither the generated legacy GLSL nor Cg)
+					//Direct3D 11 / OpenGL 3+ / Vulkan: the unified shader file, lit per pixel
 					String defines;
 					if (lighting)
 					{
-						defines += "LIGHTING," + PagedLighting::Defines();
+						defines += "LIGHTING,";
 					}
 					if (animate)
 					{
@@ -1205,35 +1203,6 @@ void GrassLayer::_updateShaders()
 					if(!shaderLanguage.compare("hlsl") || !shaderLanguage.compare("cg"))
 					{
 
-						if (d3d11)
-						{
-							// D3D11: uniforms must be globals, the position output must be SV_Position.
-							vertexProgSource =
-								"float4x4 worldViewProj; \n"
-								"float4 camPos; \n"
-								"float4 fadeRange; \n";
-							if (lighting) vertexProgSource += PagedLighting::Source(true);
-							if (animate) vertexProgSource +=
-								"float4 time; \n"
-								"float4 frequency; \n"
-								"float4 direction; \n";
-							if (fadeTechnique == FADETECH_GROW || fadeTechnique == FADETECH_ALPHAGROW) vertexProgSource +=
-								"float4 grassHeight; \n";
-							vertexProgSource +=
-								"void main( \n"
-								"\tfloat4 iPosition : POSITION, \n"
-								"\tfloat4 iColor : COLOR, \n"
-								"\tfloat2 iUV : TEXCOORD0, \n";
-							if (renderTechnique == GRASSTECH_SPRITE) vertexProgSource +=
-								"\tfloat4 iNormal : NORMAL, \n";
-							vertexProgSource +=
-								"\tout float4 oPosition : SV_Position, \n"
-								"\tout float4 oColor : COLOR, \n"
-								"\tout float oFog : FOG, \n"
-								"\tout float2 oUV : TEXCOORD0 ) \n"
-								"{\t\n";
-						}
-						else
 						{
 							if (lighting)
 								vertexProgSource = PagedLighting::Source(true);
@@ -1441,40 +1410,11 @@ void GrassLayer::_updateShaders()
 						ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME,
 						shaderLanguage, GPT_VERTEX_PROGRAM);
 
-					if (d3d11)
-					{
-						// D3D11 packs scalars into the free components of the previous register, but OGRE writes
-						// float3/float auto constants as whole registers (camPos.w = 1 overwrote fadeRange -> all grass faded out).
-						// All uniforms are float4 (own register); the body reads the scalars via '.x'.
-						const size_t bodyStart = vertexProgSource.find("void main(");
-						const char* scalars[] = { "fadeRange", "time", "frequency", "grassHeight" };
-						for (const char* name : scalars)
-						{
-							const String word(name);
-							for (size_t at = vertexProgSource.find(word, bodyStart); at != String::npos; at = vertexProgSource.find(word, at))
-							{
-								const char prev = vertexProgSource[at - 1];
-								const char next = (at + word.size() < vertexProgSource.size()) ? vertexProgSource[at + word.size()] : ' ';
-								const bool isWord = !(isalnum((unsigned char)prev) || prev == '_' || prev == '.')
-									&& !(isalnum((unsigned char)next) || next == '_' || next == '.');
-								if (isWord)
-								{
-									vertexProgSource.insert(at + word.size(), ".x");
-									at += word.size() + 2;
-								}
-								else
-								{
-									at += word.size();
-								}
-							}
-						}
-					}
-
 					vertexShader->setSource(vertexProgSource);
 
 					if (shaderLanguage == "hlsl")
 					{
-						vertexShader->setParameter("target", d3d11 ? "vs_4_0" : "vs_2_0"); // vs_2_0: loop over the lights (PagedLighting)
+						vertexShader->setParameter("target", "vs_2_0"); // vs_2_0: loop over the lights (PagedLighting)
 						vertexShader->setParameter("entry_point", "main");
 					}
 					else if(shaderLanguage == "cg")
@@ -1496,16 +1436,14 @@ void GrassLayer::_updateShaders()
 				//Apply the shader to the material
 				Pass *pass = tmpMat->getTechnique(0)->getPass(0);
 				pass->setVertexProgram(vsName);
-				if (!unifiedLanguage.empty() && !PagedD3D11::ApplyUnifiedFragmentProgram(pass, "ALPHA_TEST,"))
+				String fragmentDefines = "ALPHA_TEST,";
+				if (lighting)
+				{
+					fragmentDefines += "LIGHTING," + PagedLighting::Defines();
+				}
+				if (!unifiedLanguage.empty() && !PagedD3D11::ApplyUnifiedFragmentProgram(pass, fragmentDefines))
 				{
 					OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log", "GrassLayer::_updateShaders()");
-				}
-
-				if (d3d11)
-				{
-					// D3D11 has no fixed function pipeline: the same pixel shader as the trees (texture * colour,
-					// alpha test, scene fog), built to match this vertex shader's outputs
-					PagedD3D11::ApplyFragmentProgram(pass);
 				}
 
 				GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();

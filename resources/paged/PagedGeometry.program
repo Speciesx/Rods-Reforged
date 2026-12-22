@@ -29,6 +29,7 @@ fragment_program Default_AlphaTest glsl glsles hlsl
     {
         param_named_auto fogColour fog_colour
         param_named_auto fogParams fog_params
+        param_named_auto alphaRef surface_alpha_rejection_value
     }
 }
 
@@ -36,4 +37,8 @@ fragment_program Default_AlphaTest_NoFog glsl glsles hlsl
 {
     source Default_fp.glsl
     preprocessor_defines ALPHA_TEST
+    default_params
+    {
+        param_named_auto alphaRef surface_alpha_rejection_value
+    }
 }

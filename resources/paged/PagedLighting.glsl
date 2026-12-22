@@ -1,7 +1,7 @@
 // Diffuse lighting of PagedGeometry (batched trees and rocks, grass): the sun and the nearest lights around the page,
 // e.g. vehicle headlights and terrain object lights, with OGRE's attenuation, range and spotlight cone.
-// One place for all vertex programs of PagedGeometry: the unified shaders (Vulkan, OpenGL 3+) and the programs
-// generated in BatchPage.cpp / GrassLoader.cpp (Direct3D 9/11 HLSL, OpenGL GLSL).
+// One place for all programs of PagedGeometry: per pixel in the unified Default_fp.glsl (Direct3D 11, OpenGL 3+, Vulkan),
+// per vertex in the programs generated in BatchPage.cpp / GrassLoader.cpp (Direct3D 9, old OpenGL).
 //
 // PAGED_MAX_LIGHTS comes from PagedLighting::MAX_LIGHTS (define or preprocessor_defines).
 // Declare before including (auto constants set by PagedLighting::SetParameters(), see PagedLighting.h):
@@ -33,6 +33,11 @@ vec3 pagedLighting(vec3 pos, vec3 normal)
         // w = 0: directional light (position is the direction towards the light), w = 1: point or spot light
         vec3 toLight = lightPosition[i].xyz - pos * lightPosition[i].w;
         float dist = length(toLight);
+#ifdef PAGED_SKIP_FAR_LIGHTS
+        // saves most of the work per pixel; vs_2_0 has no such branches
+        if (lightPosition[i].w > 0.0 && dist > lightAttenuation[i].x)
+            continue;
+#endif
         vec3 dir = toLight / max(dist, 0.0001);
         float diffuse = max(dot(normal, dir), 0.0);
 

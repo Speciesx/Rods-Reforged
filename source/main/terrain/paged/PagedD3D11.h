@@ -323,8 +323,8 @@ inline void ApplyAlphaShadowCaster(Ogre::Technique* tech)
     }
 }
 
-/// OpenGL 3+ / Vulkan: language of the unified PagedGeometry shaders (resources/paged/*.glsl, OgreUnifiedShader.h),
-/// "" if not applicable (D3D9/D3D11 keep the generated HLSL).
+/// Direct3D 11 / OpenGL 3+ / Vulkan: language of the unified PagedGeometry shaders (resources/paged/*.glsl,
+/// OgreUnifiedShader.h), "" if not applicable (D3D9 and the old OpenGL keep the generated programs).
 inline Ogre::String UnifiedShaderLanguage()
 {
     Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();
@@ -336,6 +336,8 @@ inline Ogre::String UnifiedShaderLanguage()
         return mgr.isLanguageSupported("glslang") ? "glslang" : "";
     if (name.find("OpenGL 3+") != Ogre::String::npos)
         return mgr.isLanguageSupported("glsl") ? "glsl" : "";
+    if (IsActive())
+        return "hlsl";
     return Ogre::String();
 }
 
@@ -353,6 +355,11 @@ inline Ogre::HighLevelGpuProgramPtr GetUnifiedProgram(const Ogre::String& name, 
         prog = mgr.createProgram(name, group, UnifiedShaderLanguage(), type);
         prog->setSourceFile(file);
         prog->setParameter("preprocessor_defines", defines);
+        if (IsActive())
+        {
+            prog->setParameter("target", (type == GPT_VERTEX_PROGRAM) ? "vs_4_0" : "ps_4_0"); // OGRE's default is level_9_1
+            prog->setParameter("enable_backwards_compatibility", "true"); // POSITION and COLOR as output semantics
+        }
         prog->load();
     }
     if (prog->hasCompileError() || !prog->isSupported())
@@ -360,8 +367,9 @@ inline Ogre::HighLevelGpuProgramPtr GetUnifiedProgram(const Ogre::String& name, 
     return prog;
 }
 
-/// OpenGL 3+ / Vulkan: the unified pixel shader (texture * vertex colour, alpha test, fog) for a PagedGeometry pass.
-/// `defines`: ALPHA_TEST (see Default_fp.glsl). The fog follows the scene's fog mode at runtime.
+/// The unified pixel shader (texture * vertex colour, lighting, alpha test, fog) for a PagedGeometry pass.
+/// `defines`: ALPHA_TEST, LIGHTING (see Default_fp.glsl); for the latter also call `PagedLighting::SetParameters()`.
+/// The fog follows the scene's fog mode at runtime.
 inline bool ApplyUnifiedFragmentProgram(Ogre::Pass* pass, Ogre::String defines)
 {
     using namespace Ogre;
@@ -369,7 +377,12 @@ inline bool ApplyUnifiedFragmentProgram(Ogre::Pass* pass, Ogre::String defines)
     if (!fp)
         return false;
     pass->setFragmentProgram(fp->getName());
-    RoR::SceneFog::Attach(pass->getFragmentProgramParameters());
+    const GpuProgramParametersSharedPtr& params = pass->getFragmentProgramParameters();
+    RoR::SceneFog::Attach(params);
+    if (params->_findNamedConstantDefinition("alphaRef") != nullptr)
+    {
+        params->setNamedAutoConstant("alphaRef", GpuProgramParameters::ACT_SURFACE_ALPHA_REJECTION_VALUE);
+    }
     return true;
 }
 

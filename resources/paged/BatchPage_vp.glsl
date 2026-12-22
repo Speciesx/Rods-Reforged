@@ -4,15 +4,6 @@
 OGRE_UNIFORMS_BEGIN
 uniform mat4 worldViewProj;
 
-#ifdef LIGHTING
-uniform vec4 lightPosition[PAGED_MAX_LIGHTS];
-uniform vec4 lightDiffuseColour[PAGED_MAX_LIGHTS];
-uniform vec4 lightAttenuation[PAGED_MAX_LIGHTS];
-uniform vec4 lightDirection[PAGED_MAX_LIGHTS];
-uniform vec4 spotlightParams[PAGED_MAX_LIGHTS];
-uniform vec4 lightAmbient;
-#endif
-
 #ifdef FADE
 uniform vec4 camPos; // vec4: D3D11 would pack the next float into .w, which OGRE overwrites
 uniform float fadeGap;
@@ -23,10 +14,6 @@ uniform float invisibleDist;
 uniform float time;
 #endif
 OGRE_UNIFORMS_END
-
-#ifdef LIGHTING
-#include "PagedLighting.glsl"
-#endif
 
 MAIN_PARAMETERS
 
@@ -48,22 +35,21 @@ IN(vec4 uv2, TEXCOORD2)
 OUT(vec4 oUV, TEXCOORD0)
 OUT(vec4 oColour, TEXCOORD1)
 OUT(float oFogCoord, TEXCOORD2)
+#ifdef LIGHTING
+// lit per pixel, see Default_fp.glsl
+OUT(vec3 oPosition, TEXCOORD3)
+OUT(vec3 oNormal, TEXCOORD4)
+#endif
 MAIN_DECLARATION
 {
-#ifdef LIGHTING
-    //Perform lighting calculations (no specular)
-    vec4 lit = vec4(lightAmbient.xyz + pagedLighting(vertex.xyz, normal), 1.0);
-#   ifdef VERTEXCOLOUR
-    oColour = lit * colour;
-#   else
-    oColour = lit;
-#   endif
-#else
-#   ifdef VERTEXCOLOUR
+#ifdef VERTEXCOLOUR
     oColour = colour;
-#   else
+#else
     oColour = vec4(1.0, 1.0, 1.0, 1.0);
-#   endif
+#endif
+#ifdef LIGHTING
+    oPosition = vertex.xyz;
+    oNormal = normal;
 #endif
 
 #ifdef FADE

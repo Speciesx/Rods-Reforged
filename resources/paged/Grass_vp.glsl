@@ -2,15 +2,6 @@
 
 // Vulkan only takes non-opaque uniforms inside a block (empty macros elsewhere)
 OGRE_UNIFORMS_BEGIN
-#ifdef LIGHTING
-uniform vec4 lightPosition[PAGED_MAX_LIGHTS];
-uniform vec4 lightDiffuseColour[PAGED_MAX_LIGHTS];
-uniform vec4 lightAttenuation[PAGED_MAX_LIGHTS];
-uniform vec4 lightDirection[PAGED_MAX_LIGHTS];
-uniform vec4 spotlightParams[PAGED_MAX_LIGHTS];
-uniform vec4 lightAmbient;
-#endif
-
 #ifdef ANIMATE
 uniform float time;
 uniform float frequency;
@@ -26,10 +17,6 @@ uniform vec4 camPos; // vec4: D3D11 would pack the next float into .w, which OGR
 uniform float fadeRange;
 OGRE_UNIFORMS_END
 
-#ifdef LIGHTING
-#include "PagedLighting.glsl"
-#endif
-
 MAIN_PARAMETERS
 
 IN(vec4 vertex, POSITION)
@@ -42,6 +29,11 @@ IN(vec4 uv0, TEXCOORD0)
 OUT(vec4 oUV, TEXCOORD0)
 OUT(vec4 oColour, TEXCOORD1)
 OUT(float oFogCoord, TEXCOORD2)
+#ifdef LIGHTING
+// lit per pixel, see Default_fp.glsl
+OUT(vec3 oPosition, TEXCOORD3)
+OUT(vec3 oNormal, TEXCOORD4)
+#endif
 
 MAIN_DECLARATION
 {
@@ -51,7 +43,8 @@ MAIN_DECLARATION
 
 #ifdef LIGHTING
     // grass is lit like the ground it grows on (normal up)
-    color = vec4(lightAmbient.xyz + pagedLighting(vertex.xyz, vec3(0.0, 1.0, 0.0)), 1.0) * colour;
+    oPosition = vertex.xyz;
+    oNormal = vec3(0.0, 1.0, 0.0);
 #endif
 
 #ifdef FADETECH_ALPHA

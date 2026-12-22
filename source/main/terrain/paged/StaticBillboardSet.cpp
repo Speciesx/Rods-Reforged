@@ -77,9 +77,8 @@ mFadeInvisibleDist      (0.f)
       //Load vertex shader to align billboards to face the camera (if not loaded already)
       if (s_nSelfInstances == 0)
       {
-         // OpenGL 3+ / Vulkan: the unified shader (resources/paged/Sprite_vp.glsl), as BatchPage and GrassLoader
-         // use - the generated legacy GLSL below (gl_Vertex, gl_FrontColor...) only compiles on the old GL renderer
-         s_isUnifiedShader = !PagedD3D11::UnifiedShaderLanguage().empty();
+         // OpenGL 3+ / Vulkan: the unified shader (resources/paged/Sprite_vp.glsl) - the generated legacy GLSL below (gl_Vertex, gl_FrontColor...) only compiles on the old GL renderer
+         s_isUnifiedShader = !PagedD3D11::IsActive() && !PagedD3D11::UnifiedShaderLanguage().empty();
          if (s_isUnifiedShader)
          {
             s_spriteVp = "Paged_Unified_Sprite_vp";

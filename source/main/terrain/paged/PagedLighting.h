@@ -21,7 +21,7 @@
 
 #pragma once
 
-// Lighting of PagedGeometry vegetation (batched trees, grass) in its own vertex programs: the sun and the nearest
+// Lighting of PagedGeometry vegetation (batched trees, grass) in its own programs: the sun and the nearest
 // lights (vehicle headlights, terrain object lights). The formula lives in resources/paged/PagedLighting.glsl,
 // shared by the unified shaders and the generated HLSL/GLSL programs.
 
@@ -48,7 +48,7 @@ inline Ogre::String Source(bool hlsl)
         + "#include \"PagedLighting.glsl\"\n";
 }
 
-/// Preprocessor define for the unified shaders (BatchPage_vp.glsl, Grass_vp.glsl).
+/// Preprocessor define for the unified shaders (Default_fp.glsl).
 inline Ogre::String Defines()
 {
     return "PAGED_MAX_LIGHTS=" + Ogre::StringConverter::toString(MAX_LIGHTS) + ",";
@@ -58,7 +58,12 @@ inline Ogre::String Defines()
 inline void SetParameters(Ogre::Pass* pass)
 {
     using Ogre::GpuProgramParameters;
-    const Ogre::GpuProgramParametersSharedPtr& params = pass->getVertexProgramParameters();
+    // Lit per pixel by the unified shaders, per vertex by the generated ones
+    Ogre::GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();
+    if (pass->hasFragmentProgram() && pass->getFragmentProgramParameters()->_findNamedConstantDefinition("lightPosition") != nullptr)
+    {
+        params = pass->getFragmentProgramParameters();
+    }
     params->setNamedAutoConstant("lightPosition", GpuProgramParameters::ACT_LIGHT_POSITION_OBJECT_SPACE_ARRAY, MAX_LIGHTS);
     params->setNamedAutoConstant("lightDiffuseColour", GpuProgramParameters::ACT_DERIVED_LIGHT_DIFFUSE_COLOUR_ARRAY, MAX_LIGHTS);
     params->setNamedAutoConstant("lightAttenuation", GpuProgramParameters::ACT_LIGHT_ATTENUATION_ARRAY, MAX_LIGHTS);

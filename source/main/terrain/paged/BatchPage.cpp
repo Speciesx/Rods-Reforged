@@ -277,11 +277,11 @@ void BatchPage::_updateShaders()
 		const String unifiedLanguage = PagedD3D11::UnifiedShaderLanguage();
 		if (!unifiedLanguage.empty())
 		{
-			//OpenGL 3+ / Vulkan: the unified shader file (Vulkan compiles neither the generated legacy GLSL nor Cg)
+			//Direct3D 11 / OpenGL 3+ / Vulkan: the unified shader file, lit per pixel
 			String defines;
 			if (lightingEnabled)
 			{
-				defines += "LIGHTING," + PagedLighting::Defines();
+				defines += "LIGHTING,";
 			}
 			if (hasVertexColour)
 			{
@@ -465,11 +465,11 @@ void BatchPage::_updateShaders()
 			HighLevelGpuProgramPtr vertexShader = HighLevelGpuProgramManager::getSingleton().createProgram(
 				vertexProgName, ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME, shaderLanguage, GPT_VERTEX_PROGRAM);
 
-			vertexShader->setSource(PagedD3D11::IsActive() ? PagedD3D11::ConvertVertexSource(vertexProgSource) : vertexProgSource);
+			vertexShader->setSource(vertexProgSource);
 
 			if (shaderLanguage == "hlsl")
 			{
-				vertexShader->setParameter("target", PagedD3D11::VsTarget());
+				vertexShader->setParameter("target", "vs_2_0"); // for the loop over the lights (PagedLighting.glsl)
 				vertexShader->setParameter("entry_point", "main");
 			}
 			else if(shaderLanguage == "cg")
@@ -513,15 +513,16 @@ void BatchPage::_updateShaders()
                if (!pass->hasVertexProgram())
                {
                   pass->setVertexProgram(vertexProgName);
-                  if (PagedD3D11::IsActive())
-                  {
-                     PagedD3D11::ApplyFragmentProgram(pass);
-                  }
-                  else if (!unifiedLanguage.empty())
+                  if (!unifiedLanguage.empty())
                   {
                      // alpha test only for alpha rejecting materials (leaves); the fading itself blends
                      const bool isAlphaTested = pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
-                     if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, isAlphaTested ? "ALPHA_TEST," : ""))
+                     String defines = isAlphaTested ? "ALPHA_TEST," : "";
+                     if (lightingEnabled)
+                     {
+                        defines += "LIGHTING," + PagedLighting::Defines();
+                     }
+                     if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, defines))
                      {
                         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl does not compile, see the log", "BatchPage::_updateShaders()");
                      }
