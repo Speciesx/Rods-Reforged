@@ -1101,27 +1101,6 @@ bool WriteTextFile(std::string const& path, std::string const& text)
     return WriteBinaryFile(path, text.data(), text.size());
 }
 
-/// Grain around a base colour, so the layers can be told apart.
-bool WriteGroundTexture(std::string const& path, int r, int g, int b)
-{
-    const int size = 256;
-    std::vector<uint8_t> pixels(static_cast<size_t>(size) * size * 4);
-    uint32_t seed = static_cast<uint32_t>(r * 73856093 ^ g * 19349663 ^ b * 83492791);
-    for (size_t i = 0; i < static_cast<size_t>(size) * size; i++)
-    {
-        seed = seed * 1664525u + 1013904223u;
-        const int grain = static_cast<int>((seed >> 24) % 29) - 14;
-        pixels[i * 4 + 0] = static_cast<uint8_t>(Ogre::Math::Clamp(r + grain, 0, 255));
-        pixels[i * 4 + 1] = static_cast<uint8_t>(Ogre::Math::Clamp(g + grain, 0, 255));
-        pixels[i * 4 + 2] = static_cast<uint8_t>(Ogre::Math::Clamp(b + grain, 0, 255));
-        pixels[i * 4 + 3] = 12; // Specularity: the alpha channel is the specular map, a flat ground should hardly shine
-    }
-    Ogre::Image image;
-    image.loadDynamicImage(pixels.data(), size, size, 1, Ogre::PF_BYTE_RGBA);
-    image.save(path);
-    return true;
-}
-
 } // anonymous namespace
 
 std::string TerrainEditor::CreateFlatMap()
@@ -1145,17 +1124,22 @@ std::string TerrainEditor::CreateFlatMap()
     const float height = 0.1f; // Of the world height below: a hill can be dug down, too
     std::vector<uint16_t> raw(static_cast<size_t>(page_size) * page_size, static_cast<uint16_t>(height * 65535.f));
 
-    struct Layer { const char* file; int r, g, b; float size; };
-    const Layer layers[] = { {"flat_grass.png", 96, 130, 62, 10.f}, {"flat_sand.png", 190, 170, 120, 8.f},
-        {"flat_rock.png", 120, 118, 112, 12.f}, {"flat_dirt.png", 110, 80, 55, 8.f} };
+    // As many as OGRE's terrain material can hold next to 4 shadow maps (16 textures: 9 grounds, 2 with blend maps, 1 normal map).
+    // All with the same size: OGRE mixes up the sizes from the fifth layer on (TerrainSurface::updateParams()).
+    const std::vector<std::string> grounds = { "ground_grass.dds", "ground_sand.dds", "ground_rock.dds", "ground_dirt.dds",
+        "ground_drygrass.dds", "ground_forest.dds", "ground_gravel.dds", "ground_mud.dds", "ground_snow.dds" };
+    const float ground_size = 8.f; // Meters per repetition
 
     bool ok = true;
     try
     {
         ok = ok && WriteBinaryFile(path(name + ".raw"), raw.data(), raw.size() * sizeof(uint16_t));
-        for (Layer const& layer : layers)
+        App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::TERRAIN_EDITOR);
+        for (std::string const& ground : grounds) // Copied, so the map stays complete when it is passed on
         {
-            ok = ok && WriteGroundTexture(path(layer.file), layer.r, layer.g, layer.b);
+            const Ogre::String data = Ogre::ResourceGroupManager::getSingleton().openResource(
+                ground, ContentManager::ResourcePack::TERRAIN_EDITOR.resource_group_name)->getAsString();
+            ok = ok && WriteBinaryFile(path(ground), data.data(), data.size());
         }
 
         // Normal map with height in alpha: flat
@@ -1172,16 +1156,16 @@ std::string TerrainEditor::CreateFlatMap()
         std::vector<uint8_t> empty(256 * 256, 0);
         Ogre::Image blend;
         blend.loadDynamicImage(empty.data(), 256, 256, 1, Ogre::PF_L8);
-        for (int i = 1; i < 4; i++)
+        std::string page = fmt::format("{}.raw\n{}\n", name, grounds.size());
+        for (size_t i = 0; i < grounds.size(); i++)
         {
-            blend.save(path(fmt::format("flat_blend{}.png", i)));
-        }
-
-        std::string page = fmt::format("{}.raw\n4\n", name);
-        page += fmt::format("{}, {}, flat_normal.png\n", layers[0].size, layers[0].file);
-        for (int i = 1; i < 4; i++)
-        {
-            page += fmt::format("{}, {}, flat_normal.png, flat_blend{}.png, R, 1\n", layers[i].size, layers[i].file, i);
+            page += fmt::format("{}, {}, flat_normal.png", ground_size, grounds[i]);
+            if (i > 0) // The first one is the ground everywhere
+            {
+                blend.save(path(fmt::format("flat_blend{}.png", i)));
+                page += fmt::format(", flat_blend{}.png, R, 1", i);
+            }
+            page += "\n";
         }
         ok = ok && WriteTextFile(path(name + "-page-0-0.otc"), page);
 
@@ -1197,7 +1181,7 @@ std::string TerrainEditor::CreateFlatMap()
             "StartPosition = 512.0, {1}, 512.0\nCategoryID = 129\nVersion = 1\n\n[Objects]\n\n[Scripts]\n",
             name, height * 200.f + 1.f));
     }
-    catch (...) // OGRE could not write an image
+    catch (...) // Texture not found or image not written
     {
         RoR::HandleGenericException("Creating a flat map");
         ok = false;

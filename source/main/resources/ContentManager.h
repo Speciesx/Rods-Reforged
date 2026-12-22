@@ -67,6 +67,7 @@ public:
         static const ResourcePack RTSHADER;
         static const ResourcePack SCRIPTS;
         static const ResourcePack SOUNDS;
+        static const ResourcePack TERRAIN_EDITOR;
         static const ResourcePack TEXTURES;
 
         const char* name;

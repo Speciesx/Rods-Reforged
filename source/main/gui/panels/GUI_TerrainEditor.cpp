@@ -315,7 +315,8 @@ void TerrainEditorPanel::DrawPaintWindow()
         {
             ImGui::TextUnformatted(_LC("TerrainEditor", "Layers of this map"));
             const float em = ImGui::GetFontSize();
-            const float swatch = em * 3.f;
+            const bool compact = layers.size() > 5; // Name and note share a line
+            const float swatch = em * (compact ? 1.8f : 3.f);
             for (int i = 0; i < static_cast<int>(layers.size()); i++)
             {
                 ImGui::PushID(i);
@@ -336,7 +337,7 @@ void TerrainEditorPanel::DrawPaintWindow()
                 drawlist->AddText(ImVec2(max.x + em * 0.7f, min.y + em * 0.4f), white, LayerName(layers[i]).c_str());
                 const std::string note = (i == 0) ? std::string(_LC("TerrainEditor", "base layer"))
                     : selected ? std::string(_LC("TerrainEditor", "selected")) : std::string();
-                drawlist->AddText(ImVec2(max.x + em * 0.7f, min.y + em * 1.6f), ImGui::GetColorU32(ImGuiCol_TextDisabled), note.c_str());
+                drawlist->AddText(ImVec2(max.x + em * (compact ? 9.f : 0.7f), min.y + em * (compact ? 0.4f : 1.6f)), ImGui::GetColorU32(ImGuiCol_TextDisabled), note.c_str());
                 ImGui::PopID();
             }
         }

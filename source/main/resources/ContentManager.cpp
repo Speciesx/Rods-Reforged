@@ -97,6 +97,7 @@ DECLARE_RESOURCE_PACK( PSSM,                  "pssm",                 "PssmRG");
 DECLARE_RESOURCE_PACK( RTSHADER,              "rtshader",             "RtShaderRG");
 DECLARE_RESOURCE_PACK( SCRIPTS,               "scripts",              "ScriptsRG");
 DECLARE_RESOURCE_PACK( SOUNDS,                "sounds",               "SoundsRG");
+DECLARE_RESOURCE_PACK( TERRAIN_EDITOR,        "terrain_editor",       "TerrainEditorRG");
 DECLARE_RESOURCE_PACK( TEXTURES,              "textures",             "TexturesRG");
 DECLARE_RESOURCE_PACK( SKYX,                  "SkyX",                 "SkyXRG");
 
