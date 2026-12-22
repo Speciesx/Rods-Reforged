@@ -285,7 +285,8 @@ void RTSSManager::SetupRTSS()
         // The shader must know the splits - without them it samples only the first shadow map,
         // while the other splits are still rendered every frame (wasted) and distant shadows are missing.
         subRenderState->setParameter("split_points", pssmSetup->getSplitPoints());
-        subRenderState->setParameter("filter", Ogre::String(preset.filter));
+        shadow_filter = preset.filter;
+        subRenderState->setParameter("filter", shadow_filter);
         schemRenderState->addTemplateSubRenderState(subRenderState);
         m_shadow_srs = subRenderState; // removed again by the destructor (terrain reload)
         mShaderGenerator->invalidateScheme(Ogre::MSN_SHADERGEN);

@@ -81,6 +81,7 @@ public:
     static constexpr float CASTER_SLOPE_SCALE_BIAS = -6.f;
 
     Ogre::PSSMShadowCameraSetup* pssmSetup = nullptr;
+    Ogre::String shadow_filter = "pcf4"; //!< PCF filter of the shadow quality preset, for all receivers incl. terrain
 
 private:
     Ogre::RTShader::SubRenderState* m_shadow_srs = nullptr; //!< PSSM receiver stage in the RTSS scheme's render state

@@ -507,7 +507,15 @@ void TerrainGeometryManager::configureTerrainDefaults()
     // See https://ogrecave.github.io/ogre/api/13/class_ogre_1_1_r_t_shader_1_1_render_state.html#acb10ca9d88182aa3051086c5acee656f for light types 
     if (custom_mat.empty())
     {
-        static_cast<TerrainMaterialGeneratorA*>(terrainOptions->getDefaultMaterialGenerator().get())->getMainRenderState()->setLightCount(16);
+        Ogre::RTShader::RenderState* render_state = static_cast<TerrainMaterialGeneratorA*>(terrainOptions->getDefaultMaterialGenerator().get())->getMainRenderState();
+        render_state->setLightCount(16);
+
+        // The terrain has its own shadow receiver stage - same filter as for the other materials
+        Ogre::RTShader::SubRenderState* shadow_srs = render_state->getSubRenderState(Ogre::RTShader::SRS_SHADOW_MAPPING);
+        if (shadow_srs != nullptr)
+        {
+            shadow_srs->setParameter("filter", App::GetGameContext()->GetTerrain()->getRTSSManager()->shadow_filter);
+        }
     }
 
     terrainOptions->setLayerBlendMapSize   (m_spec->layer_blendmap_size);
