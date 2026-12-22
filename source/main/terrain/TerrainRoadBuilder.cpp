@@ -407,6 +407,20 @@ TerrainRoadBuilder::Handle TerrainRoadBuilder::FindSnapTarget(TerrainEditorInput
     {
         consider({m_road, (m_drag_point == 0) ? m_road->getNumPoints() - 1 : 0, true});
     }
+    else if (m_drag_point < 0 && m_road && m_road->getNumPoints() > 2) // The next piece could close it
+    {
+        const int other_end = m_builds_at_front ? m_road->getNumPoints() - 1 : 0;
+        if (IsEnd(m_road, other_end) && m_road->points[other_end]->joined_half_width <= 0.f)
+        {
+            consider({m_road, other_end, true});
+        }
+        if (target.road == m_road) // Without room for the bends a click on that end builds on from there
+        {
+            ProceduralObjectPtr ring = MakeRoad(CopyState(m_road));
+            this->CloseRing(ring, m_builds_at_front);
+            if (CountTightCurves(ring) > CountTightCurves(m_road)) { target = Handle(); }
+        }
+    }
     return target;
 }
 
@@ -536,6 +550,18 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
     if (!m_is_building || !m_road || input.shift || (!is_on_terrain && !m_snap_target.road && !m_junction_target.main))
         return;
 
+    if (m_snap_target.road == m_road)
+    {
+        ProceduralObjectPtr ring = MakeRoad(CopyState(m_road));
+        this->CloseRing(ring, m_builds_at_front);
+        const int last = ring->getNumPoints() - 1;
+        const std::vector<Segment> segments = GetSegments(ring);
+        m_preview.segments = Pick(segments, m_builds_at_front ? PointRange{1, 2} : PointRange{last - 1, last});
+        m_preview.snaps = true;
+        m_preview.is_possible = ProceduralManager::ComputeBlocks(ring).size() < MAX_BLOCKS;
+        return;
+    }
+
     // The points further away don't matter
     RoadState state = CopyState(m_road);
     const size_t count = state.points.size();
@@ -637,7 +663,13 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
     if (m_snap_target.road)
     {
         const Handle target = m_snap_target;
-        if (CanMerge(m_road, target.road))
+        if (target.road == m_road)
+        {
+            const RoadState before = CopyState(m_road);
+            this->CloseRing(m_road, m_builds_at_front);
+            this->Commit(m_road, before);
+        }
+        else if (CanMerge(m_road, target.road))
         {
             this->Merge(CopyState(m_road), m_builds_at_front, target, /*is_same_point:*/false);
         }
@@ -874,6 +906,19 @@ void TerrainRoadBuilder::AddPoint(ProceduralObjectPtr road, bool at_front, Vecto
         road->points.push_back(point);
         AlignPoints(road, road->getNumPoints() - 1);
     }
+}
+
+/// From the active end to the other one, both are the same corner then
+void TerrainRoadBuilder::CloseRing(ProceduralObjectPtr road, bool at_front) const
+{
+    ProceduralPointPtr other_end = at_front ? road->points.back() : road->points.front();
+    this->RoundCorner(*other_end.GetRef());
+    this->AddPoint(road, at_front, other_end->position);
+    ProceduralPointPtr added = at_front ? road->points.front() : road->points.back();
+    added->width = other_end->width;
+    added->bwidth = other_end->bwidth;
+    added->bheight = other_end->bheight;
+    added->curve_radius = other_end->curve_radius;
 }
 
 /// Between two points, on the centre line

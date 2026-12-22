@@ -183,6 +183,7 @@ private:
     void SelectRoad(ProceduralObjectPtr road, int point);
     int  GetActivePoint() const { return m_builds_at_front ? 0 : m_road->getNumPoints() - 1; }
     void AddPoint(ProceduralObjectPtr road, bool at_front, Ogre::Vector3 const& position, float joined_half_width = 0.f) const;
+    void CloseRing(ProceduralObjectPtr road, bool at_front) const;
     void InsertPoint(Handle const& piece, Ogre::Vector3 const& cursor);
     void DeletePoint(ProceduralObjectPtr road, int point);
     void ApplyType(ProceduralPoint& point) const;
