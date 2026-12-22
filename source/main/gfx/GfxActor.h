@@ -121,7 +121,10 @@ public:
     void                 UpdateNetLabels(float dt);
     void                 UpdateFlares(float dt, bool is_player);
 
-    void                 UpdateSnowCover(float dt) { m_snow_cover.Update(dt, m_simbuf.simbuf_snow, m_simbuf.simbuf_pos, m_simbuf.simbuf_orientation, m_simbuf.simbuf_aabb); }
+    void                 UpdateSnowCover(float dt, Ogre::Vector3 const& camera_position)
+    {
+        m_snow_cover.Update(dt, m_simbuf.simbuf_snow, m_simbuf.simbuf_pos, m_simbuf.simbuf_orientation, m_simbuf.simbuf_aabb, camera_position);
+    }
 
     // SimBuffers
 

@@ -37,7 +37,8 @@ namespace RoR {
 /// While there is snow on the vehicle, each of its materials gets one more pass, which draws the snow over the finished
 /// surface. This way it works with every material, also with own shaders (NiceMetal) and with extra passes for reflections.
 /// Snow lies on what faces up and has nothing above it. The latter comes from a height map of the vehicle, so that seats
-/// and dashboards stay clean. It's drawn again now and then, because doors, booms and wrecks move.
+/// and dashboards stay clean. It's drawn again now and then, because doors, booms and wrecks move. Close to the camera it's
+/// drawn in every frame: the body flexes all the time, and only then the map is exact enough for the gap below a windscreen.
 class SnowCover
 {
 public:
@@ -49,20 +50,24 @@ public:
     /// Call it when the entities have their shape for this frame
     /// @param amount 0 - 1
     /// @param bounds World coordinates
-    void Update(float dt, float amount, Ogre::Vector3 const& position, Ogre::Quaternion const& orientation, Ogre::AxisAlignedBox const& bounds);
+    void Update(float dt, float amount, Ogre::Vector3 const& position, Ogre::Quaternion const& orientation, Ogre::AxisAlignedBox const& bounds,
+        Ogre::Vector3 const& camera_position);
 
     /// Read by the shaders
     struct State
     {
         float            amount = 0.f;
         float            map_size = 1.f;   //!< Meters
+        float            tolerance = 0.f;  //!< Meters, see RoR_SnowCover()
         Ogre::Affine3    world_to_vehicle = Ogre::Affine3::IDENTITY;
         Ogre::TexturePtr map;
     };
 
 private:
-    static const int PIXELS = 256;               //!< See SHELTER_PIXELS in RoRLib_SnowCover.glsl
-    static constexpr float INTERVAL = 1.f;       //!< Seconds
+    static const int PIXELS = 512;               //!< See COVER_PIXELS in RoRLib_SnowCover.glsl
+    static constexpr float INTERVAL = 1.f;       //!< Seconds, for distant vehicles
+
+    static constexpr float NEAR_DISTANCE = 12.f; //!< Meters around the vehicle
 
     void AddPasses();
     void RemovePasses();

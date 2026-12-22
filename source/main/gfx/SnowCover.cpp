@@ -30,6 +30,7 @@
 #include <RTShaderSystem/OgreShaderProgramSet.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace Ogre;
 using namespace Ogre::RTShader;
@@ -111,14 +112,14 @@ public:
         }
         const Vector3 up = source->getViewMatrix().linear() * Vector3::UNIT_Y;
         m_up->setGpuParameter(Vector4(up.x, up.y, up.z, 0.f));
-        m_cover->setGpuParameter(Vector4(m_state->amount, 1.f / m_state->map_size, m_alpha_limit, 0.f));
+        m_cover->setGpuParameter(Vector4(m_state->amount, 1.f / m_state->map_size, m_alpha_limit, m_state->tolerance));
     }
 
 private:
     StatePtr            m_state;
     float               m_alpha_limit = 0.f;
     int                 m_map_unit = 0;
-    UniformParameterPtr m_cover;     //!< Amount, 1 / size of the map, alpha limit
+    UniformParameterPtr m_cover;     //!< Amount, 1 / size of the map, alpha limit, tolerance
     UniformParameterPtr m_up;        //!< In view space
     UniformParameterPtr m_to_map[3]; //!< Rows of a matrix
 };
@@ -231,7 +232,8 @@ void SnowCover::RemovePasses()
     }
 }
 
-void SnowCover::Update(float dt, float amount, Vector3 const& position, Quaternion const& orientation, AxisAlignedBox const& bounds)
+void SnowCover::Update(float dt, float amount, Vector3 const& position, Quaternion const& orientation, AxisAlignedBox const& bounds,
+    Vector3 const& camera_position)
 {
     if (!WetSurface::IsSupported())
         return;
@@ -257,11 +259,14 @@ void SnowCover::Update(float dt, float amount, Vector3 const& position, Quaterni
     }
 
     m_state->world_to_vehicle = Affine3(position, orientation).inverse();
+    const float radius = (bounds.getCenter() - position).length() + bounds.getHalfSize().length();
+    const float reach = Math::Clamp(std::ceil(2.f * radius) * 0.5f, 1.f, 50.f); // In steps, or the edges would crawl
+    const bool is_near = camera_position.squaredDistance(position) < Math::Sqr(reach + NEAR_DISTANCE);
+    m_state->tolerance = is_near ? 0.02f : 0.12f;
     m_time += dt;
-    if (m_time >= INTERVAL)
+    if (is_near || m_time >= INTERVAL)
     {
         m_time = 0.f;
-        const float reach = Math::Clamp((bounds.getCenter() - position).length() + bounds.getHalfSize().length(), 1.f, 50.f);
         m_state->map_size = 2.f * reach;
         m_map->Draw(position, orientation, 2.f * reach, reach, [this](Camera* camera, RenderQueue* queue)
             {

@@ -2002,6 +2002,7 @@ void RoR::GfxActor::UpdateSimDataBuffer()
     m_simbuf.simbuf_rotation = m_actor->getRotation();
     m_simbuf.simbuf_direction = m_actor->getDirection();
     m_simbuf.simbuf_orientation = m_actor->getOrientation();
+    m_simbuf.simbuf_orientation.normalise();
     m_simbuf.simbuf_snow = m_actor->m_weather.GetSnow();
     m_simbuf.simbuf_wheel_speed = m_actor->ar_wheel_speed;
     m_simbuf.simbuf_top_speed = m_actor->ar_top_speed;

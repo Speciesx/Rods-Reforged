@@ -426,7 +426,7 @@ void GfxScene::UpdateScene(float dt)
     PerfAdd(PERF_SCENE_TASK_WAIT, perf_task_wait);
     for (GfxActor* gfx_actor: m_all_gfx_actors)
     {
-        gfx_actor->UpdateSnowCover(dt); // All meshes are ready
+        gfx_actor->UpdateSnowCover(dt, App::GetCameraManager()->GetCamera()->getDerivedPosition()); // All meshes are ready
     }
 }
 
