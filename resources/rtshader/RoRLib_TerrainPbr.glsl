@@ -16,7 +16,28 @@
 
 #define TERRAIN_MIN_COVERAGE 0.0039 // 1/255
 #define TERRAIN_REFLECTANCE 0.04    // Of anything that isn't metal
+#define TERRAIN_MAX_HIGHLIGHT 5.0   // Of the sun in water: it may shine, but not turn whole puddles white
 #define TERRAIN_BUMP_LIGHT 3.0      // How much brighter than level ground a bump can be
+
+#ifdef TERRAIN_VARIATION
+// Dave Hoskins, "Hash without Sine"
+float RoR_Hash(in f32vec2 p)
+{
+    f32vec3 p3 = fract(f32vec3(p.x, p.y, p.x) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// Smooth random values from 0 to 1, one per unit
+float RoR_ValueNoise(in f32vec2 p)
+{
+    f32vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(RoR_Hash(cell), RoR_Hash(cell + vec2(1.0, 0.0)), f.x),
+               mix(RoR_Hash(cell + vec2(0.0, 1.0)), RoR_Hash(cell + vec2(1.0, 1.0)), f.x), f.y);
+}
+#endif
 
 // From the top layer down: `rest` is what the layers above leave visible. Hidden layers cost nothing.
 void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, in sampler2DArray ormTex,
@@ -30,11 +51,28 @@ void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, 
     f32vec2 dy = dFdy(uv0) * uvMul;
     TERRAIN_BRANCH if (weight >= TERRAIN_MIN_COVERAGE)
     {
-        f32vec3 uv = f32vec3(uv0 * uvMul, layer);
+        f32vec2 pos = uv0 * uvMul;
+#ifdef TERRAIN_VARIATION
+        // Hides the repetition: patches show the textures at different offsets. After Inigo Quilez, "Texture repetition"
+        float patchValue = (0.6 * RoR_ValueNoise(pos * 0.83) + 0.4 * RoR_ValueNoise(pos * 2.1 + 7.3)) * 8.0;
+        float index = floor(patchValue);
+        f32vec3 uv1 = f32vec3(pos + sin(vec2(3.0, 7.0) * (index + layer)), layer);
+        f32vec3 uv2 = f32vec3(pos + sin(vec2(3.0, 7.0) * (index + 1.0 + layer)), layer);
+        vec3 colour1 = TERRAIN_SAMPLE(colourTex, uv1, dx, dy).rgb;
+        vec3 colour2 = TERRAIN_SAMPLE(colourTex, uv2, dx, dy).rgb;
+        float blend = smoothstep(0.25, 0.75, patchValue - index - 0.25 * dot(colour1 - colour2, vec3_splat(1.0))); // Along the pattern
+        float brightness = 0.86 + 0.28 * (0.6 * RoR_ValueNoise(pos * 0.11 + layer) + 0.4 * RoR_ValueNoise(pos * 0.37));
+
+        vec2 n = mix(TERRAIN_SAMPLE(normalTex, uv1, dx, dy).xy, TERRAIN_SAMPLE(normalTex, uv2, dx, dy).xy, blend) * 2.0 - 1.0;
+        colour += vec4(mix(colour1, colour2, blend) * brightness, 1.0) * weight;
+        orm += mix(TERRAIN_SAMPLE(ormTex, uv1, dx, dy).rgb, TERRAIN_SAMPLE(ormTex, uv2, dx, dy).rgb, blend) * weight;
+#else
+        f32vec3 uv = f32vec3(pos, layer);
         vec2 n = TERRAIN_SAMPLE(normalTex, uv, dx, dy).xy * 2.0 - 1.0;
         colour += vec4(TERRAIN_SAMPLE(colourTex, uv, dx, dy).rgb, 1.0) * weight;
-        normal += vec3(n, sqrt(saturate(1.0 - dot(n, n)))) * weight;
         orm += TERRAIN_SAMPLE(ormTex, uv, dx, dy).rgb * weight;
+#endif
+        normal += vec3(n, sqrt(saturate(1.0 - dot(n, n)))) * weight;
     }
 }
 
@@ -123,7 +161,7 @@ void RoR_TerrainLighting(
             vec3 fresnel = f0 + (vec3_splat(1.0) - f0) * pow(1.0 - LoH, 5.0);
             vec3 incoming = lightColour[i].rgb * (NoL * atten);
             diffuse += incoming;
-            specular += min(incoming, vec3_splat(NoL * atten)) * fresnel * min(a2 / (d * d) * shadowing, 16.0);
+            specular += min(incoming, vec3_splat(NoL * atten)) * fresnel * min(a2 / (d * d) * shadowing, TERRAIN_MAX_HIGHLIGHT);
         }
     }
     result = vec4(albedo * (1.0 - surface.z) * saturate(diffuse) + specular, 1.0);

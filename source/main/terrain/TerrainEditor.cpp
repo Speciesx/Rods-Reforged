@@ -1422,27 +1422,25 @@ std::string TerrainEditor::CreateFlatMap()
     // 1 normal map). All with the same size: OGRE mixes up the sizes from the fifth layer on (TerrainSurface::updateParams()).
     // The physically based ones have two more textures each, see `TerrainPbrMaterial`.
     const bool is_pbr = App::sim_editor_pbr_ground->getBool();
-    const std::vector<std::string> grounds = { "grass", "sand", "rock", "dirt", "drygrass", "forest", "gravel", "mud", "snow" };
-    const float ground_size = 8.f; // Meters per repetition
+    struct Ground { const char* name; float pbr_size; };
+    const std::vector<Ground> grounds = { { "grass", 4.f }, { "sand", 4.f }, { "rock", 4.f }, { "dirt", 4.f }, { "drygrass", 4.f },
+        { "forest", 6.f }, { "gravel", 6.f }, { "mud", 4.f }, { "snow", 4.f } }; // Meters per repetition
+    const float usual_size = 8.f;
 
     bool ok = true;
     try
     {
         ok = ok && WriteBinaryFile(path(name + ".raw"), raw.data(), raw.size() * sizeof(uint16_t));
         App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::TERRAIN_EDITOR);
-        std::vector<std::string> textures;
-        for (std::string const& ground : grounds)
+        if (!is_pbr) // Too big for a copy in every map, and only this game can show them anyway
         {
-            if (is_pbr)
-                textures.insert(textures.end(), { fmt::format("pbr_{}.dds", ground), fmt::format("pbr_{}_n.dds", ground), fmt::format("pbr_{}_orm.dds", ground) });
-            else
-                textures.push_back(fmt::format("ground_{}.dds", ground));
-        }
-        for (std::string const& texture : textures) // Copied, so the map stays complete when it is passed on
-        {
-            const Ogre::String data = Ogre::ResourceGroupManager::getSingleton().openResource(
-                texture, ContentManager::ResourcePack::TERRAIN_EDITOR.resource_group_name)->getAsString();
-            ok = ok && WriteBinaryFile(path(texture), data.data(), data.size());
+            for (Ground const& ground : grounds) // Copied, so the map stays complete when it is passed on
+            {
+                const std::string texture = fmt::format("ground_{}.dds", ground.name);
+                const Ogre::String data = Ogre::ResourceGroupManager::getSingleton().openResource(
+                    texture, ContentManager::ResourcePack::TERRAIN_EDITOR.resource_group_name)->getAsString();
+                ok = ok && WriteBinaryFile(path(texture), data.data(), data.size());
+            }
         }
 
         // Empty blend maps for the layers that can be painted
@@ -1458,11 +1456,11 @@ std::string TerrainEditor::CreateFlatMap()
                 blend.save(path(blend_map));
             }
             if (is_pbr)
-                page += fmt::format("{0}, pbr_{1}.dds, pbr_{1}_n.dds, {2}, R, 1, pbr_{1}_orm.dds", ground_size, grounds[i], blend_map);
+                page += fmt::format("{0}, pbr_{1}.dds, pbr_{1}_n.dds, {2}, R, 1, pbr_{1}_orm.dds", grounds[i].pbr_size, grounds[i].name, blend_map);
             else if (i > 0)
-                page += fmt::format("{}, ground_{}.dds, , {}, R, 1", ground_size, grounds[i], blend_map);
+                page += fmt::format("{}, ground_{}.dds, , {}, R, 1", usual_size, grounds[i].name, blend_map);
             else
-                page += fmt::format("{}, ground_{}.dds", ground_size, grounds[i]);
+                page += fmt::format("{}, ground_{}.dds", usual_size, grounds[i].name);
             page += "\n";
         }
         ok = ok && WriteTextFile(path(name + "-page-0-0.otc"), page);

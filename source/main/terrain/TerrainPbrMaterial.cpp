@@ -19,6 +19,7 @@
 #include "TerrainPbrMaterial.h"
 
 #include "Application.h"
+#include "ContentManager.h"
 
 #include <Ogre.h>
 #include <RTShaderSystem/OgreRTShaderSystem.h>
@@ -85,6 +86,10 @@ public:
         vs_program->addDependency("FFPLib_Transform");
         ps_program->addDependency("RoRLib_TerrainPbr");
         ps_program->addPreprocessorDefines("LIGHT_COUNT=" + std::to_string(m_light_count));
+        if (App::gfx_ground_variation->getBool())
+        {
+            ps_program->addPreprocessorDefines("TERRAIN_VARIATION");
+        }
 
         // Vertex shader
         ParameterPtr vs_position = vs_main->getLocalParameter(Parameter::SPC_POSITION_OBJECT_SPACE); // If decompressed
@@ -229,6 +234,9 @@ void TerrainPbrMaterial::LoadLayers(OTCDocument const& spec, std::string const& 
         throw std::runtime_error("the render system has no texture arrays");
     }
 
+    // Maps of the terrain editor use the ground textures of the game
+    App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::TERRAIN_EDITOR);
+
     for (OTCPage const& page : spec.pages)
     {
         if (CountTextures(page.num_layers) > OGRE_MAX_TEXTURE_LAYERS)
@@ -265,14 +273,20 @@ TerrainPbrMaterial::~TerrainPbrMaterial()
     }
 }
 
+/// The terrain's own textures come first, the others are part of the game
+static std::string FindGroupOfTexture(std::string const& file, std::string const& terrain_group)
+{
+    ResourceGroupManager& groups = ResourceGroupManager::getSingleton();
+    return groups.resourceExists(terrain_group, file) ? terrain_group : groups.findGroupContainingResource(file);
+}
+
 void TerrainPbrMaterial::LoadArray(TextureKind kind, std::string const& resource_group)
 {
     std::vector<Image> images(m_layers.size());
     for (size_t i = 0; i < m_layers.size(); i++)
     {
         std::string const& file = m_layers[i].files[kind];
-        ResourceGroupManager& groups = ResourceGroupManager::getSingleton();
-        images[i].load(file, groups.resourceExists(resource_group, file) ? resource_group : groups.findGroupContainingResource(file));
+        images[i].load(file, FindGroupOfTexture(file, resource_group));
 
         Image const& first = images[0];
         const bool is_compressed = PixelUtil::isCompressed(images[i].getFormat());
@@ -336,6 +350,28 @@ void TerrainPbrMaterial::requestOptions(Ogre::Terrain* terrain)
 
 Ogre::MaterialPtr TerrainPbrMaterial::GenerateUsualMaterial(const Ogre::Terrain* terrain)
 {
+    // OGRE only looks for the textures in the resource group of the terrain
+    String const& group = terrain->_getDerivedResourceGroup();
+    for (uint8 layer = 0; layer < terrain->getLayerCount(); layer++)
+    {
+        String const& file = terrain->getLayerTextureName(layer, 0);
+        if (file.empty() || TextureManager::getSingleton().resourceExists(file, group)
+            || ResourceGroupManager::getSingleton().resourceExists(group, file))
+        {
+            continue;
+        }
+        try
+        {
+            Image image;
+            image.load(file, FindGroupOfTexture(file, group));
+            TextureManager::getSingleton().loadImage(file, group, image);
+        }
+        catch (std::exception const& e) // Also OGRE's
+        {
+            LOG(fmt::format("[RoR|Terrain] Ground texture '{}' not loaded: {}", file, e.what()));
+        }
+    }
+
     MaterialPtr material = TerrainMaterialGeneratorA::generate(terrain);
     if (material) { material->setSpecular(ColourValue::Black); } // The colour textures have no gloss in the alpha channel
     return material;

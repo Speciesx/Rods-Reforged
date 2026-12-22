@@ -451,6 +451,11 @@ void GameSettings::DrawGraphicsSettings()
     DrawGCombo(App::gfx_vegetation_mode, _LC("GameSettings", "Vegetation density"),
         m_combo_items_vegetation.c_str());
 
+    DrawGCheckbox(App::gfx_ground_variation, _LC("GameSettings", "Hide repeating ground textures (next terrain load)"));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("%s", _LC("GameSettings", "Only on maps with PBR ground. Switch off to gain some performance."));
+    }
     DrawGCheckbox(App::gfx_static_objects, _LC("GameSettings", "Batch static terrain objects (next terrain load)"));
     DrawGFloatSlider(App::gfx_lod_range, _LC("GameSettings", "LOD range factor"), 0.5f, 5.f);
     if (ImGui::IsItemHovered())

@@ -821,6 +821,7 @@ extern CVar* gfx_envmap_rate;
 extern CVar* gfx_skidmarks_mode;
 extern CVar* gfx_sight_range;
 extern CVar* gfx_lod_range;
+extern CVar* gfx_ground_variation;        //!< Physically based ground: hide the repetition of the textures (costs twice the texture reads)
 extern CVar* gfx_static_objects;
 extern CVar* gfx_camera_height;
 extern CVar* gfx_fov_external;
