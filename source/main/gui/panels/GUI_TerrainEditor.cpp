@@ -122,6 +122,10 @@ static void Hint(const char* key, const char* action, bool first = false)
 static std::string LayerName(std::string const& texture)
 {
     std::string name = texture.substr(0, texture.find_last_of('.'));
+    if (name.rfind("pbr_", 0) == 0) // Those of `TerrainEditor::CreateFlatMap()`
+    {
+        name.erase(0, 4);
+    }
     for (const char* suffix : { "_diffusespecular", "_diffuse", "_specular" })
     {
         const size_t pos = name.rfind(suffix);
@@ -1124,6 +1128,11 @@ bool TerrainEditorPanel::DrawMapMenu()
     {
         this->RequestNewMap();
         return true;
+    }
+    DrawGCheckbox(App::sim_editor_pbr_ground, _LC("TerrainEditor", "New maps with PBR ground"));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("%s", _LC("TerrainEditor", "Ground with depth, roughness and wet spots. Needs a bit more graphics power.\nMaps made before keep their ground."));
     }
     if (MenuItem(_LC("TerrainEditor", "Load map ...")))
     {

@@ -1,0 +1,418 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "TerrainPbrMaterial.h"
+
+#include "Application.h"
+
+#include <Ogre.h>
+#include <RTShaderSystem/OgreRTShaderSystem.h>
+#include <RTShaderSystem/OgreShaderFFPRenderState.h>
+#include <RTShaderSystem/OgreShaderFunction.h>
+#include <RTShaderSystem/OgreShaderProgram.h>
+#include <RTShaderSystem/OgreShaderProgramSet.h>
+#include <Terrain/OgreTerrain.h>
+
+#include <algorithm>
+#include <stdexcept>
+
+using namespace Ogre;
+using namespace Ogre::RTShader;
+using namespace RoR;
+
+static const char* SURFACE_TYPE = "RoRTerrainPbrSurface";
+static const char* MATERIAL_KEY = "RoRTerrainPbrMaterial";
+
+/// Blends the layers and lights the result. OGRE's stages for transform, shadows and fog are used around it.
+class TerrainPbrSurface: public SubRenderState
+{
+public:
+    const String& getType() const override { static const String type = SURFACE_TYPE; return type; }
+    int getExecutionOrder() const override { return FFP_LIGHTING; } // After the shadows
+    void copyFrom(const SubRenderState& rhs) override {}
+
+    bool preAddToRenderState(const RenderState* render_state, Pass* src_pass, Pass* dst_pass) override
+    {
+        m_terrain = any_cast<const Ogre::Terrain*>(src_pass->getUserObjectBindings().getUserAny("Terrain"));
+        m_material = any_cast<TerrainPbrMaterial const*>(src_pass->getUserObjectBindings().getUserAny(MATERIAL_KEY));
+        m_light_count = render_state->getLightCount();
+        m_first_unit = static_cast<int>(dst_pass->getNumTextureUnitStates());
+
+        SamplerPtr clamped = TextureManager::getSingleton().createSampler();
+        clamped->setAddressingMode(TAM_CLAMP);
+        clamped->setFiltering(FT_MIP, FO_NONE);
+        auto add_unit = [dst_pass](TexturePtr const& texture)
+        {
+            TextureUnitState* unit = dst_pass->createTextureUnitState();
+            unit->setTexture(texture);
+            return unit;
+        };
+        add_unit(m_terrain->getTerrainNormalMap())->setSampler(clamped);
+        for (TexturePtr const& blend_texture : m_terrain->getBlendTextures())
+        {
+            add_unit(blend_texture)->setSampler(clamped);
+        }
+        for (int kind = 0; kind < TerrainPbrMaterial::TEXTURE_KIND_COUNT; kind++)
+        {
+            add_unit(m_material->GetTextureArray(static_cast<TerrainPbrMaterial::TextureKind>(kind)));
+        }
+        return true;
+    }
+
+    bool createCpuSubPrograms(ProgramSet* program_set) override
+    {
+        static const Operand::OpMask CHANNELS[4] = { Operand::OPM_X, Operand::OPM_Y, Operand::OPM_Z, Operand::OPM_W };
+
+        Program* vs_program = program_set->getCpuProgram(GPT_VERTEX_PROGRAM);
+        Program* ps_program = program_set->getCpuProgram(GPT_FRAGMENT_PROGRAM);
+        Function* vs_main = vs_program->getMain();
+        Function* ps_main = ps_program->getMain();
+        vs_program->addDependency("FFPLib_Transform");
+        ps_program->addDependency("RoRLib_TerrainPbr");
+        ps_program->addPreprocessorDefines("LIGHT_COUNT=" + std::to_string(m_light_count));
+
+        // Vertex shader
+        ParameterPtr vs_position = vs_main->getLocalParameter(Parameter::SPC_POSITION_OBJECT_SPACE); // If decompressed
+        if (!vs_position) { vs_position = vs_main->resolveInputParameter(Parameter::SPC_POSITION_OBJECT_SPACE); }
+        ParameterPtr vs_view_position = vs_main->resolveOutputParameter(Parameter::SPC_POSITION_VIEW_SPACE);
+        vs_main->getStage(FFP_VS_LIGHTING).callFunction("FFP_Transform",
+            vs_program->resolveParameter(GpuProgramParameters::ACT_WORLDVIEW_MATRIX), vs_position, vs_view_position);
+
+        // Pixel shader: textures in the order of the units
+        ParameterPtr view_position = ps_main->resolveInputParameter(vs_view_position);
+        ParameterPtr uv = ps_main->resolveInputParameter(vs_main->resolveOutputParameter(Parameter::SPC_TEXTURE_COORDINATE0, GCT_FLOAT2));
+        uv->setHighP(true);
+        int unit = m_first_unit;
+        UniformParameterPtr global_normal = ps_program->resolveParameter(GCT_SAMPLER2D, "globalNormal", unit++);
+        std::vector<UniformParameterPtr> blend_textures;
+        for (size_t i = 0; i < m_terrain->getBlendTextures().size(); i++)
+        {
+            blend_textures.push_back(ps_program->resolveParameter(GCT_SAMPLER2D, "blendTex", unit++));
+        }
+        UniformParameterPtr colour_array = ps_program->resolveParameter(GCT_SAMPLER2DARRAY, "colourArray", unit++);
+        UniformParameterPtr normal_array = ps_program->resolveParameter(GCT_SAMPLER2DARRAY, "normalArray", unit++);
+        UniformParameterPtr orm_array = ps_program->resolveParameter(GCT_SAMPLER2DARRAY, "ormArray", unit++);
+
+        auto stage = ps_main->getStage(FFP_PS_COLOUR_BEGIN + 1); // After the shadows
+        std::vector<ParameterPtr> weights;
+        for (size_t i = 0; i < blend_textures.size(); i++)
+        {
+            weights.push_back(ps_main->resolveLocalParameter(GCT_FLOAT4, "blendWeight" + std::to_string(i)));
+            stage.sampleTexture(blend_textures[i], uv, weights.back());
+        }
+
+        ParameterPtr rest = ps_main->resolveLocalParameter(GCT_FLOAT1, "rest");
+        ParameterPtr colour = ps_main->resolveLocalParameter(GCT_FLOAT4, "layerColour");
+        ParameterPtr layer_normal = ps_main->resolveLocalParameter(GCT_FLOAT3, "layerNormal");
+        ParameterPtr orm = ps_main->resolveLocalParameter(GCT_FLOAT3, "layerOrm");
+        stage.assign(1.f, rest);
+        stage.assign(Vector4::ZERO, colour);
+        stage.assign(Vector3::ZERO, layer_normal);
+        stage.assign(Vector3::ZERO, orm);
+
+        const int num_layers = m_terrain->getLayerCount();
+        m_uv_multipliers.clear();
+        for (int i = 0; i < num_layers; i += 4)
+        {
+            m_uv_multipliers.push_back(ps_program->resolveParameter(GCT_FLOAT4, "uvMul"));
+        }
+        for (int layer = num_layers - 1; layer >= 0; layer--)
+        {
+            // Each layer covers those below it, the first one is everywhere
+            const Operand coverage = (layer == 0) ? In(1.f) : In(weights[(layer - 1) / 4]).mask(CHANNELS[(layer - 1) % 4]);
+            stage.callFunction("RoR_TerrainLayer", { In(colour_array), In(normal_array), In(orm_array), In(uv),
+                In(m_uv_multipliers[layer / 4]).mask(CHANNELS[layer % 4]), In(static_cast<float>(m_material->GetSlice(m_terrain, layer))),
+                coverage, InOut(rest), InOut(colour), InOut(layer_normal), InOut(orm) });
+        }
+
+        ParameterPtr view_normal = ps_main->resolveLocalParameter(Parameter::SPC_NORMAL_VIEW_SPACE);
+        stage.callFunction("RoR_TerrainNormal", { In(global_normal), In(uv),
+            In(ps_program->resolveParameter(GpuProgramParameters::ACT_NORMAL_MATRIX)), In(layer_normal), Out(view_normal) });
+
+        std::vector<Operand> lighting;
+        if (ParameterPtr shadow_factor = ps_main->getLocalParameter("lShadowFactor"))
+        {
+            lighting.push_back(In(shadow_factor));
+        }
+        for (ParameterPtr const& parameter : { colour, orm, view_normal, view_position })
+        {
+            lighting.push_back(In(parameter));
+        }
+        lighting.push_back(In(ps_program->resolveParameter(GpuProgramParameters::ACT_DERIVED_SCENE_COLOUR)));
+        for (GpuProgramParameters::AutoConstantType type : {
+            GpuProgramParameters::ACT_LIGHT_POSITION_VIEW_SPACE_ARRAY, GpuProgramParameters::ACT_LIGHT_DIFFUSE_COLOUR_POWER_SCALED_ARRAY,
+            GpuProgramParameters::ACT_LIGHT_ATTENUATION_ARRAY, GpuProgramParameters::ACT_LIGHT_DIRECTION_VIEW_SPACE_ARRAY,
+            GpuProgramParameters::ACT_SPOTLIGHT_PARAMS_ARRAY })
+        {
+            lighting.push_back(In(ps_program->resolveParameter(type, m_light_count)));
+        }
+        lighting.push_back(Out(ps_main->resolveOutputParameter(Parameter::SPC_COLOR_DIFFUSE)));
+        stage.callFunction("RoR_TerrainLighting", lighting);
+        return true;
+    }
+
+    void UpdateLayerSizes()
+    {
+        const int num_layers = m_terrain->getLayerCount();
+        for (size_t i = 0; i < m_uv_multipliers.size(); i++)
+        {
+            Vector4 multipliers = Vector4::ZERO;
+            for (int channel = 0; channel < 4 && static_cast<int>(i) * 4 + channel < num_layers; channel++)
+            {
+                multipliers[channel] = m_terrain->getLayerUVMultiplier(static_cast<uint8>(i * 4 + channel));
+            }
+            m_uv_multipliers[i]->setGpuParameter(multipliers);
+        }
+    }
+
+private:
+    const Ogre::Terrain*             m_terrain = nullptr;
+    TerrainPbrMaterial const*        m_material = nullptr;
+    int                              m_light_count = 0;
+    int                              m_first_unit = 0;
+    std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
+};
+
+class TerrainPbrSurfaceFactory: public SubRenderStateFactory
+{
+public:
+    const String& getType() const override { static const String type = SURFACE_TYPE; return type; }
+protected:
+    SubRenderState* createInstanceImpl() override { return OGRE_NEW TerrainPbrSurface(); }
+};
+
+// ----------------------------------------------------------------------------
+
+static const int MAX_SHADOW_MAPS = 4; // See `RTSSManager::SetupRTSS()`
+
+static int CountTextures(int num_layers)
+{
+    return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each
+}
+
+TerrainPbrMaterial::TerrainPbrMaterial(OTCDocument const& spec, std::string const& resource_group)
+{
+    this->setLightmapEnabled(false);
+    this->setCompositeMapEnabled(false);
+    try
+    {
+        this->LoadLayers(spec, resource_group);
+        LOG(fmt::format("[RoR|Terrain] Physically based ground with {} textures of each kind", m_layers.size()));
+    }
+    catch (std::exception const& e) // Also OGRE's
+    {
+        LOG(fmt::format("[RoR|Terrain] Physically based ground not possible, using the usual material: {}", e.what()));
+        m_has_failed = true;
+    }
+}
+
+void TerrainPbrMaterial::LoadLayers(OTCDocument const& spec, std::string const& resource_group)
+{
+    if (!Root::getSingleton().getRenderSystem()->getCapabilities()->hasCapability(RSC_TEXTURE_2D_ARRAY))
+    {
+        throw std::runtime_error("the render system has no texture arrays");
+    }
+
+    for (OTCPage const& page : spec.pages)
+    {
+        if (CountTextures(page.num_layers) > OGRE_MAX_TEXTURE_LAYERS)
+        {
+            throw std::runtime_error(fmt::format("{} layers are too many", page.num_layers));
+        }
+        for (OTCLayer const& layer : page.layers)
+        {
+            const LayerTextures textures = { { layer.diffusespecular_filename, layer.normalheight_filename, layer.orm_filename } };
+            if (std::any_of(std::begin(textures.files), std::end(textures.files), [](std::string const& file) { return file.empty(); }))
+            {
+                throw std::runtime_error(fmt::format("layer '{}' needs a colour, normal and occlusion/roughness/metal texture", textures.files[COLOUR]));
+            }
+            const bool is_known = std::any_of(m_layers.begin(), m_layers.end(),
+                [&textures](LayerTextures const& other) { return other.files[COLOUR] == textures.files[COLOUR]; });
+            if (!is_known) { m_layers.push_back(textures); }
+        }
+    }
+    if (m_layers.empty())
+    {
+        throw std::runtime_error("the terrain has no layers");
+    }
+    for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++)
+    {
+        this->LoadArray(static_cast<TextureKind>(kind), resource_group);
+    }
+}
+
+TerrainPbrMaterial::~TerrainPbrMaterial()
+{
+    for (TexturePtr& texture : m_arrays)
+    {
+        if (texture && TextureManager::getSingletonPtr()) { TextureManager::getSingleton().remove(texture); }
+    }
+}
+
+void TerrainPbrMaterial::LoadArray(TextureKind kind, std::string const& resource_group)
+{
+    std::vector<Image> images(m_layers.size());
+    for (size_t i = 0; i < m_layers.size(); i++)
+    {
+        std::string const& file = m_layers[i].files[kind];
+        ResourceGroupManager& groups = ResourceGroupManager::getSingleton();
+        images[i].load(file, groups.resourceExists(resource_group, file) ? resource_group : groups.findGroupContainingResource(file));
+
+        Image const& first = images[0];
+        const bool is_compressed = PixelUtil::isCompressed(images[i].getFormat());
+        if (is_compressed != PixelUtil::isCompressed(first.getFormat())
+            || (is_compressed && (images[i].getFormat() != first.getFormat() || images[i].getWidth() != first.getWidth()
+                || images[i].getHeight() != first.getHeight() || images[i].getNumMipmaps() != first.getNumMipmaps())))
+        {
+            throw std::runtime_error(fmt::format("'{}' has another size, format or number of mipmaps than '{}'", file, m_layers[0].files[kind]));
+        }
+        if (!is_compressed && (images[i].getWidth() != first.getWidth() || images[i].getHeight() != first.getHeight()))
+        {
+            images[i].resize(static_cast<ushort>(first.getWidth()), static_cast<ushort>(first.getHeight()));
+        }
+    }
+
+    // Compressed textures must bring their mipmaps along
+    Image const& first = images[0];
+    const bool is_compressed = PixelUtil::isCompressed(first.getFormat());
+    static int counter = 0;
+    m_arrays[kind] = TextureManager::getSingleton().createManual(
+        fmt::format("RoR/TerrainPbr/{}", counter++), RGN_DEFAULT, TEX_TYPE_2D_ARRAY,
+        first.getWidth(), first.getHeight(), static_cast<uint>(images.size()),
+        is_compressed ? static_cast<int>(first.getNumMipmaps()) : static_cast<int>(MIP_UNLIMITED),
+        is_compressed ? first.getFormat() : PF_BYTE_RGBA,
+        is_compressed ? TU_STATIC_WRITE_ONLY : (TU_STATIC_WRITE_ONLY | TU_AUTOMIPMAP));
+
+    const uint32 num_mipmaps = is_compressed ? std::min(m_arrays[kind]->getNumMipmaps(), first.getNumMipmaps()) : 0;
+    for (uint32 mipmap = 0; mipmap <= num_mipmaps; mipmap++)
+    {
+        HardwarePixelBufferSharedPtr const& buffer = m_arrays[kind]->getBuffer(0, mipmap);
+        for (uint32 i = 0; i < images.size(); i++)
+        {
+            buffer->blitFromMemory(images[i].getPixelBox(0, mipmap), Box(0, 0, i, buffer->getWidth(), buffer->getHeight(), i + 1));
+        }
+    }
+}
+
+int TerrainPbrMaterial::GetSlice(const Ogre::Terrain* terrain, int layer) const
+{
+    std::string const& file = terrain->getLayerTextureName(static_cast<uint8>(layer), 0);
+    for (size_t i = 0; i < m_layers.size(); i++)
+    {
+        if (m_layers[i].files[COLOUR] == file) { return static_cast<int>(i); }
+    }
+    return 0;
+}
+
+Ogre::uint8 TerrainPbrMaterial::getMaxLayers(const Ogre::Terrain* terrain) const
+{
+    int num_layers = 1;
+    while (CountTextures(num_layers + 1) <= OGRE_MAX_TEXTURE_LAYERS) { num_layers++; }
+    return static_cast<Ogre::uint8>(num_layers);
+}
+
+void TerrainPbrMaterial::requestOptions(Ogre::Terrain* terrain)
+{
+    TerrainMaterialGeneratorA::requestOptions(terrain);
+    terrain->_setCompositeMapRequired(false);
+    terrain->_setLightMapRequired(false);
+}
+
+Ogre::MaterialPtr TerrainPbrMaterial::GenerateUsualMaterial(const Ogre::Terrain* terrain)
+{
+    MaterialPtr material = TerrainMaterialGeneratorA::generate(terrain);
+    if (material) { material->setSpecular(ColourValue::Black); } // The colour textures have no gloss in the alpha channel
+    return material;
+}
+
+Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
+{
+    if (m_has_failed)
+        return this->GenerateUsualMaterial(terrain);
+
+    ShaderGenerator& shader_generator = ShaderGenerator::getSingleton();
+    static SubRenderStateFactory* factory = new TerrainPbrSurfaceFactory();
+    if (!shader_generator.getSubRenderStateFactory(SURFACE_TYPE)) // The shader generator might have been created again
+    {
+        shader_generator.addSubRenderStateFactory(factory);
+    }
+
+    MaterialPtr material = terrain->_getMaterial();
+    if (!material) { material = MaterialManager::getSingleton().getByName(terrain->getMaterialName()); }
+    if (!material) { material = MaterialManager::getSingleton().create(terrain->getMaterialName(), terrain->_getDerivedResourceGroup()); }
+    material->removeAllTechniques();
+
+    PSSMShadowCameraSetup* pssm = static_cast<SM2Profile*>(this->getActiveProfile())->getReceiveDynamicShadowsPSSM();
+    const bool has_shadows = pssm && this->getReceiveDynamicShadowsEnabled() && terrain->getSceneManager()->isShadowTechniqueTextureBased();
+    material->setReceiveShadows(has_shadows);
+
+    Pass* pass = material->createTechnique()->createPass();
+    pass->getUserObjectBindings().setUserAny("Terrain", terrain); // Read by OGRE's stages, too
+    pass->getUserObjectBindings().setUserAny(MATERIAL_KEY, static_cast<TerrainPbrMaterial const*>(this));
+
+    TargetRenderStatePtr render_state = std::make_shared<TargetRenderState>();
+    try
+    {
+        // The settings are made to the template of the base class
+        RenderState const& settings = *this->getMainRenderState();
+        render_state->setLightCount(settings.getLightCount());
+        RenderState stages;
+        stages.addTemplateSubRenderStates({ "TerrainTransform", SURFACE_TYPE, SRS_FOG });
+        if (has_shadows)
+        {
+            SubRenderState* shadows = shader_generator.createSubRenderState(SRS_SHADOW_MAPPING);
+            shadows->copyFrom(*settings.getSubRenderState(SRS_SHADOW_MAPPING));
+            PSSMShadowCameraSetup::SplitPointList const& splits = pssm->getSplitPoints();
+            shadows->setParameter("split_points", std::vector<float>(splits.begin(), splits.end()));
+            stages.addTemplateSubRenderState(shadows);
+        }
+        render_state->link(stages, pass, pass);
+        render_state->acquirePrograms(pass);
+        material->load();
+        for (GpuProgramType type : { GPT_VERTEX_PROGRAM, GPT_FRAGMENT_PROGRAM })
+        {
+            GpuProgramPtr const& program = pass->getGpuProgram(type);
+            if (!program || program->hasCompileError() || !program->isSupported())
+            {
+                throw std::runtime_error("the shader doesn't compile");
+            }
+        }
+    }
+    catch (std::exception const& e) // Also OGRE's
+    {
+        LOG(fmt::format("[RoR|Terrain] Physically based ground failed, using the usual material: {}", e.what()));
+        m_has_failed = true;
+        return this->GenerateUsualMaterial(terrain);
+    }
+    pass->getUserObjectBindings().setUserAny(TargetRenderState::UserKey, render_state);
+    this->updateParams(material, terrain);
+    return material;
+}
+
+void TerrainPbrMaterial::updateParams(const Ogre::MaterialPtr& material, const Ogre::Terrain* terrain)
+{
+    if (m_has_failed)
+    {
+        TerrainMaterialGeneratorA::updateParams(material, terrain);
+        return;
+    }
+
+    TargetRenderStatePtr render_state = any_cast<TargetRenderStatePtr>(
+        material->getTechnique(0)->getPass(0)->getUserObjectBindings().getUserAny(TargetRenderState::UserKey));
+    static_cast<TerrainPbrSurface*>(render_state->getSubRenderState(SURFACE_TYPE))->UpdateLayerSizes();
+}

@@ -1418,10 +1418,11 @@ std::string TerrainEditor::CreateFlatMap()
     const float height = 0.1f; // Of the world height below: a hill can be dug down, too
     std::vector<uint16_t> raw(static_cast<size_t>(page_size) * page_size, static_cast<uint16_t>(height * 65535.f));
 
-    // As many as OGRE's terrain material can hold next to 4 shadow maps (16 textures: 9 grounds, 2 with blend maps, 1 normal map).
-    // All with the same size: OGRE mixes up the sizes from the fifth layer on (TerrainSurface::updateParams()).
-    const std::vector<std::string> grounds = { "ground_grass.dds", "ground_sand.dds", "ground_rock.dds", "ground_dirt.dds",
-        "ground_drygrass.dds", "ground_forest.dds", "ground_gravel.dds", "ground_mud.dds", "ground_snow.dds" };
+    // The usual ones: as many as OGRE's terrain material can hold next to 4 shadow maps (16 textures: 9 grounds, 2 with blend maps,
+    // 1 normal map). All with the same size: OGRE mixes up the sizes from the fifth layer on (TerrainSurface::updateParams()).
+    // The physically based ones have two more textures each, see `TerrainPbrMaterial`.
+    const bool is_pbr = App::sim_editor_pbr_ground->getBool();
+    const std::vector<std::string> grounds = { "grass", "sand", "rock", "dirt", "drygrass", "forest", "gravel", "mud", "snow" };
     const float ground_size = 8.f; // Meters per repetition
 
     bool ok = true;
@@ -1429,11 +1430,19 @@ std::string TerrainEditor::CreateFlatMap()
     {
         ok = ok && WriteBinaryFile(path(name + ".raw"), raw.data(), raw.size() * sizeof(uint16_t));
         App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::TERRAIN_EDITOR);
-        for (std::string const& ground : grounds) // Copied, so the map stays complete when it is passed on
+        std::vector<std::string> textures;
+        for (std::string const& ground : grounds)
+        {
+            if (is_pbr)
+                textures.insert(textures.end(), { fmt::format("pbr_{}.dds", ground), fmt::format("pbr_{}_n.dds", ground), fmt::format("pbr_{}_orm.dds", ground) });
+            else
+                textures.push_back(fmt::format("ground_{}.dds", ground));
+        }
+        for (std::string const& texture : textures) // Copied, so the map stays complete when it is passed on
         {
             const Ogre::String data = Ogre::ResourceGroupManager::getSingleton().openResource(
-                ground, ContentManager::ResourcePack::TERRAIN_EDITOR.resource_group_name)->getAsString();
-            ok = ok && WriteBinaryFile(path(ground), data.data(), data.size());
+                texture, ContentManager::ResourcePack::TERRAIN_EDITOR.resource_group_name)->getAsString();
+            ok = ok && WriteBinaryFile(path(texture), data.data(), data.size());
         }
 
         // Empty blend maps for the layers that can be painted
@@ -1443,12 +1452,17 @@ std::string TerrainEditor::CreateFlatMap()
         std::string page = fmt::format("{}.raw\n{}\n", name, grounds.size());
         for (size_t i = 0; i < grounds.size(); i++)
         {
-            page += fmt::format("{}, {}", ground_size, grounds[i]);
-            if (i > 0) // The first one is the ground everywhere
+            const std::string blend_map = (i > 0) ? fmt::format("flat_blend{}.png", i) : " "; // The first one is the ground everywhere
+            if (i > 0)
             {
-                blend.save(path(fmt::format("flat_blend{}.png", i)));
-                page += fmt::format(", , flat_blend{}.png, R, 1", i);
+                blend.save(path(blend_map));
             }
+            if (is_pbr)
+                page += fmt::format("{0}, pbr_{1}.dds, pbr_{1}_n.dds, {2}, R, 1, pbr_{1}_orm.dds", ground_size, grounds[i], blend_map);
+            else if (i > 0)
+                page += fmt::format("{}, ground_{}.dds, , {}, R, 1", ground_size, grounds[i], blend_map);
+            else
+                page += fmt::format("{}, ground_{}.dds", ground_size, grounds[i]);
             page += "\n";
         }
         ok = ok && WriteTextFile(path(name + "-page-0-0.otc"), page);
@@ -1456,9 +1470,9 @@ std::string TerrainEditor::CreateFlatMap()
         ok = ok && WriteTextFile(path(name + ".otc"), fmt::format(
             "WorldSizeX=1024\nWorldSizeY=200\nWorldSizeZ=1024\nPageSize={0}\nPagesX=0\nPagesZ=0\n"
             "PageFileFormat={1}-page-{{X}}-{{Z}}.otc\nHeightmap.0.0.raw.size={0}\nHeightmap.0.0.raw.bpp=2\n"
-            "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\nSpecularMappingEnabled=1\n"
+            "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\n{2}=1\n"
             "disableCaching=1\n", // The cache goes by name: an earlier, deleted map of this name would show up
-            page_size, name));
+            page_size, name, is_pbr ? "PhysicallyBasedLayers" : "SpecularMappingEnabled"));
 
         ok = ok && WriteTextFile(path(name + ".terrn2"), fmt::format(
             "[General]\nName = {0}\nGeometryConfig = {0}.otc\nWater = 0\nAmbientColor = 1.0, 1.0, 1.0\n"

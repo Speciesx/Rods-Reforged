@@ -31,6 +31,7 @@
 #include "GUIManager.h"
 #include "GUI_LoadingWindow.h"
 #include "Terrain.h"
+#include "TerrainPbrMaterial.h"
 #include "Terrn2FileFormat.h"
 #include "RTSSManager.h"
 #include "OTCFileFormat.h"
@@ -458,8 +459,9 @@ void TerrainGeometryManager::configureTerrainDefaults()
     }
     else
     {
-        terrainOptions->setDefaultMaterialGenerator(
-            Ogre::TerrainMaterialGeneratorPtr(new Ogre::TerrainMaterialGeneratorA()));
+        terrainOptions->setDefaultMaterialGenerator(Ogre::TerrainMaterialGeneratorPtr(m_spec->pbr_enabled
+            ? new TerrainPbrMaterial(*m_spec, terrainManager->getTerrainFileResourceGroup())
+            : new Ogre::TerrainMaterialGeneratorA()));
     }
     // Configure global
     // LOD range factor (gfx_lod_range): lower pixel error = full terrain detail reaches farther
@@ -493,9 +495,9 @@ void TerrainGeometryManager::configureTerrainDefaults()
         matProfile = static_cast<TerrainMaterialGeneratorA::SM2Profile*>(terrainOptions->getDefaultMaterialGenerator()->getActiveProfile());
         if (matProfile)
         {
-            matProfile->setLightmapEnabled(m_spec->lightmap_enabled);
+            matProfile->setLightmapEnabled(m_spec->lightmap_enabled && !m_spec->pbr_enabled);
             matProfile->setLayerNormalMappingEnabled(m_spec->norm_map_enabled);
-            matProfile->setLayerSpecularMappingEnabled(m_spec->spec_map_enabled);
+            matProfile->setLayerSpecularMappingEnabled(m_spec->spec_map_enabled && !m_spec->pbr_enabled);
             matProfile->setLayerParallaxMappingEnabled(m_spec->parallax_enabled);
          // REMOVED from OGRE14   matProfile->setGlobalColourMapEnabled(m_spec->global_colormap_enabled);
          // REMOVED from OGRE14   matProfile->setReceiveDynamicShadowsDepth(m_spec->recv_dyn_shadows_depth);

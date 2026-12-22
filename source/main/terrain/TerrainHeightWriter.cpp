@@ -139,9 +139,14 @@ static void SetBlendMapFiles(std::vector<std::string>& lines, std::map<int, std:
         {
             Ogre::StringUtil::trim(arg);
         }
-        args.resize(6);
+        args.resize(std::max<size_t>(6, args.size()));
         // The image already contains the layer's alpha
-        lines[i] = fmt::format("{}, {}, {}, {}, R, 1.0\n", args[0], args[1], args[2], found->second);
+        lines[i] = fmt::format("{}, {}, {}, {}, R, 1.0", args[0], args[1], args[2], found->second);
+        for (size_t arg = 6; arg < args.size(); arg++)
+        {
+            lines[i] += ", " + args[arg];
+        }
+        lines[i] += "\n";
     }
 }
 

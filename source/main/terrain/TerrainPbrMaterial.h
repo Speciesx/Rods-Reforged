@@ -1,0 +1,73 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/// @file
+/// @brief Physically based terrain layers: colour, normal and roughness textures in arrays.
+
+#pragma once
+
+#include "ForwardDeclarations.h"
+#include "OTCFileFormat.h"
+
+#include <Terrain/OgreTerrainMaterialGeneratorA.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace RoR {
+
+/// @addtogroup Terrain
+/// @{
+
+/// OGRE's terrain material needs 2 textures per layer and there are only 16 for one material. Here each kind of texture is an
+/// array with one slice per layer, so 3 are enough for all of them, and there is room for a third one with occlusion,
+/// roughness and metal. The distant terrain uses the same material, so there is no composite map (nor a light map).
+class TerrainPbrMaterial: public Ogre::TerrainMaterialGeneratorA
+{
+public:
+    /// If it isn't possible (see the log), OGRE's material is used with the colour textures alone.
+    TerrainPbrMaterial(OTCDocument const& spec, std::string const& resource_group);
+    ~TerrainPbrMaterial();
+
+    void               requestOptions               (Ogre::Terrain* terrain) override;
+    Ogre::MaterialPtr  generate                     (const Ogre::Terrain* terrain) override;
+    Ogre::MaterialPtr  generateForCompositeMap      (const Ogre::Terrain* terrain) override { return Ogre::MaterialPtr(); }
+    void               updateParams                 (const Ogre::MaterialPtr& mat, const Ogre::Terrain* terrain) override;
+    void               updateParamsForCompositeMap  (const Ogre::MaterialPtr& mat, const Ogre::Terrain* terrain) override {}
+    Ogre::uint8        getMaxLayers                 (const Ogre::Terrain* terrain) const override;
+
+    enum TextureKind { COLOUR, NORMAL, OCCLUSION_ROUGHNESS_METAL, TEXTURE_KIND_COUNT };
+
+    Ogre::TexturePtr const& GetTextureArray(TextureKind kind) const { return m_arrays[kind]; }
+    int GetSlice(const Ogre::Terrain* terrain, int layer) const; //!< Position in the arrays
+
+private:
+    void LoadLayers(OTCDocument const& spec, std::string const& resource_group); //!< Throws
+    Ogre::MaterialPtr GenerateUsualMaterial(const Ogre::Terrain* terrain);
+    void LoadArray(TextureKind kind, std::string const& resource_group); //!< Throws if the textures don't fit together
+
+    struct LayerTextures { std::string files[TEXTURE_KIND_COUNT]; };
+    std::vector<LayerTextures> m_layers; //!< Of all terrain pages, each one once
+    Ogre::TexturePtr           m_arrays[TEXTURE_KIND_COUNT];
+    bool                       m_has_failed = false; //!< Uses OGRE's material
+};
+
+/// @} // addtogroup Terrain
+
+} // namespace RoR

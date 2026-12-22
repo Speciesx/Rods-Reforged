@@ -62,6 +62,7 @@ bool RoR::OTCParser::LoadMasterConfig(Ogre::DataStreamPtr &ds, const char* filen
         m_def->norm_map_enabled        = cfg.getBool  ("NormalMappingEnabled",       false);
         m_def->spec_map_enabled        = cfg.getBool  ("SpecularMappingEnabled",     false);
         m_def->parallax_enabled        = cfg.getBool  ("ParallaxMappingEnabled",     false);
+        m_def->pbr_enabled             = cfg.getBool  ("PhysicallyBasedLayers",      false);
         m_def->blendmap_dbg_enabled    = cfg.getBool  ("DebugBlendMaps",             false);
         m_def->global_colormap_enabled = cfg.getBool  ("GlobalColourMapEnabled",     false);
         m_def->recv_dyn_shadows_depth  = cfg.getBool  ("ReceiveDynamicShadowsDepth", false);
@@ -148,6 +149,10 @@ bool RoR::OTCParser::LoadPageConfig(Ogre::DataStreamPtr &ds, RoR::OTCPage& page,
             if (args.size() > 5)
             {
                 layer.alpha = PARSEREAL(args[5]);
+            }
+            if (args.size() > 6)
+            {
+                layer.orm_filename = TrimStr(args[6]);
             }
 
             page.layers.push_back(layer);

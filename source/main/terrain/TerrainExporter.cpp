@@ -557,8 +557,10 @@ void PackageCollector::CollectMap()
         {
             ground_textures.insert(ToLower(layer.diffusespecular_filename));
             ground_textures.insert(ToLower(layer.normalheight_filename));
+            ground_textures.insert(ToLower(layer.orm_filename));
             this->AddFile(layer.diffusespecular_filename);
             this->AddFile(layer.normalheight_filename, /*is_required:*/false);
+            this->AddFile(layer.orm_filename, /*is_required:*/false);
         }
     }
     for (PackageFile const& file : ListBundle(m_map_path, m_map_type))

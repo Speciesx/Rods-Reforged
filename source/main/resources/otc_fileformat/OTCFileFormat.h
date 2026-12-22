@@ -39,6 +39,7 @@ struct OTCLayer
     std::string  blendmap_filename;
     std::string  diffusespecular_filename;
     std::string  normalheight_filename;
+    std::string  orm_filename; //!< Red = ambient occlusion, green = roughness, blue = metal. Only with `pbr_enabled`
     char         blend_mode;
     float        alpha;
     float        world_size;
@@ -83,6 +84,7 @@ struct OTCDocument
     bool         norm_map_enabled;
     bool         spec_map_enabled;
     bool         parallax_enabled;
+    bool         pbr_enabled = false; //!< Physically based layers, see `TerrainPbrMaterial`
     bool         global_colormap_enabled; // UNUSED in OGRE14
     bool         recv_dyn_shadows_depth; // UNUSED in OGRE14
     bool         blendmap_dbg_enabled;

@@ -114,6 +114,7 @@ CVar* sim_soft_reset_mode;
 CVar* sim_quickload_dialog;
 CVar* sim_live_repair_interval;
 CVar* sim_tuning_enabled;
+CVar* sim_editor_pbr_ground;
 
 // Multiplayer
 CVar* mp_state;

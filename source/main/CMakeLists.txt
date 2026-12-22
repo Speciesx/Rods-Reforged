@@ -221,6 +221,7 @@ set(SOURCE_FILES
         terrain/TerrainSculptor.{h,cpp}
         terrain/TerrainEditorTool.{h,cpp}
         terrain/TerrainPainter.{h,cpp}
+        terrain/TerrainPbrMaterial.{h,cpp}
         terrain/TerrainObjectPlacer.{h,cpp}
         terrain/TerrainExporter.{h,cpp}
         terrain/TerrainPicker.{h,cpp}
