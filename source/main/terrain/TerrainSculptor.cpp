@@ -500,12 +500,26 @@ void TerrainSculptor::MoveObjectsWithGround(std::vector<PageEdit> const& edits, 
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     for (TerrainEditorObjectPtr& object : objects->GetEditorObjects())
     {
-        if (object->tobj_cache_id < 0 || !object->static_object_node)
+        const bool is_vehicle = object->special_object_type != TObjSpecialObject::NONE
+            && App::GetGameContext()->GetActorManager()->GetActorById(object->actor_instance_id) != ActorManager::ACTORPTR_NULL;
+        if (object->tobj_cache_id < 0 || (!object->static_object_node && !is_vehicle))
             continue;
 
         const Ogre::Vector3 pos = object->getPosition();
         const float change = GetGroundChange(edits, undone, pos.x, pos.z);
-        if (change != 0.f)
+        bool is_touched = change != 0.f;
+        if (is_vehicle) // It is put on the ground again, also if that only changed under some of the wheels
+        {
+            static const float VEHICLE_REACH = 5.f;
+            for (float x : {-VEHICLE_REACH, 0.f, VEHICLE_REACH})
+            {
+                for (float z : {-VEHICLE_REACH, 0.f, VEHICLE_REACH})
+                {
+                    is_touched |= GetGroundChange(edits, undone, pos.x + x, pos.z + z) != 0.f;
+                }
+            }
+        }
+        if (is_touched)
         {
             object->setPosition(pos + Ogre::Vector3(0.f, change, 0.f));
         }

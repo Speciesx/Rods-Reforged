@@ -120,37 +120,29 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
     // Apply spawn position & spawn rotation
     for (int i = 0; i < actor->ar_num_nodes; i++)
     {
+        if (actor->ar_nodes[i].nd_tyre_node || actor->ar_nodes[i].nd_rim_node)
+        {
+            actor->ar_nodes_spawn_offsets[i] = actor->ar_nodes[i].AbsPosition - rq.asr_position; // Generated, not from the definition file
+        }
         actor->ar_nodes[i].AbsPosition = rq.asr_position + rq.asr_rotation * (actor->ar_nodes[i].AbsPosition - rq.asr_position);
         actor->ar_nodes[i].RelPosition = actor->ar_nodes[i].AbsPosition - actor->ar_origin;
     };
 
     /* Place correctly */
-    if (spawner.GetMemoryRequirements().num_fixes == 0)
+    actor->m_has_fixed_nodes = spawner.GetMemoryRequirements().num_fixes != 0;
+    actor->m_has_free_position = rq.asr_free_position;
+    float miny = 0.0f;
+    if (!actor->m_preloaded_with_terrain)
     {
-        Ogre::Vector3 vehicle_position = rq.asr_position;
-
-        // check if over-sized
-        actor->UpdateBoundingBoxes();
-        vehicle_position.x += vehicle_position.x - actor->ar_bounding_box.getCenter().x;
-        vehicle_position.z += vehicle_position.z - actor->ar_bounding_box.getCenter().z;
-
-        float miny = 0.0f;
-
-        if (!actor->m_preloaded_with_terrain)
-        {
-            miny = vehicle_position.y;
-        }
-
-        if (rq.asr_spawnbox != nullptr)
-        {
-            miny = rq.asr_spawnbox->relo.y + rq.asr_spawnbox->center.y;
-        }
-
-        if (rq.asr_free_position)
-            actor->resetPosition(vehicle_position, true);
-        else
-            actor->resetPosition(vehicle_position.x, vehicle_position.z, true, miny);
-
+        miny = rq.asr_position.y;
+    }
+    if (rq.asr_spawnbox != nullptr)
+    {
+        miny = rq.asr_spawnbox->relo.y + rq.asr_spawnbox->center.y;
+    }
+    const Ogre::Vector3 vehicle_position = actor->placeAtSpawnPosition(rq.asr_position, miny);
+    if (!actor->m_has_fixed_nodes)
+    {
         if (rq.asr_spawnbox != nullptr)
         {
             bool inside = true;
@@ -167,10 +159,6 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
                 actor->resetPosition(gpos.x, gpos.z, true, miny);
             }
         }
-    }
-    else
-    {
-        actor->resetPosition(rq.asr_position, true);
     }
     actor->UpdateBoundingBoxes();
 
@@ -283,6 +271,7 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
         else
             actor->ar_engine->offStart();
     }
+    actor->ar_engine_starts_when_entered = actor->m_preloaded_with_terrain && App::sim_spawn_running->getBool();
     // pressurize tires
     if (actor->getTyrePressure().IsEnabled())
     {

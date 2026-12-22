@@ -132,6 +132,9 @@ public:
     // not exported to scripting:
     void              resetPosition(Ogre::Vector3 translation, bool setInitPosition); //!< Moves the actor to given world coords (pivot point is node 0).
     void              resetPosition(float px, float pz, bool setInitPosition, float miny); //!< Moves the actor to given world coords (pivot point is node 0).
+    /// Puts it on the ground or water like the spawn process does (unless it has fixed nodes or a free position), and resets return here.
+    /// Returns the position corrected by the size of the vehicle.
+    Ogre::Vector3     placeAtSpawnPosition(Ogre::Vector3 const& spawnpos, float miny);
     void              softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot); //!< Use `MSG_SIM_MODIFY_ACTOR_REQUESTED` with type `SOFT_RESPAWN`; Resets the actor to given position as if spawned there (pivot point is `spawnpos`).
     void              requestRotation(float rotation, Ogre::Vector3 center) { m_rotation_request += rotation; m_rotation_request_center = center; };
     void              requestAngleSnap(int division) { m_anglesnap_request = division; };
@@ -512,6 +515,7 @@ public:
     unsigned int      ar_vector_index = 0;             //!< Sim attr; actor element index in std::vector<m_actors>
     ActorType         ar_driveable = NOT_DRIVEABLE;                //!< Sim attr; marks vehicle type and features
     EnginePtr         ar_engine;
+    bool              ar_engine_starts_when_entered = false; //!< Vehicle preloaded with terrain: the engine is off until the player enters it for the first time
     NodeNum_t         ar_cinecam_node[MAX_CAMERAS] = {NODENUM_INVALID}; //!< Sim attr; Cine-camera node indexes
     int               ar_num_cinecams = 0;             //!< Sim attr;
     AutopilotPtr      ar_autopilot;
@@ -802,6 +806,8 @@ private:
     bool m_water_contact_old:1;    //!< Scripting state
     bool m_has_command_beams:1;    //!< Physics attr;
     bool m_preloaded_with_terrain:1;        //!< Spawn context (TODO: remove!)
+    bool m_has_fixed_nodes = false;         //!< Spawn context; Stays exactly at the spawn position
+    bool m_has_free_position = false;       //!< Spawn context; See `ActorSpawnRequest::asr_free_position`
     bool m_beam_break_debug_enabled:1;  //!< Logging state
     bool m_beam_deform_debug_enabled:1; //!< Logging state
     bool m_trigger_debug_enabled:1;     //!< Logging state

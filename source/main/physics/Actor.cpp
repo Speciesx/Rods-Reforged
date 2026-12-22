@@ -1493,6 +1493,31 @@ void Actor::resetPosition(Ogre::Vector3 translation, bool setInitPosition)
     calculateAveragePosition();
 }
 
+Ogre::Vector3 Actor::placeAtSpawnPosition(Ogre::Vector3 const& spawnpos, float miny)
+{
+    if (m_has_fixed_nodes)
+    {
+        this->resetPosition(spawnpos, true);
+        return spawnpos;
+    }
+
+    // check if over-sized
+    this->UpdateBoundingBoxes();
+    Ogre::Vector3 vehicle_position = spawnpos;
+    vehicle_position.x += vehicle_position.x - ar_bounding_box.getCenter().x;
+    vehicle_position.z += vehicle_position.z - ar_bounding_box.getCenter().z;
+
+    if (m_has_free_position)
+    {
+        this->resetPosition(vehicle_position, true);
+    }
+    else
+    {
+        this->resetPosition(vehicle_position.x, vehicle_position.z, true, miny);
+    }
+    return vehicle_position;
+}
+
 void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot)
 {
     // Perform a hard reset (detach any linked actors etc...)
@@ -1515,9 +1540,17 @@ void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot)
         ar_nodes[i].AbsPosition = spawnpos + spawnrot * (ar_nodes[i].AbsPosition - spawnpos);
         ar_nodes[i].RelPosition = ar_nodes[i].AbsPosition - ar_origin;
     };
+    this->placeAtSpawnPosition(spawnpos, m_preloaded_with_terrain ? 0.f : spawnpos.y);
+    m_spawn_rotation = this->getRotation();
 
     this->UpdateBoundingBoxes();
     this->calculateAveragePosition();
+
+    if (ar_engine && m_preloaded_with_terrain)
+    {
+        ar_engine->offStart(); // `SyncReset()` starts it
+        ar_engine_starts_when_entered = App::sim_spawn_running->getBool();
+    }
 }
 
 void Actor::mouseMove(NodeNum_t node, Vector3 pos, float force)

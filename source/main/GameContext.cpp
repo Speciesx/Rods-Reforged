@@ -604,6 +604,13 @@ void GameContext::ChangePlayerActor(ActorPtr actor)
             m_player_actor->GetGfxActor()->SetVideoCamState(VideoCamState::VCSTATE_ENABLED_ONLINE);
         }
 
+        // Vehicles preloaded with terrain stand around with the engine off; like those spawned by the player it starts, but only the first time
+        if (m_player_actor->ar_engine_starts_when_entered && m_player_actor->ar_engine && m_player_actor->ar_driveable == TRUCK)
+        {
+            m_player_actor->ar_engine->startEngine();
+        }
+        m_player_actor->ar_engine_starts_when_entered = false;
+
         // force feedback
         App::GetAppContext()->GetForceFeedback().SetEnabled(m_player_actor->ar_driveable == TRUCK); //only for trucks so far
 
