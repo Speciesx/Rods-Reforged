@@ -16,6 +16,7 @@
 
 #define TERRAIN_MIN_COVERAGE 0.0039 // 1/255
 #define TERRAIN_REFLECTANCE 0.04    // Of anything that isn't metal
+#define TERRAIN_BUMP_LIGHT 3.0      // How much brighter than level ground a bump can be
 
 // From the top layer down: `rest` is what the layers above leave visible. Hidden layers cost nothing.
 void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, in sampler2DArray ormTex,
@@ -38,12 +39,13 @@ void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, 
 }
 
 // The terrain's own normal map holds object space normals, X and Z run along the texture coordinates
-void RoR_TerrainNormal(in sampler2D globalNormal, in f32vec2 uv, in mat3 normalMatrix, in vec3 layerNormal, out vec3 viewNormal)
+void RoR_TerrainNormal(in sampler2D globalNormal, in f32vec2 uv, in mat3 normalMatrix, in vec3 layerNormal, out vec3 viewNormal, out vec3 groundNormal)
 {
     vec3 n = normalize(texture2D(globalNormal, uv).xyz * 2.0 - 1.0);
     vec3 t = normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
     vec3 b = cross(t, n);
     viewNormal = normalize(mul(normalMatrix, t * layerNormal.x + b * layerNormal.y + n * layerNormal.z));
+    groundNormal = normalize(mul(normalMatrix, n)); // Without the bumps of the layers
 }
 
 // Karis 2014, "Physically Based Shading on Mobile"
@@ -63,6 +65,7 @@ void RoR_TerrainLighting(
                 in vec4 colour,
                 in vec3 orm,
                 in vec3 normal,
+                in vec3 groundNormal,
                 in f32vec3 viewPos,
                 in vec4 ambient,
                 in f32vec4 lightPos[LIGHT_COUNT],
@@ -106,10 +109,12 @@ void RoR_TerrainLighting(
             atten *= shadowFactor[0];
         }
 #endif
-        float NoL = saturate(dot(normal, light));
+        // Bumps throw shadows on each other: the lower the light, the less of them it reaches, and nothing at the horizon
+        float NoL = min(saturate(dot(normal, light)), saturate(dot(groundNormal, light)) * TERRAIN_BUMP_LIGHT);
         if (NoL * atten > 0.0)
         {
-            // GGX with Smith shadowing. Light colours are meant for a diffuse term without 1/pi, so it's left out here, too
+            // GGX with Smith shadowing. Light colours are meant for a diffuse term without 1/pi, so it's left out here, too.
+            // They may be above 1, but the diffuse light ends there, so the reflection must as well.
             f32vec3 h = normalize(view + light);
             float32_t NoH = saturate(dot(normal, h));
             float LoH = saturate(dot(light, h));
@@ -118,7 +123,7 @@ void RoR_TerrainLighting(
             vec3 fresnel = f0 + (vec3_splat(1.0) - f0) * pow(1.0 - LoH, 5.0);
             vec3 incoming = lightColour[i].rgb * (NoL * atten);
             diffuse += incoming;
-            specular += incoming * fresnel * min(a2 / (d * d) * shadowing, 16.0);
+            specular += min(incoming, vec3_splat(NoL * atten)) * fresnel * min(a2 / (d * d) * shadowing, 16.0);
         }
     }
     result = vec4(albedo * (1.0 - surface.z) * saturate(diffuse) + specular, 1.0);

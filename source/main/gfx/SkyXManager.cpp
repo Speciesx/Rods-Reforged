@@ -401,10 +401,10 @@ void SkyXManager::UpdateSceneLight()
 	const bool sunOn = m.sun_present && !(m.sun_auto_disable && 3.f * skyLight < m.sun_auto_disable_threshold);
 
 	// Below the horizon the sun lights nothing, only the sky (ambient) remains - otherwise everything facing down
-	// (two-sided foliage, overhangs) was lit from under the ground at night. Faded over a narrow band around the
-	// horizon, so dusk has no jump.
+	// (two-sided foliage, overhangs) was lit from under the ground at night. A low sun shines through more and more
+	// air: it fades from 7 degrees above the horizon to 1 degree below, which takes about half an hour.
 	const float sunHeight = -lightDir.y;
-	const float aboveHorizon = Ogre::Math::Clamp((sunHeight + 0.02f) / 0.05f, 0.f, 1.f);
+	const float aboveHorizon = Ogre::Math::Clamp((sunHeight + 0.02f) / 0.14f, 0.f, 1.f);
 	const float sunFactor = aboveHorizon * aboveHorizon * (3.f - 2.f * aboveHorizon);
 	const float sunLight = sunOn ? sunFactor : 0.f;
 	mLight1->setDiffuseColour(mSkyLightColour * sunLight);

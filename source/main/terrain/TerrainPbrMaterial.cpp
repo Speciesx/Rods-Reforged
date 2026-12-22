@@ -141,15 +141,16 @@ public:
         }
 
         ParameterPtr view_normal = ps_main->resolveLocalParameter(Parameter::SPC_NORMAL_VIEW_SPACE);
+        ParameterPtr ground_normal = ps_main->resolveLocalParameter(GCT_FLOAT3, "groundNormal");
         stage.callFunction("RoR_TerrainNormal", { In(global_normal), In(uv),
-            In(ps_program->resolveParameter(GpuProgramParameters::ACT_NORMAL_MATRIX)), In(layer_normal), Out(view_normal) });
+            In(ps_program->resolveParameter(GpuProgramParameters::ACT_NORMAL_MATRIX)), In(layer_normal), Out(view_normal), Out(ground_normal) });
 
         std::vector<Operand> lighting;
         if (ParameterPtr shadow_factor = ps_main->getLocalParameter("lShadowFactor"))
         {
             lighting.push_back(In(shadow_factor));
         }
-        for (ParameterPtr const& parameter : { colour, orm, view_normal, view_position })
+        for (ParameterPtr const& parameter : { colour, orm, view_normal, ground_normal, view_position })
         {
             lighting.push_back(In(parameter));
         }
