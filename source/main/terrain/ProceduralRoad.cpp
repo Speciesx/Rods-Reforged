@@ -130,6 +130,7 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
         };
     }
 
+    m_rot = rot;
     Vector3 pts[8];
     if (!first)
     {
@@ -236,6 +237,7 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
 
             if (width2 >= 0.2 && builtpillars)
             {
+                m_is_adding_pillar = true;
                 //sides
                 addQuad(middle + Vector3(-width2, -len, -width2),
                     middle + Vector3(-width2, 0, -width2),
@@ -260,6 +262,7 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
                     middle + Vector3(width2, 0, width2),
                     middle + Vector3(width2, -len, width2),
                     TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width2);
+                m_is_adding_pillar = false;
             }
         }
     }
@@ -273,6 +276,7 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
     }
     lastpos = pos;
     lastrot = rot;
+    m_last_distance = m_distance;
     lastwidth = width;
     lastbwidth = bwidth;
     lastbheight = bheight;
@@ -382,7 +386,10 @@ void ProceduralRoad::addQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Tex
     if (vertexcount + 3 >= MAX_VERTEX || tricount * 3 + 3 + 2 >= MAX_TRIS * 3)
         return;
     Vector2 texf[4];
-    textureFit(p1, p2, p3, p4, texfit, texf, pos, lastpos, width);
+    if (m_distance >= 0.f && m_last_distance >= 0.f && !m_is_adding_pillar && texfit != TextureFit::TEXFIT_NONE)
+        this->textureFitContinuous({ p1, p2, p3, p4 }, texfit, texf, pos, width);
+    else
+        textureFit(p1, p2, p3, p4, texfit, texf, pos, lastpos, width);
     //vertexes
     vertex[vertexcount] = p1;
     tex[vertexcount] = texf[0];
@@ -425,6 +432,25 @@ void ProceduralRoad::addQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Tex
     }
     tricount += 2;
     vertexcount += 4;
+}
+
+void ProceduralRoad::textureFitContinuous(std::array<Vector3, 4> corners, TextureFit texfit, Vector2* texc, Vector3 pos, float width)
+{
+    // Each corner is measured from its own cross-section, as if the road was straight and level
+    const Vector3 straight_lastpos(m_last_distance - m_distance, 0.f, 0.f);
+    bool is_at_last[4];
+    for (int i = 0; i < 4; i++)
+    {
+        const Vector3 from_last = lastrot.Inverse() * (corners[i] - lastpos);
+        const Vector3 from_new = m_rot.Inverse() * (corners[i] - pos);
+        is_at_last[i] = std::abs(from_last.x) < std::abs(from_new.x);
+        corners[i] = is_at_last[i] ? straight_lastpos + Vector3(0.f, from_last.y, from_last.z) : Vector3(0.f, from_new.y, from_new.z);
+    }
+    this->textureFit(corners[0], corners[1], corners[2], corners[3], texfit, texc, Vector3::ZERO, straight_lastpos, width);
+    for (int i = 0; i < 4; i++)
+    {
+        texc[i].x = (is_at_last[i] ? m_last_distance : m_distance) / -10.f; // Same scale and direction
+    }
 }
 
 void ProceduralRoad::textureFit(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, TextureFit texfit, Vector2* texc, Vector3 pos, Vector3 lastpos, float width)

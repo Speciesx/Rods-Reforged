@@ -183,8 +183,10 @@ std::vector<TerrainRoadBuilder::Segment> TerrainRoadBuilder::GetSegments(Procedu
         if (b.point_index == 0)
             continue; // Smoothing repeats the first point
 
-        segments.push_back({ a.position, b.position, std::max(a.width * 0.5f + a.bwidth, b.width * 0.5f + b.bwidth),
-            is_on_ground(a) && is_on_ground(b), b.point_index });
+        const float a_width = a.width * 0.5f + a.bwidth;
+        const float b_width = b.width * 0.5f + b.bwidth;
+        segments.push_back({ a.position, b.position, std::max(a_width, b_width), is_on_ground(a) && is_on_ground(b), b.point_index,
+            a.rotation * Vector3(0.f, 0.f, a_width), b.rotation * Vector3(0.f, 0.f, b_width) });
     }
     return segments;
 }

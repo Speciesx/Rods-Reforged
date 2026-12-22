@@ -266,6 +266,12 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
         block.rotation = Quaternion(Radian(std::atan2(-heading.y, heading.x)), Vector3::UNIT_Y);
     };
 
+    // The texture repeats every 10 m, in a ring it must fit
+    float total_length = 0.f;
+    for (float length : lengths) { total_length += length; }
+    const float texture_scale = is_ring ? std::max(1.f, std::round(total_length / 10.f)) * 10.f / total_length : 1.f;
+    float piece_start = 0.f;
+
     std::vector<ProceduralBlock> blocks;
     float since_pillar = 0.f;
     auto add_point = [&](int i)
@@ -277,6 +283,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             place_block(block, i, 0.f, /*is_forward:*/i == 0);
             block.position.y = pp->position.y + get_rounding(i, 0.f);
         }
+        block.distance = piece_start * texture_scale;
         blocks.push_back(block);
         since_pillar = 0.f;
     };
@@ -326,6 +333,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             block.bwidth = Math::lerp(a->bwidth, b->bwidth, progress);
             block.bheight = Math::lerp(a->bheight, b->bheight, progress);
             block.point_index = i + 1;
+            block.distance = (piece_start + station) * texture_scale;
             since_pillar += station - previous;
             if (b->type == RoadType::ROAD_MONORAIL || since_pillar >= PILLAR_DISTANCE)
             {
@@ -335,6 +343,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             blocks.push_back(block);
             previous = station;
         }
+        piece_start += length;
         add_point(i + 1);
     }
     return blocks;
@@ -406,6 +415,7 @@ void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
 
     for (ProceduralBlock const& block : ComputeBlocks(po))
     {
+        po->road->setDistance(block.distance);
         po->road->addBlock(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight, block.pillartype);
     }
     po->road->finish(pGroupingSceneNode, po->custom_material);

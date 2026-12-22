@@ -768,11 +768,9 @@ static void DrawRoadPiece(ImDrawList* drawlist, std::vector<TerrainRoadBuilder::
 {
     for (TerrainRoadBuilder::Segment const& segment : segments)
     {
-        const Ogre::Vector3 path = segment.end - segment.start;
-        const Ogre::Vector3 side = Ogre::Vector3(-path.z, 0.f, path.x).normalisedCopy() * segment.half_width;
         ImVec2 corners[4];
-        if (ProjectToScreen(segment.start - side, corners[0]) && ProjectToScreen(segment.end - side, corners[1])
-            && ProjectToScreen(segment.end + side, corners[2]) && ProjectToScreen(segment.start + side, corners[3]))
+        if (ProjectToScreen(segment.start - segment.start_side, corners[0]) && ProjectToScreen(segment.end - segment.end_side, corners[1])
+            && ProjectToScreen(segment.end + segment.end_side, corners[2]) && ProjectToScreen(segment.start + segment.start_side, corners[3]))
         {
             drawlist->AddConvexPolyFilled(corners, 4, fill);
             drawlist->AddLine(corners[0], corners[1], color, 2.f);

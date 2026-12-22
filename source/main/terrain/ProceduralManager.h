@@ -116,6 +116,7 @@ struct ProceduralBlock
     float            bheight = 0.f;
     int              pillartype = 0;
     int              point_index = 0; //!< The point which this block leads to
+    float            distance = -1.f; //!< From the start, for the texture; only with `curve_radius`
 };
 
 class ProceduralManager: public RefCountingObject<ProceduralManager>

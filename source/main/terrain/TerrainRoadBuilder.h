@@ -45,6 +45,7 @@ public:
         float         half_width;   //!< With the borders
         bool          is_on_ground; //!< No bridge or monorail
         int           point_index;  //!< The point it leads to
+        Ogre::Vector3 start_side, end_side; //!< From the centre line to the edge; not parallel in a bend
 
         float GetDistance(float x, float z) const; //!< From the edge of the road, negative on it
     };

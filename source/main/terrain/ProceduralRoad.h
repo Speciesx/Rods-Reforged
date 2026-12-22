@@ -25,6 +25,8 @@
 #include "Application.h"
 #include "RefCountingObject.h"
 
+#include <array>
+
 namespace RoR {
 
 /// @addtogroup Terrain
@@ -67,6 +69,8 @@ public:
     virtual ~ProceduralRoad() override;
 
     void addBlock(Ogre::Vector3 pos, Ogre::Quaternion rot, RoadType type, float width, float bwidth, float bheight, int pillartype = 1);
+    /// Before each `addBlock()`: lets the texture run on along the road. Otherwise it starts anew at each block, which shows if those are short.
+    void setDistance(float meters_from_start) { m_distance = meters_from_start; }
     /**
      * @param p1 Top left point.
      * @param p2 Top right point.
@@ -85,6 +89,7 @@ private:
     inline Ogre::Vector3 baseOf(Ogre::Vector3 p);
     void computePoints(Ogre::Vector3* pts, Ogre::Vector3 pos, Ogre::Quaternion rot, RoadType type, float width, float bwidth, float bheight);
     void textureFit(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, Ogre::Vector3 p4, TextureFit texfit, Ogre::Vector2* texc, Ogre::Vector3 pos, Ogre::Vector3 lastpos, float width);
+    void textureFitContinuous(std::array<Ogre::Vector3, 4> corners, TextureFit texfit, Ogre::Vector2* texc, Ogre::Vector3 pos, float width); //!< See `setDistance()`
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
     void createMaterial(); //!< Clones the submesh material and enables RTSS on it.
 
@@ -105,6 +110,10 @@ private:
     int vertexcount = 0;
     uint16_t tris[MAX_TRIS * 3] = {};
 
+    Ogre::Quaternion m_rot; //!< Of the block being added
+    float m_distance = -1.f; //!< See `setDistance()`; negative = not used
+    float m_last_distance = -1.f;
+    bool m_is_adding_pillar = false;
     Ogre::Quaternion lastrot;
     Ogre::SceneNode* snode = nullptr;
     Ogre::Vector3 lastpos;
