@@ -16,6 +16,8 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 #include <OgrePrerequisites.h>
 
+#include <functional>
+
 
 namespace Forests {
 
@@ -132,6 +134,12 @@ public:
 		this->heightFunction = heightFunction;
 		heightFunctionUserData = userData;
 	}
+
+	/** \brief Sets a function which tells where trees are left out, for example on roads
+	\param function Returns true if there must not be a tree at x, z
+
+	They stay in the list. After its answers have changed, call PagedGeometry::reloadGeometryPages() for that area. */
+	void setExclusionFunction(std::function<bool(float x, float z)> function) { exclusionFunction = std::move(function); }
 
 	/** \brief Sets the color map used to color trees
 	\param mapFile The color map image
@@ -251,6 +259,8 @@ private:
 	//Height data
 	Ogre::Real (*heightFunction)(Ogre::Real x, Ogre::Real z, void *userData);	//Pointer to height function
 	void *heightFunctionUserData;
+
+	std::function<bool(float, float)> exclusionFunction;
 
 	//Misc.
 	PagedGeometry *geom;

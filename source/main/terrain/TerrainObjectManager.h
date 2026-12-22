@@ -102,6 +102,7 @@ public:
     void           LoadPredefinedActors();
     bool           HasPredefinedActors() { return m_has_predefined_actors; };
     bool           UpdateTerrainObjects(float dt);
+    void           ClearRoads();         //!< Leaves out grass and trees of the .tobj files where procedural roads are
     void           BakeStaticObjects();                     //!< Batches the plain .tobj meshes into StaticGeometry (gfx_static_objects)
     void           UnbakeObject(TerrainEditorObject* obj);  //!< Takes an object out of its batch (it is being moved/destroyed)
 
@@ -154,7 +155,7 @@ protected:
 
     void           UpdateAnimatedObjects(float dt);
     void           UpdateParticleEffectObjects();
-    void           UpdateGrassOnRoads(float dt);
+    void           UpdateRoads(float dt); //!< Clears them after they were changed
 
     // Helpers
 
@@ -195,10 +196,23 @@ protected:
     std::map<std::tuple<int, bool, std::string>, StaticBatch> m_static_batches;
 
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
-    std::vector<Forests::PagedGeometry*> m_grass; //!< Also in `m_paged_geometry`
+    std::vector<Forests::PagedGeometry*> m_map_vegetation; //!< Also in `m_paged_geometry`: grass and trees spread by density maps
+
+    struct MapTree //!< One with a collision mesh
+    {
+        std::string      source_name;
+        std::string      collision_mesh;
+        Ogre::Vector3    position;
+        Ogre::Degree     yaw;
+        float            scale = 1.f;     //!< Of the collision mesh
+        std::vector<int> collision_tris;
+        bool             is_left_out = false; //!< On a road
+    };
+    void           AddMapTreeCollision(MapTree& tree);
+    std::vector<MapTree> m_map_trees;
 
     RoadFootprint  BuildRoadFootprint();
-    RoadFootprint  m_road_footprint;             //!< No grass here
+    RoadFootprint  m_road_footprint;             //!< No vegetation here
     int            m_road_revision = 0;          //!< `ProceduralManager::getRevision()` when it was last looked at
     int            m_road_footprint_revision = 0; //!< ... when the footprint was made
     float          m_road_unchanged_time = 0.f;

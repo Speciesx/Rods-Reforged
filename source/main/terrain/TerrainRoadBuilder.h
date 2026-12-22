@@ -52,6 +52,8 @@ public:
     };
     static std::vector<Segment> GetSegments(ProceduralObjectPtr road);
 
+    static constexpr float TREE_CLEARANCE = 1.f; //!< Between the edge of a road and a trunk
+
     TerrainRoadBuilder(TerrainEditHistory& history, TerrainBrush& brush, TerrainSculptor& sculptor, TerrainTreePainter& tree_painter):
         TerrainTool(history, brush), m_sculptor(sculptor), m_tree_painter(tree_painter) {}
 

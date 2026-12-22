@@ -362,6 +362,7 @@ void TerrainObjectManager::ProcessTree(
     treeLoader->setMaximumScale(scaleto);
     geom->setPageLoader(treeLoader);
     treeLoader->setHeightFunction(&getTerrainHeight);
+    treeLoader->setExclusionFunction([this](float x, float z) { return m_road_footprint.Covers(x, z, TerrainRoadBuilder::TREE_CLEARANCE); });
     if (String(ColorMap) != "none")
     {
         treeLoader->setColorMap(ColorMap);
@@ -386,9 +387,9 @@ void TerrainObjectManager::ProcessTree(
                 treeLoader->addTree(curTree, pos, Degree(yaw), (Ogre::Real)scale);
                 if (strlen(treeCollmesh))
                 {
-                    pos.y = terrainManager->getHeightAt(pos.x, pos.z);
-                    scale *= 0.1f;
-                    terrainManager->GetCollisions()->addCollisionMesh(curTree->getName(), String(treeCollmesh), pos, Quaternion(Degree(yaw), Vector3::UNIT_Y), Vector3(scale, scale, scale));
+                    MapTree tree = { curTree->getName(), treeCollmesh, pos, Degree(yaw), scale * 0.1f };
+                    this->AddMapTreeCollision(tree);
+                    m_map_trees.push_back(tree);
                 }
             }
         }
@@ -420,15 +421,24 @@ void TerrainObjectManager::ProcessTree(
                     treeLoader->addTree(curTree, pos, Degree(yaw), (Ogre::Real)scale);
                     if (strlen(treeCollmesh))
                     {
-                        pos.y = terrainManager->getHeightAt(pos.x, pos.z);
-                        terrainManager->GetCollisions()->addCollisionMesh(treemesh, String(treeCollmesh),pos, Quaternion(Degree(yaw), Vector3::UNIT_Y), Vector3(scale, scale, scale));
+                        MapTree tree = { treemesh, treeCollmesh, pos, Degree(yaw), scale };
+                        this->AddMapTreeCollision(tree);
+                        m_map_trees.push_back(tree);
                     }
                 }
             }
         }
     }
     m_paged_geometry.push_back(geom);
+    m_map_vegetation.push_back(geom);
 
+}
+
+void TerrainObjectManager::AddMapTreeCollision(MapTree& tree)
+{
+    tree.position.y = terrainManager->getHeightAt(tree.position.x, tree.position.z);
+    terrainManager->GetCollisions()->addCollisionMesh(tree.source_name, tree.collision_mesh, tree.position,
+        Quaternion(tree.yaw, Vector3::UNIT_Y), Vector3(tree.scale, tree.scale, tree.scale), nullptr, &tree.collision_tris);
 }
 
 void TerrainObjectManager::ProcessGrass(
@@ -490,7 +500,7 @@ void TerrainObjectManager::ProcessGrass(
         grassLayer->setFadeTechnique(fadetech);
 
         m_paged_geometry.push_back(grass);
-        m_grass.push_back(grass);
+        m_map_vegetation.push_back(grass);
     } 
     catch(...)
     {
@@ -1272,7 +1282,7 @@ void TerrainObjectManager::LoadPredefinedActors()
 
 RoadFootprint TerrainObjectManager::BuildRoadFootprint()
 {
-    const float MAX_HEIGHT = 2.f; // From the ground; grass under a flyover or above a tunnel stays
+    const float MAX_HEIGHT = 2.f; // From the ground; vegetation under a flyover or above a tunnel stays
     auto is_on_ground = [this, MAX_HEIGHT](Vector3 const& position)
     {
         return std::abs(position.y - terrainManager->getHeightAt(position.x, position.z)) < MAX_HEIGHT;
@@ -1301,32 +1311,61 @@ RoadFootprint TerrainObjectManager::BuildRoadFootprint()
     return footprint;
 }
 
-void TerrainObjectManager::UpdateGrassOnRoads(float dt)
+void TerrainObjectManager::ClearRoads()
 {
-    const float DELAY = 0.3f; // Grass is slow to build, so not while a road is being dragged
-
-    const int revision = m_procedural_manager->getRevision();
-    m_road_unchanged_time = (revision == m_road_revision) ? m_road_unchanged_time + dt : 0.f;
-    m_road_revision = revision;
-    const bool is_first = m_road_footprint_revision == 0; // Before there is any grass
-    if (m_grass.empty() || revision == m_road_footprint_revision || (!is_first && m_road_unchanged_time < DELAY))
+    m_road_footprint_revision = m_procedural_manager->getRevision();
+    if (m_map_vegetation.empty())
         return;
 
     const RoadFootprint before = m_road_footprint;
     m_road_footprint = this->BuildRoadFootprint();
-    m_road_footprint_revision = revision;
     for (RoadFootprint::Area const& area : m_road_footprint.GetDifferences(before))
     {
-        for (Forests::PagedGeometry* grass : m_grass)
+        for (Forests::PagedGeometry* geom : m_map_vegetation)
         {
-            grass->reloadGeometryPages(TBounds(area.min_x, area.min_z, area.max_x, area.max_z));
+            geom->reloadGeometryPages(TBounds(area.min_x, area.min_z, area.max_x, area.max_z));
         }
+    }
+
+    if (!m_map_trees.empty())
+    {
+        App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the collisions
+    }
+    for (MapTree& tree : m_map_trees)
+    {
+        const bool was_left_out = tree.is_left_out;
+        tree.is_left_out = m_road_footprint.Covers(tree.position.x, tree.position.z, TerrainRoadBuilder::TREE_CLEARANCE);
+        if (tree.is_left_out && !was_left_out)
+        {
+            for (int tri : tree.collision_tris)
+            {
+                terrainManager->GetCollisions()->removeCollisionTri(tri);
+            }
+            tree.collision_tris.clear();
+        }
+        else if (was_left_out && !tree.is_left_out)
+        {
+            this->AddMapTreeCollision(tree);
+        }
+    }
+}
+
+void TerrainObjectManager::UpdateRoads(float dt)
+{
+    const float DELAY = 0.3f; // Vegetation is slow to build, so not while a road is being dragged
+
+    const int revision = m_procedural_manager->getRevision();
+    m_road_unchanged_time = (revision == m_road_revision) ? m_road_unchanged_time + dt : 0.f;
+    m_road_revision = revision;
+    if (revision != m_road_footprint_revision && m_road_unchanged_time >= DELAY)
+    {
+        this->ClearRoads();
     }
 }
 
 bool TerrainObjectManager::UpdateTerrainObjects(float dt)
 {
-    this->UpdateGrassOnRoads(dt);
+    this->UpdateRoads(dt);
 
     for (auto geom : m_paged_geometry)
     {
@@ -1747,11 +1786,7 @@ void TerrainObjectManager::RemovePaintedTree(int id)
 
 void TerrainObjectManager::ReloadVegetation()
 {
-    if (!m_grass.empty())
-    {
-        m_road_footprint = this->BuildRoadFootprint(); // A road may have been above or below the ground before
-        m_road_footprint_revision = m_procedural_manager->getRevision();
-    }
+    this->ClearRoads(); // A road may have been above or below the ground before
     for (Forests::PagedGeometry* geom : m_paged_geometry)
     {
         geom->reloadGeometry();

@@ -37,7 +37,6 @@ using namespace RoR;
 using Ogre::Vector3;
 
 static const int ATTEMPTS_PER_FRAME = 24;
-static const float ROAD_CLEARANCE = 1.f; //!< Between the edge of a road and a trunk
 
 struct TerrainTreePainter::TreeCommand: public TerrainEditCommand
 {
@@ -273,7 +272,7 @@ void TerrainTreePainter::Remove(Vector3 const& center)
 static bool IsOnRoad(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& road)
 {
     return std::any_of(road.begin(), road.end(),
-        [x, z](TerrainRoadBuilder::Segment const& segment) { return segment.GetDistance(x, z) < ROAD_CLEARANCE; });
+        [x, z](TerrainRoadBuilder::Segment const& segment) { return segment.GetDistance(x, z) < TerrainRoadBuilder::TREE_CLEARANCE; });
 }
 
 bool TerrainTreePainter::CanGrowAt(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& roads) const

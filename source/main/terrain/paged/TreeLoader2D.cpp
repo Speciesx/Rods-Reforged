@@ -332,6 +332,9 @@ void TreeLoader2D::loadPage(PageInfo &page)
 			pos.x = page.bounds.left + ((Real)o->xPos / 65535) * pageSize;
 			pos.z = page.bounds.top + ((Real)o->zPos / 65535) * pageSize;
 
+			if (exclusionFunction && exclusionFunction(pos.x, pos.z))
+				continue;
+
 			//Calculate terrain height at pos.x / pos.z to get pos.y
 			if (heightFunction != NULL)
 				pos.y = heightFunction(pos.x, pos.z, heightFunctionUserData);
