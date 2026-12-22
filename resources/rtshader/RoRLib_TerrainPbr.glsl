@@ -67,17 +67,21 @@ void RoR_TerrainNormal(in sampler2D globalNormal, in f32vec2 uv, in mat3 normalM
 }
 
 #ifdef TERRAIN_SKY
-// `water`: see RoR_WaterAt(). Damp ground is darker and glossier, puddles lie in the hollows of level ground.
-void RoR_TerrainWater(in f32vec4 water, in f32vec3 groundNormal, in f32vec3 viewPos, in f32mat4 inverseView,
+// `water`: see RoR_WaterAt(). Damp ground is darker and glossier, puddles lie in the hollows of level ground, snow covers it.
+void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShelter, in f32vec4 shelterArea, in f32vec3 groundNormal, in f32vec3 viewPos, in f32mat4 inverseView,
                       inout vec4 colour, inout vec3 orm, inout f32vec3 normal)
 {
     f32vec3 pos = RoR_WorldPosition(inverseView, viewPos);
-    TERRAIN_BRANCH if (!RoR_IsDry(water, pos))
+    TERRAIN_BRANCH if (!RoR_IsDry(water, lyingSnow, pos))
     {
         float coverage = max(colour.a, TERRAIN_MIN_COVERAGE);
         float occlusion = orm.x / coverage;
         float roughness = orm.y / coverage;
-        vec3 amount = RoR_WaterAt(water, pos, mul(inverseView, FULL_VEC4(groundNormal, 0.0)).y, occlusion);
+        f32vec3 worldNormal = mul(inverseView, FULL_VEC4(groundNormal, 0.0)).xyz;
+        float openSky = RoR_OpenSky(rainShelter, shelterArea, pos, worldNormal);
+        f32vec4 waterHere = water;
+        waterHere.xy *= openSky;
+        vec3 amount = RoR_WaterAt(waterHere, pos, worldNormal.y, occlusion);
         float puddle = amount.y;
 
         // Water fills the pores: the rougher the ground, the darker it gets. It only shines above the sea.
@@ -85,6 +89,11 @@ void RoR_TerrainWater(in f32vec4 water, in f32vec3 groundNormal, in f32vec3 view
         roughness = mix(roughness * (1.0 - 0.5 * amount.x * (1.0 - amount.z)), 0.06, puddle);
         orm = vec3(mix(occlusion, 1.0, puddle), roughness, orm.z / coverage * (1.0 - puddle)) * coverage;
         normal = normalize(mix(normal, groundNormal, puddle * 0.97));
+
+        float snow = RoR_SnowAt(lyingSnow * openSky, water, pos, worldNormal.y);
+        colour.rgb = mix(colour.rgb, SNOW_COLOUR * coverage, snow);
+        orm = mix(orm, vec3(1.0, 0.75, 0.0) * coverage, snow);
+        normal = normalize(mix(normal, groundNormal, snow * 0.8));
     }
 }
 #endif

@@ -20,6 +20,7 @@
 
 #include "Application.h"
 #include "GameContext.h"
+#include "RainShelter.h"
 #include "SkyLight.h"
 #include "SkyXManager.h"
 #include "Terrain.h"
@@ -66,13 +67,13 @@ public:
         const Any& key = src_pass->getUserObjectBindings().getUserAny(PASS_KEY);
         if (!key.has_value() || !src_pass->getLightingEnabled() || src_pass->getMaxSimultaneousLights() == 0
             || src_pass->getIteratePerLight() || src_pass->isTransparent() || src_pass->getAlphaRejectFunction() != CMPF_ALWAYS_PASS
-            || render_state->getLightCount() == 0
+            || render_state->getLightCount() == 0 || dst_pass->getNumTextureUnitStates() + 2 > OGRE_MAX_TEXTURE_LAYERS
             || !(render_state->getSubRenderState(SRS_PER_PIXEL_LIGHTING) || render_state->getSubRenderState(SRS_COOK_TORRANCE_LIGHTING)))
         {
             return false;
         }
         TexturePtr sky = static_pointer_cast<Texture>(TextureManager::getSingleton().getByHandle(any_cast<ResourceHandle>(key)));
-        if (!sky)
+        if (!sky || GetSky() == nullptr)
             return false; // Of a terrain unloaded meanwhile
 
         m_light_count = render_state->getLightCount();
@@ -83,6 +84,13 @@ public:
         unit->setTexture(sky);
         unit->setSampler(smooth);
         m_sky_unit = dst_pass->getNumTextureUnitStates() - 1;
+
+        SamplerPtr exact = TextureManager::getSingleton().createSampler();
+        exact->setAddressingMode(TAM_CLAMP);
+        exact->setFiltering(TFO_NONE);
+        unit = dst_pass->createTextureUnitState();
+        unit->setTexture(GetSky()->GetRainShelter().GetTexture());
+        unit->setSampler(exact);
         return true;
     }
 
@@ -114,7 +122,13 @@ public:
             arguments.push_back(In(shadow_factor));
         }
         m_water = ps_program->resolveParameter(GCT_FLOAT4, "groundWater");
+        m_snow = ps_program->resolveParameter(GCT_FLOAT1, "lyingSnow");
+        m_shelter_area = ps_program->resolveParameter(GCT_FLOAT4, "shelterArea");
         arguments.push_back(In(m_water));
+        arguments.push_back(In(m_snow));
+        arguments.push_back(In(ps_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", m_sky_unit + 1)));
+        arguments.push_back(In(m_shelter_area));
+        arguments.push_back(In(ps_program->resolveParameter(GpuProgramParameters::ACT_AMBIENT_LIGHT_COLOUR)));
         arguments.push_back(In(ps_program->resolveParameter(GCT_SAMPLERCUBE, "skyLight", m_sky_unit)));
         arguments.push_back(In(ps_program->resolveParameter(GpuProgramParameters::ACT_INVERSE_VIEW_MATRIX)));
         arguments.push_back(In(normal));
@@ -137,13 +151,17 @@ public:
         if (sky != nullptr)
         {
             m_water->setGpuParameter(sky->GetWaterForShaders());
-            sky->GetSkyLight().MarkUsed();
+            m_snow->setGpuParameter(sky->GetLyingSnow());
+            m_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
+            sky->MarkWeatherTexturesUsed();
         }
     }
 
 private:
     int                 m_light_count = 0;
     int                 m_sky_unit = 0;
+    UniformParameterPtr m_snow;
+    UniformParameterPtr m_shelter_area; //!< See `RainShelter::GetArea()`
     UniformParameterPtr m_water; //!< See `SkyXManager::GetWaterForShaders()`
 };
 

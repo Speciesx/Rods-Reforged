@@ -741,18 +741,20 @@ void SkyControlsPanel::Draw()
             if (skyx_mgr != nullptr)
             {
                 bool auto_wet = skyx_mgr->IsGroundWaterAutomatic();
-                if (ImGui::Checkbox(_LC("SkySettings", "Rain wets ground and roads"), &auto_wet))
+                if (ImGui::Checkbox(_LC("SkySettings", "Rain and snow stay on ground and roads"), &auto_wet))
                 {
                     skyx_mgr->SetGroundWaterAutomatic(auto_wet);
                 }
                 float wetness_pct = skyx_mgr->GetGroundWetness() * 100.f;
                 float puddles_pct = skyx_mgr->GetPuddles() * 100.f;
+                float snow_pct = skyx_mgr->GetLyingSnow() * 100.f;
                 bool changed = ImGui::SliderFloat(_LC("SkySettings", "Ground wetness:"), &wetness_pct, 0.f, 100.f, "%.0f %%");
                 changed |= ImGui::SliderFloat(_LC("SkySettings", "Puddles:"), &puddles_pct, 0.f, 100.f, "%.0f %%");
+                changed |= ImGui::SliderFloat(_LC("SkySettings", "Lying snow:"), &snow_pct, 0.f, 100.f, "%.0f %%");
                 if (changed)
                 {
                     skyx_mgr->SetGroundWaterAutomatic(false);
-                    skyx_mgr->SetGroundWater(wetness_pct / 100.f, puddles_pct / 100.f);
+                    skyx_mgr->SetGroundWater(wetness_pct / 100.f, puddles_pct / 100.f, snow_pct / 100.f);
                 }
             }
 

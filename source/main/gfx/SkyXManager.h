@@ -30,6 +30,7 @@ along with Rigs of Rods.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace RoR {
 
+class RainShelter;
 class SkyLight;
 class SkyXWeatherAudio;
 class SkyXRainParticles;
@@ -118,11 +119,15 @@ public:
 
 	/// The sky as a light source for physically based materials, created with the first one
 	SkyLight& GetSkyLight();
+	/// Where rain and snow don't get to, created on first use
+	RainShelter& GetRainShelter();
+	void MarkWeatherTexturesUsed(); //!< To be called whenever something with them is drawn
 
 	/// Water on the ground, roads and terrain objects, 0 - 1. Rain wets the ground first and fills puddles later, both dry up again.
 	float GetGroundWetness() const { return mGroundWetness; }
 	float GetPuddles() const { return mPuddles; }
-	void SetGroundWater(float wetness, float puddles) { mGroundWetness = wetness; mPuddles = puddles; }
+	float GetLyingSnow() const { return mLyingSnow; } //!< 0 - 1, snowfall adds to it and only rain takes it away
+	void SetGroundWater(float wetness, float puddles, float snow) { mGroundWetness = wetness; mPuddles = puddles; mLyingSnow = snow; }
 	/// For the shaders, updated every frame: wetness, puddles, height of the sea, how far above it the waves wet the shore
 	Ogre::Vector4 const& GetWaterForShaders() const { return mWaterForShaders; }
 	/// If not automatic, the ground stays as it is.
@@ -159,14 +164,16 @@ protected:
 	std::unique_ptr<SkyXWeatherAudio> mWeatherAudio;
 
 	std::unique_ptr<SkyLight> mSkyLight;
+	std::unique_ptr<RainShelter> mRainShelter;
 
 	void UpdateGroundWater(float dt);
 	float mGroundWetness = 0.f;
 	float mPuddles = 0.f;
+	float mLyingSnow = 0.f;
 	static constexpr float NO_SEA = -1.0e6f;
 	Ogre::Vector4 mWaterForShaders = Ogre::Vector4(0.f, 0.f, NO_SEA, 0.1f);
 	bool mGroundWaterAutomatic = true;
-	bool mGroundWaterStarted = false; //!< Maps which start with rain are wet already
+	bool mGroundWaterStarted = false; //!< Maps which start with rain or snow have it on the ground already
 
 	/// 3D rain streaks around the camera
 	std::unique_ptr<SkyXRainParticles> mRainParticles;

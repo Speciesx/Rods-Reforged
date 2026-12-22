@@ -15,6 +15,10 @@ void RoR_WetSurface(
                 in float shadowFactor[SHADOWLIGHT_COUNT],
 #endif
                 in f32vec4 water,
+                in float lyingSnow,
+                in sampler2D rainShelter,
+                in f32vec4 shelterArea,
+                in vec4 ambient,
                 in samplerCube skyLight,
                 in f32mat4 inverseView,
                 in f32vec3 surfaceNormal,
@@ -27,7 +31,7 @@ void RoR_WetSurface(
                 inout vec4 colour)
 {
     f32vec3 pos = RoR_WorldPosition(inverseView, viewPos);
-    if (RoR_IsDry(water, pos))
+    if (RoR_IsDry(water, lyingSnow, pos))
     {
         return;
     }
@@ -40,9 +44,13 @@ void RoR_WetSurface(
     }
 
     // Rain falls from above: walls get some of it, ceilings none
-    float up = mul(inverseView, FULL_VEC4(normal, 0.0)).y;
+    f32vec3 worldNormal = mul(inverseView, FULL_VEC4(normal, 0.0)).xyz;
+    float up = worldNormal.y;
+    float openSky = RoR_OpenSky(rainShelter, shelterArea, pos, worldNormal);
     f32vec4 waterHere = water;
-    waterHere.x *= smoothstep(-0.3, 0.6, up);
+    waterHere.x *= smoothstep(-0.3, 0.6, up) * openSky;
+    waterHere.y *= openSky;
+    float snow = RoR_SnowAt(lyingSnow * openSky, water, pos, up);
     vec3 amount = RoR_WaterAt(waterHere, pos, up, 0.9);
     float wetness = amount.x;
     float puddle = amount.y;
@@ -55,6 +63,7 @@ void RoR_WetSurface(
     float a2 = roughness * roughness * roughness * roughness;
 
     vec3 reflection = RoR_SkyReflection(skyLight, inverseView, normal, view, roughness) * RoR_EnvironmentReflectance(f0, roughness, NoV);
+    vec3 irradiance = ambient.rgb; // On the snow
     for (int i = 0; i < LIGHT_COUNT; ++i)
     {
         f32vec3 light = lightPos[i].xyz;
@@ -83,9 +92,11 @@ void RoR_WetSurface(
         float NoL = saturate(dot(normal, light));
         if (NoL * atten > 0.0)
         {
+            irradiance += lightColour[i].rgb * (NoL * atten);
             reflection += min(lightColour[i].rgb, vec3_splat(1.0)) * (NoL * atten) * RoR_Highlight(normal, view, light, NoL, NoV, a2, f0);
         }
     }
 
     colour.rgb = colour.rgb * mix(1.0 - 0.36 * wetness, 0.45, puddle) + reflection * (max(wetness, puddle) * (1.0 - amount.z));
+    colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(irradiance), snow);
 }

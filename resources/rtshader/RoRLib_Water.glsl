@@ -3,6 +3,8 @@
 // Puddles and reflections, shared by the physically based ground and wet surfaces. Needs OgreUnifiedShader.h.
 
 #define MAX_HIGHLIGHT 5.0   // Of the sun in water: it may shine, but not turn whole puddles white
+#define SHELTER_PIXELS 1024.0 // See `RainShelter`
+#define SNOW_COLOUR vec3(0.88, 0.91, 0.95)
 #define SKY_BLUR 5.0        // Mipmap for the roughest surface: 4 x 4 pixels per face
 
 // For OGRE, `vec` and `mat` have half precision on Direct3D 11. A kilometer from the origin that's a grid of one meter.
@@ -38,10 +40,40 @@ f32vec3 RoR_WorldPosition(in f32mat4 inverseView, in f32vec3 viewPos)
     return mul(inverseView, FULL_VEC4(viewPos, 1.0)).xyz;
 }
 
-// Whether nothing is wet at `pos`, a quick test
-bool RoR_IsDry(in f32vec4 water, in f32vec3 pos)
+// Whether there is no water and no snow at `pos`, a quick test
+bool RoR_IsDry(in f32vec4 water, in float snow, in f32vec3 pos)
 {
-    return water.x + water.y <= 0.0 && pos.y > water.z + water.w;
+    return water.x + water.y + snow <= 0.0 && pos.y > water.z + water.w;
+}
+
+// 1 = open sky, 0 = something is above. `area`: see `RainShelter::GetArea()`
+float RoR_OpenSky(in sampler2D rainShelter, in f32vec4 area, in f32vec3 pos, in f32vec3 worldNormal)
+{
+    // Next to a wall, not right under the edge of its roof
+    f32vec2 uv = (pos.xz + worldNormal.xz * 0.5 - area.xy) * area.z + 0.5;
+    f32vec2 fromCentre = abs(uv - 0.5);
+    if (max(fromCentre.x, fromCentre.y) > 0.495)
+    {
+        return 1.0;
+    }
+    f32vec2 texel = uv * SHELTER_PIXELS - 0.5;
+    f32vec2 corner = (floor(texel) + 0.5) / SHELTER_PIXELS;
+    f32vec2 f = fract(texel);
+    float32_t height = pos.y - area.w + mix(1.4, 0.4, saturate(worldNormal.y)); // Steep surfaces must not shelter themselves
+    float next = 1.0 / SHELTER_PIXELS;
+    float a = (texture2DLod(rainShelter, corner, 0.0).x <= height) ? 1.0 : 0.0;
+    float b = (texture2DLod(rainShelter, corner + vec2(next, 0.0), 0.0).x <= height) ? 1.0 : 0.0;
+    float c = (texture2DLod(rainShelter, corner + vec2(0.0, next), 0.0).x <= height) ? 1.0 : 0.0;
+    float d = (texture2DLod(rainShelter, corner + vec2(next, next), 0.0).x <= height) ? 1.0 : 0.0;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// How much of the surface is under snow. It stays where it's not too steep, and not where the waves are.
+float RoR_SnowAt(in float snow, in f32vec4 water, in f32vec3 pos, in float up)
+{
+    float pattern = 0.6 * RoR_ValueNoise(pos.xz * 0.35) + 0.4 * RoR_ValueNoise(pos.xz * 1.7 + 5.1);
+    float amount = snow * 1.4 * smoothstep(0.6, 0.85, up) * smoothstep(0.0, 0.3, pos.y - water.z - water.w);
+    return smoothstep(pattern, pattern + 0.35, amount);
 }
 
 // Returns x = wetness, y = puddle, z = under the surface of the sea, all 0 - 1.

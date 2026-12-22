@@ -29,7 +29,7 @@ namespace RoR {
 /// @{
 
 /// A stage for the generated shaders of ordinary (not physically based) materials: in rain, and where waves reach them,
-/// they get darker and reflect the sky and the lights. Level ones have puddles, too. The same happens to the physically
+/// they get darker and reflect the sky and the lights. Level ones have puddles, too, and snow stays on them. The same happens to the physically
 /// based ground, see `TerrainPbrMaterial`.
 /// How wet it is comes from `SkyXManager`. Dry surfaces look the same as without it.
 ///

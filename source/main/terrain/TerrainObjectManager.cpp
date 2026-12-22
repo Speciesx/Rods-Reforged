@@ -1595,6 +1595,31 @@ void TerrainObjectManager::UnbakeObject(TerrainEditorObject* obj)
     }
 }
 
+void TerrainObjectManager::QueueStaticObjects(Ogre::Camera* camera, Ogre::RenderQueue* queue)
+{
+    Ogre::VisibleObjectsBoundsInfo bounds;
+    m_procedural_manager->getGroupingSceneNode()->_findVisibleObjects(camera, queue, &bounds, true, false, false);
+    for (TerrainEditorObjectPtr const& object : m_editor_objects)
+    {
+        if (object->static_object_node != nullptr)
+        {
+            object->static_object_node->_findVisibleObjects(camera, queue, &bounds, true, false, false);
+        }
+    }
+    for (auto& entry : m_static_batches) // Their entities are hidden
+    {
+        if (entry.second.geom == nullptr)
+            continue;
+        for (auto const& region : entry.second.geom->getRegions())
+        {
+            if (camera->isVisible(region.second->getWorldBoundingBox(true)))
+            {
+                queue->processVisibleObject(region.second, camera, false, &bounds);
+            }
+        }
+    }
+}
+
 Ogre::SceneNode* TerrainObjectManager::getGroupingSceneNode()
 {
     // This has no effect on rendering, it just helps users to diagnose the scene graph.

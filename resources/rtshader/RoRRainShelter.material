@@ -1,0 +1,46 @@
+// The height of roads and objects, seen from above. See `RainShelter`.
+
+vertex_program RoR/RainShelter_VP glsl hlsl glslang
+{
+    source RoRRainShelter_vp.glsl
+    target vs_3_0 vs_4_0
+
+    default_params
+    {
+        param_named_auto worldViewProj worldviewproj_matrix
+        param_named_auto world world_matrix
+        param_named baseHeight float 0
+    }
+}
+
+fragment_program RoR/RainShelter_FP glsl hlsl glslang
+{
+    source RoRRainShelter_fp.glsl
+    target ps_3_0 ps_4_0
+}
+
+material RoR/RainShelter/Height
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+            cull_hardware none
+            vertex_program_ref RoR/RainShelter_VP {}
+            fragment_program_ref RoR/RainShelter_FP {}
+        }
+    }
+}
+
+material RoR/RainShelter/Nothing : RoR/RainShelter/Height
+{
+    technique
+    {
+        pass
+        {
+            colour_write off
+            depth_write off
+        }
+    }
+}

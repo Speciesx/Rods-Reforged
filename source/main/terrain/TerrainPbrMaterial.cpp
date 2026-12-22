@@ -21,6 +21,7 @@
 #include "Application.h"
 #include "ContentManager.h"
 #include "GameContext.h"
+#include "RainShelter.h"
 #include "SkyLight.h"
 #include "SkyXManager.h"
 #include "Terrain.h"
@@ -82,6 +83,10 @@ public:
             smooth->setAddressingMode(TAM_CLAMP);
             smooth->setFiltering(TFO_TRILINEAR);
             add_unit(sky->GetSkyLight().GetTexture())->setSampler(smooth);
+            SamplerPtr exact = TextureManager::getSingleton().createSampler();
+            exact->setAddressingMode(TAM_CLAMP);
+            exact->setFiltering(TFO_NONE);
+            add_unit(sky->GetRainShelter().GetTexture())->setSampler(exact);
             m_has_sky = true;
         }
         return true;
@@ -172,7 +177,10 @@ public:
             sky = ps_program->resolveParameter(GCT_SAMPLERCUBE, "skyLight", unit++);
             inverse_view = ps_program->resolveParameter(GpuProgramParameters::ACT_INVERSE_VIEW_MATRIX);
             m_ground_water = ps_program->resolveParameter(GCT_FLOAT4, "groundWater");
-            stage.callFunction("RoR_TerrainWater", { In(m_ground_water), In(ground_normal), In(view_position), In(inverse_view),
+            m_snow = ps_program->resolveParameter(GCT_FLOAT1, "lyingSnow");
+            m_shelter_area = ps_program->resolveParameter(GCT_FLOAT4, "shelterArea");
+            stage.callFunction("RoR_TerrainWater", { In(m_ground_water), In(m_snow),
+                In(ps_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", unit++)), In(m_shelter_area), In(ground_normal), In(view_position), In(inverse_view),
                 InOut(colour), InOut(orm), InOut(view_normal) });
         }
 
@@ -210,7 +218,9 @@ public:
             return;
 
         SkyXManager* sky = terrain->getSkyXManager();
-        sky->GetSkyLight().MarkUsed();
+        sky->MarkWeatherTexturesUsed();
+        m_snow->setGpuParameter(sky->GetLyingSnow());
+        m_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
         m_ground_water->setGpuParameter(sky->GetWaterForShaders());
     }
 
@@ -234,6 +244,8 @@ private:
     int                              m_light_count = 0;
     int                              m_first_unit = 0;
     bool                             m_has_sky = false;
+    UniformParameterPtr              m_snow;
+    UniformParameterPtr              m_shelter_area; //!< See `RainShelter::GetArea()`
     UniformParameterPtr              m_ground_water; //!< See `SkyXManager::GetWaterForShaders()`
     std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
 };
@@ -252,7 +264,7 @@ static const int MAX_SHADOW_MAPS = 4; // See `RTSSManager::SetupRTSS()`
 
 static int CountTextures(int num_layers)
 {
-    return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + 1 + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each, sky
+    return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + 2 + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each, sky, rain shelter
 }
 
 TerrainPbrMaterial::TerrainPbrMaterial(OTCDocument const& spec, std::string const& resource_group)

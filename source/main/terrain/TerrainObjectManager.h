@@ -129,6 +129,9 @@ public:
     ProceduralManagerPtr& getProceduralManager() { return m_procedural_manager; }
     Ogre::SceneNode* getGroupingSceneNode();
 
+    /// Roads and objects, without vegetation. For cameras which should see nothing else.
+    void QueueStaticObjects(Ogre::Camera* camera, Ogre::RenderQueue* queue);
+
 protected:
 
     struct AnimatedObject

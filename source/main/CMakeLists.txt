@@ -43,6 +43,7 @@ set(SOURCE_FILES
         gfx/LightSelection.h
         gfx/MovableText.{h,cpp}
         gfx/RTSSManager.{h,cpp}
+        gfx/RainShelter.{h,cpp}
         gfx/SceneFog.h
         gfx/SimBuffers.{h,cpp}
         gfx/Skidmark.{h,cpp}

@@ -30,6 +30,7 @@
 #include "GameContext.h"
 #include "GfxScene.h"
 #include "HydraxWater.h"
+#include "RainShelter.h"
 #include "SkyLight.h"
 #include "SkyXRainParticles.h"
 #include "SkyXWeatherAudio.h"
@@ -145,6 +146,7 @@ SkyXManager::~SkyXManager()
 {
     // Must happen before SkyX is removed (unregisters from the clouds and the lightning manager)
     mSkyLight.reset();
+    mRainShelter.reset();
     this->UpdateUnderwaterView(false);
     mWeatherAudio.reset();
     mRainParticles.reset();
@@ -210,6 +212,10 @@ bool SkyXManager::update(float dt, float audio_dt)
 		mWaterForShaders.z = water->GetStaticWaterHeight();
 		mWaterForShaders.w = WET_SHORE + 0.6f * Ogre::Math::Clamp(water->GetHydraxMaxWaveAmplitude(), 0.f, 1.5f);
 	}
+	if (mRainShelter != nullptr)
+	{
+		mRainShelter->Update(dt, camPos);
+	}
 	if (mSkyLight != nullptr)
 	{
 		const float elevation = 0.5f - 0.5f * getMainLightDirection().y;
@@ -227,6 +233,24 @@ SkyLight& SkyXManager::GetSkyLight()
 	return *mSkyLight;
 }
 
+RainShelter& SkyXManager::GetRainShelter()
+{
+	if (mRainShelter == nullptr)
+	{
+		mRainShelter.reset(new RainShelter(App::GetGfxScene()->GetSceneManager()));
+	}
+	return *mRainShelter;
+}
+
+void SkyXManager::MarkWeatherTexturesUsed()
+{
+	this->GetSkyLight().MarkUsed();
+	if (mGroundWetness + mPuddles + mLyingSnow > 0.f)
+	{
+		this->GetRainShelter().MarkUsed();
+	}
+}
+
 void SkyXManager::UpdateGroundWater(float dt)
 {
 	if (!mGroundWaterAutomatic)
@@ -236,11 +260,15 @@ void SkyXManager::UpdateGroundWater(float dt)
 	const float SECONDS_TO_FILL = 150.f;    // Puddles, also in heavy rain
 	const float SECONDS_TO_EMPTY = 200.f;   // Puddles
 	const float SECONDS_TO_DRY = 200.f;     // The ground, once the puddles are nearly gone
+	const float SECONDS_TO_SNOW_IN = 180.f; // In heavy snowfall
+	const float SECONDS_TO_THAW = 120.f;    // In heavy rain
 
 	SkyX::PrecipitationController* prec = mSkyX->getPrecipitationController();
 	const std::string texture = prec->getTextureName();
 	const bool is_frozen = texture.find("snow") != std::string::npos || texture.find("icecrystals") != std::string::npos;
-	const float rain = is_frozen ? 0.f : Ogre::Math::Clamp(prec->getIntensity(), 0.f, 1.f);
+	const float intensity = Ogre::Math::Clamp(prec->getIntensity(), 0.f, 1.f);
+	const float rain = is_frozen ? 0.f : intensity;
+	const float snowfall = is_frozen ? intensity : 0.f;
 
 	// Drizzle leaves damp ground, and only heavy rain fills all the puddles
 	const float wetness = std::min(1.f, rain * 3.f);
@@ -250,8 +278,11 @@ void SkyXManager::UpdateGroundWater(float dt)
 		mGroundWaterStarted = true;
 		mGroundWetness = wetness;
 		mPuddles = puddles;
+		mLyingSnow = (snowfall > 0.f) ? 1.f : 0.f;
 		return;
 	}
+
+	mLyingSnow = Ogre::Math::Clamp(mLyingSnow + dt * (snowfall / SECONDS_TO_SNOW_IN - rain / SECONDS_TO_THAW), 0.f, 1.f);
 
 	if (mPuddles < puddles)
 	{
