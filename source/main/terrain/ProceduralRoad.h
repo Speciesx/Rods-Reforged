@@ -62,6 +62,7 @@ enum class TextureFit
 };
 
 static constexpr const char* PROROAD_DEFAULT_MATERIAL = "road2";
+static constexpr const char* PROROAD_MOUTH_MATERIAL = "road2_junction"; //!< Tarmac without lines, see `ProceduralRoad::addMouth()`
 
 // dynamic roads
 class ProceduralRoad : public RefCountingObject<ProceduralRoad>
@@ -103,11 +104,9 @@ private:
     void addTexturedQuad(std::array<Ogre::Vector3, 4> const& p, Ogre::Vector2 const* texf, TextureFit texfit, bool flip);
     /// Turned so that its front faces `direction`
     void addFacingQuad(std::array<Ogre::Vector3, 4> const& p, std::array<Ogre::Vector2, 4> const& texf, TextureFit texfit, Ogre::Vector3 const& direction);
-    /// Texture projected from above: `u_axis` per repetition, `strip_axis` per strip which goes from `v1` to `v2` or back
-    void addPlanarTriangle(std::array<Ogre::Vector3, 3> const& triangle, Ogre::Vector3 const& origin,
-        Ogre::Vector3 const& u_axis, Ogre::Vector3 const& strip_axis, float v1, float v2);
+    void addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut);
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
-    void createMaterial(); //!< Clones the submesh material and enables RTSS on it.
+    void createMaterials(); //!< Clones the submesh materials and enables RTSS on them.
 
     struct CoVertice_t
     {
@@ -118,7 +117,8 @@ private:
 
     Ogre::MeshPtr msh;
     Ogre::SubMesh* mainsub = nullptr;
-    Ogre::MaterialPtr mat; // createMaterial();
+    std::vector<Ogre::MaterialPtr> m_materials; //!< One per submesh, see `createMaterials()`
+    std::vector<uint16_t> m_mouth_tris; //!< Second submesh, only if there is a junction
 
     Ogre::Vector2 tex[MAX_VERTEX] = {};
     Ogre::Vector3 vertex[MAX_VERTEX] = {};

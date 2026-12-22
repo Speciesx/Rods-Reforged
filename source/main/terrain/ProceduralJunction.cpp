@@ -396,6 +396,9 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
 
     // The edges: along the side road, then around the corner
     const ProceduralBlock cut = GetBlockAt(road, mouth.road_cut);
+    std::vector<ProceduralBlock> road_end = road; // Only this piece: further away it may pass by here again
+    const int cut_index = InsertBlocks(road_end, { mouth.road_cut })[0];
+    road_end.resize(std::max(cut_index, 1) + 1);
     float longest = 0.f;
     std::array<std::vector<Vector3>, 2> lines;
     for (int i = 0; i < 2; i++)
@@ -411,6 +414,7 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
         const Vector2 a = Flat(from) - corner.center;
         const Vector2 b = Flat(corner.main.position) - corner.center;
         const float sweep = std::atan2(a.crossProduct(b), a.dotProduct(b));
+        const EdgeLine road_edge(road_end, corner.road_side);
         const int arc_steps = std::max(2, static_cast<int>(std::ceil(std::abs(sweep) / Ogre::Degree(5.f).valueRadians())));
         for (int step = 1; step <= arc_steps; step++)
         {
@@ -418,7 +422,9 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
             const float angle = sweep * progress;
             const Vector2 position = corner.center + Vector2(a.x * std::cos(angle) - a.y * std::sin(angle), a.x * std::sin(angle) + a.y * std::cos(angle));
             const float smooth = progress * progress * (3.f - 2.f * progress);
-            lines[i].push_back(Vector3(position.x, Ogre::Math::lerp(from.y, corner.main.position.y, smooth), position.y));
+            // Beside each road it's as high as that road there, or a narrow strip between them would be steep
+            const float height = Ogre::Math::lerp(road_edge.Measure(position).position.y, main_edge.Measure(position).position.y, smooth);
+            lines[i].push_back(Vector3(position.x, height, position.y));
         }
         float length = 0.f;
         for (size_t p = 1; p < lines[i].size(); p++) { length += lines[i][p].distance(lines[i][p - 1]); }
@@ -453,6 +459,18 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
             edge.outward.push_back(Vector3(outward.x, 0.f, outward.y));
             edge.inner.push_back(edge.points[row] - edge.outward.back() * line_width);
         }
+
+        // Both roads may be banked: at the ends the line begins on their surface
+        const Vector3 cut_inner = GetTarmacEdge(cut, corners[i].road_side, EDGE_LINE_PART);
+        const Vector3 main_inner = GetTarmacEdge(main_block, mouth.main_side, EDGE_LINE_PART);
+        const float cut_rise = cut_inner.y - edge.inner.front().y;
+        const float main_rise = main_inner.y - edge.inner.back().y;
+        for (int row = 0; row < num_rows; row++)
+        {
+            edge.inner[row].y += Ogre::Math::lerp(cut_rise, main_rise, static_cast<float>(row) / (num_rows - 1));
+        }
+        edge.inner.front() = cut_inner;
+        edge.inner.back() = main_inner;
     }
 
     // The edges must not cross

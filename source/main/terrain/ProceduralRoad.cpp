@@ -66,11 +66,11 @@ ProceduralRoad::~ProceduralRoad()
         MeshManager::getSingleton().remove(msh->getName());
         msh.reset();
     }
-    if (mat)
+    for (MaterialPtr& mat : m_materials)
     {
         MaterialManager::getSingleton().remove(mat);
-        mat.reset();
     }
+    m_materials.clear();
     for (int number : registeredCollTris)
     {
         App::GetGameContext()->GetTerrain()->GetCollisions()->removeCollisionTri(number);
@@ -86,14 +86,16 @@ void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::strin
     addQuad(pts[3], pts[2], pts[1], pts[0], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
 
     createMesh(materialName);
-    createMaterial();
+    createMaterials();
     String entity_name = String("RoadSystem_Instance-").append(StringConverter::toString(mid));
     String mesh_name = String("RoadSystem-").append(StringConverter::toString(mid));
     Entity* ec = App::GetGfxScene()->GetSceneManager()->createEntity(entity_name, mesh_name);
     snode = groupingSceneNode->createChildSceneNode();
     snode->attachObject(ec);
-    if (mat)
-        ec->setMaterial(mat);
+    for (size_t i = 0; i < m_materials.size(); i++)
+    {
+        ec->getSubEntity(i)->setMaterial(m_materials[i]);
+    }
 
     if (collision)
     {
@@ -341,56 +343,42 @@ void ProceduralRoad::addFacingQuad(std::array<Vector3, 4> const& p, std::array<V
     }
 }
 
-void ProceduralRoad::addPlanarTriangle(std::array<Vector3, 3> const& triangle, Vector3 const& origin, Vector3 const& u_axis, Vector3 const& strip_axis, float v1, float v2)
+void ProceduralRoad::addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut)
 {
-    // Split where the texture turns
-    auto get_strip = [&origin, &strip_axis](Vector3 const& p) { return (p - origin).dotProduct(strip_axis); };
-    const std::array<float, 3> strips = { get_strip(triangle[0]), get_strip(triangle[1]), get_strip(triangle[2]) };
-    const int first = static_cast<int>(std::floor(*std::min_element(strips.begin(), strips.end())));
-    const int last = static_cast<int>(std::ceil(*std::max_element(strips.begin(), strips.end())));
-    for (int strip = first; strip < last; strip++)
-    {
-        std::vector<Vector3> polygon(triangle.begin(), triangle.end());
-        for (bool is_lower : {true, false})
-        {
-            auto get_inside = [&](Vector3 const& p) { return is_lower ? get_strip(p) - strip : strip + 1 - get_strip(p); };
-            std::vector<Vector3> clipped;
-            for (size_t i = 0; i < polygon.size(); i++)
-            {
-                Vector3 const& a = polygon[i];
-                Vector3 const& b = polygon[(i + 1) % polygon.size()];
-                const float inside_a = get_inside(a), inside_b = get_inside(b);
-                if (inside_a >= 0.f) { clipped.push_back(a); }
-                if ((inside_a > 0.f && inside_b < 0.f) || (inside_a < 0.f && inside_b > 0.f))
-                {
-                    clipped.push_back(a + (b - a) * (inside_a / (inside_a - inside_b)));
-                }
-            }
-            polygon = clipped;
-        }
-        float area = 0.f;
-        for (size_t i = 2; i < polygon.size(); i++)
-        {
-            area += (polygon[i - 1] - polygon[0]).crossProduct(polygon[i] - polygon[0]).length() * 0.5f;
-        }
-        if (area < 1e-4f)
-            continue;
+    if (vertexcount + mouth.outline.size() > MAX_VERTEX)
+        return;
 
-        // The mesh is made of quads; an odd number of corners gets one more on an edge
-        if (polygon.size() % 2 != 0) { polygon.insert(polygon.begin() + 1, (polygon[0] + polygon[1]) * 0.5f); }
-        auto get_texf = [&](Vector3 const& p)
+    // Laid flat from above: along the side road, so that its wheel tracks run on and fade out
+    static const float TEXTURE_LENGTH = 20.f;
+    static const float ROAD_PART = 0.351f; // Of the texture, same scale as the road. See `textureFit()`
+    const Vector3 across = cut.rotation * Vector3::UNIT_Z;
+    Vector3 along(-across.z, 0.f, across.x);
+    along.normalise();
+    if ((mouth.main_line[0] - cut.position).dotProduct(along) < 0.f) { along = -along; }
+
+    const int first_vertex = vertexcount;
+    for (Vector3 const& point : mouth.outline)
+    {
+        const Vector3 offset = point - cut.position;
+        vertex[vertexcount] = point;
+        tex[vertexcount] = Vector2(offset.dotProduct(along) / TEXTURE_LENGTH, 0.5f + offset.dotProduct(across) / cut.width * ROAD_PART);
+        vertexcount++;
+    }
+    for (std::array<int, 3> const& triangle : mouth.triangles)
+    {
+        std::array<int, 3> corners = { first_vertex + triangle[0], first_vertex + triangle[1], first_vertex + triangle[2] };
+        if ((vertex[corners[1]] - vertex[corners[0]]).crossProduct(vertex[corners[2]] - vertex[corners[0]]).y < 0.f)
         {
-            const float progress = Math::Clamp(get_strip(p) - strip, 0.f, 1.f);
-            return Vector2((p - origin).dotProduct(u_axis), (strip % 2 == 0) ? Math::lerp(v1, v2, progress) : Math::lerp(v2, v1, progress));
-        };
-        for (size_t i = 1; i + 2 < polygon.size(); i += 2)
+            std::swap(corners[1], corners[2]); // The front faces up
+        }
+        for (int corner : corners) { m_mouth_tris.push_back(static_cast<uint16_t>(corner)); }
+        if (collision)
         {
-            // Starts at the added corner, so that no triangle is flat
-            Vector3 const& p0 = polygon[1];
-            Vector3 const& p1 = polygon[i + 1];
-            Vector3 const& p2 = polygon[i + 2];
-            Vector3 const& p3 = polygon[(i + 3) % polygon.size()];
-            this->addFacingQuad({ p0, p1, p2, p3 }, { get_texf(p0), get_texf(p1), get_texf(p2), get_texf(p3) }, TextureFit::TEXFIT_ROAD, Vector3::UNIT_Y);
+            ground_model_t* gm = m_customGroundmodel;
+            if (!gm) { gm = App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString("asphalt"); }
+            const int tri_id = App::GetGameContext()->GetTerrain()->GetCollisions()->addCollisionTri(
+                vertex[corners[0]], vertex[corners[1]], vertex[corners[2]], gm);
+            if (tri_id >= 0) { registeredCollTris.push_back(tri_id); }
         }
     }
 }
@@ -402,20 +390,8 @@ void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut,
     static const float TARMAC_EDGE = 0.072f;
     static const float TARMAC_END = 0.423f;
     static const float LINE_END = TARMAC_EDGE + (TARMAC_END - TARMAC_EDGE) * ProceduralJunction::EDGE_LINE_PART;
-    static const float PLAIN_END = 0.125f; // Tarmac without any marks
 
-    // Tarmac: seen from above the texture lies flat, along the main road. Only a narrow part of it has no marks: strips of that, back and forth
-    static const float STRIP_WIDTH = 10.f * (PLAIN_END - LINE_END) / (TARMAC_END - TARMAC_EDGE); // Same scale as a road of usual width
-    const Vector3 origin = mouth.main_line[0];
-    Vector3 along_main = mouth.main_line[1] - origin;
-    along_main.y = 0.f;
-    along_main.normalise();
-    const Vector3 across_main(-along_main.z, 0.f, along_main.x);
-    for (std::array<int, 3> const& triangle : mouth.triangles)
-    {
-        this->addPlanarTriangle({ mouth.outline[triangle[0]], mouth.outline[triangle[1]], mouth.outline[triangle[2]] },
-            origin, along_main / TEXTURE_LENGTH, across_main / STRIP_WIDTH, LINE_END, PLAIN_END);
-    }
+    this->addMouthSurface(mouth, cut);
 
     // Edge line and border. The border changes from the shape at the side road to that at the main road.
     struct Profile { float outward[4], up[4]; }; // Edge of the tarmac, two more points, bottom
@@ -892,6 +868,13 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
         covertices[tris[i * 3 + 1]].normal += v1;
         covertices[tris[i * 3 + 2]].normal += v1;
     }
+    for (size_t i = 0; i < m_mouth_tris.size(); i += 3)
+    {
+        // The corners are shared: larger triangles count more, those without an area don't
+        CoVertice_t* corners[3] = { &covertices[m_mouth_tris[i]], &covertices[m_mouth_tris[i + 1]], &covertices[m_mouth_tris[i + 2]] };
+        const Vector3 normal = (corners[1]->vertex - corners[0]->vertex).crossProduct(corners[2]->vertex - corners[0]->vertex);
+        for (CoVertice_t* corner : corners) { corner->normal += normal; }
+    }
     //normalize
     for (i = 0; i < vertexcount; i++)
     {
@@ -942,6 +925,19 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
     mainsub->indexData->indexCount = ibufCount;
     mainsub->indexData->indexStart = 0;
 
+    if (!m_mouth_tris.empty())
+    {
+        SubMesh* mouth_sub = msh->createSubMesh();
+        mouth_sub->setMaterialName(PROROAD_MOUTH_MATERIAL, ContentManager::ResourcePack::MATERIALS.resource_group_name);
+        HardwareIndexBufferSharedPtr mouth_ibuf = HardwareBufferManager::getSingleton().createIndexBuffer(
+            HardwareIndexBuffer::IT_16BIT, m_mouth_tris.size(), HardwareBuffer::HBU_STATIC_WRITE_ONLY);
+        mouth_ibuf->writeData(0, mouth_ibuf->getSizeInBytes(), m_mouth_tris.data(), true);
+        mouth_sub->useSharedVertices = true;
+        mouth_sub->indexData->indexBuffer = mouth_ibuf;
+        mouth_sub->indexData->indexCount = m_mouth_tris.size();
+        mouth_sub->indexData->indexStart = 0;
+    }
+
     msh->_setBounds(aab, true);
 
     /// Notify Mesh object that it has been loaded
@@ -951,20 +947,24 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
 };
 
 
-void ProceduralRoad::createMaterial()
+void ProceduralRoad::createMaterials()
 {
-    if (!msh || !mainsub)
+    if (!msh)
     {
         return;
     }
 
-    // Clone the (default or custom) material so each road gets an unique instance;
+    // Clone the (default or custom) materials so each road gets unique instances;
     // RTSS techniques are generated per material and must not be shared between terrains.
-    MaterialPtr orig_mat = mainsub->getMaterial();
-    if (!orig_mat)
+    for (SubMesh* submesh : msh->getSubMeshes())
     {
-        return;
+        MaterialPtr orig_mat = submesh->getMaterial();
+        if (!orig_mat)
+        {
+            return;
+        }
+        MaterialPtr mat = orig_mat->clone(fmt::format("RoadSystem-Material-{}-{}", mid, m_materials.size()));
+        App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(mat);
+        m_materials.push_back(mat);
     }
-    mat = orig_mat->clone(fmt::format("RoadSystem-Material-{}", mid));
-    App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(mat);
 }

@@ -590,6 +590,24 @@ void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
     this->buildMesh(po, this->findJunctions());
 }
 
+/// Where a road ends at a junction the texture begins or ends, which is between two dashes of the centre line
+static void FitTextureToEnds(std::vector<ProceduralBlock>& blocks, float start, float end, bool fit_start, bool fit_end)
+{
+    static const float TEXTURE_LENGTH = 10.f;
+
+    float scale = 1.f;
+    if (fit_start && fit_end && end - start > TEXTURE_LENGTH * 0.5f)
+    {
+        scale = std::max(1.f, std::round((end - start) / TEXTURE_LENGTH)) * TEXTURE_LENGTH / (end - start);
+    }
+    const float fixed = fit_start ? start : end;
+    const float shift = std::ceil(fixed / TEXTURE_LENGTH + 1.f) * TEXTURE_LENGTH; // A multiple which leaves no distance negative
+    for (ProceduralBlock& block : blocks)
+    {
+        block.distance = std::max(0.f, shift + (block.distance - fixed) * scale);
+    }
+}
+
 void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions)
 {
     if (po->road)
@@ -626,7 +644,11 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
     }
     cuts.push_back(road_start);
     cuts.push_back(road_end);
-    ProceduralJunction::InsertBlocks(blocks, cuts);
+    const std::vector<int> cut_indices = ProceduralJunction::InsertBlocks(blocks, cuts);
+    if ((road_start > 0.f || road_end < length) && blocks[0].distance >= 0.f)
+    {
+        FitTextureToEnds(blocks, blocks[cut_indices[cut_indices.size() - 2]].distance, blocks[cut_indices.back()].distance, road_start > 0.f, road_end < length);
+    }
 
     static const float TOLERANCE = 0.02f;
     float along = 0.f;

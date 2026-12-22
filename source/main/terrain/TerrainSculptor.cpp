@@ -301,6 +301,7 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
         // The ground is a grid: the vertices next to the road must be level, too, or the triangles between cut into it
         const float margin = grid.spacing * 1.5f;
         std::vector<bool> is_done(static_cast<size_t>(grid.size) * grid.size, false);
+        std::map<int, std::pair<float, float>> nearest_of_ranks; // Distance and height
         for (RoadBed const& area : changed)
         {
             const float reach = area.half_width + margin + ROAD_SLOPE_LENGTH;
@@ -351,6 +352,7 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                     float nearest = std::numeric_limits<float>::max();
                     float bed_height = 0.f;
                     int nearest_rank = std::numeric_limits<int>::max();
+                    nearest_of_ranks.clear();
                     float lowest = -std::numeric_limits<float>::max();
                     float highest = std::numeric_limits<float>::max();
                     auto limit = [&lowest, &highest](float bed_y, float beside)
@@ -374,6 +376,11 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                             bed_height = hit.height;
                         }
                         limit(hit.height, beside);
+                        if (beside <= 0.f)
+                        {
+                            auto entry = nearest_of_ranks.emplace(bed->rank, std::make_pair(beside, hit.height)).first;
+                            if (beside < entry->second.first) { entry->second = { beside, hit.height }; }
+                        }
                     }
                     for (RoadBed const* bed : near_others)
                     {
@@ -386,7 +393,11 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
 
                     float result = original;
                     if (nearest <= 0.f)
+                    {
+                        // The triangles around this vertex reach below everything which meets here
                         result = bed_height;
+                        for (auto const& entry : nearest_of_ranks) { result = std::min(result, entry.second.second); }
+                    }
                     else if (lowest > highest) // Between two parts of the road at different heights
                         result = (lowest + highest) * 0.5f;
                     else

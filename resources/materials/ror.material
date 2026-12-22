@@ -788,6 +788,22 @@ material road2: RoR/Managed_Mats/Base
 	set_texture_alias diffuse_tex road2.dds
 }
 
+// Where procedural roads join: X = 20 m along the side road, Y = across (the middle 35% is as wide as the road)
+material road2_junction
+{
+	technique
+	{
+		pass
+		{
+			texture_unit
+			{
+				texture road2_junction.dds
+				tex_address_mode mirror
+			}
+		}
+	}
+}
+
 
 
 material tracks/skyplanecol
