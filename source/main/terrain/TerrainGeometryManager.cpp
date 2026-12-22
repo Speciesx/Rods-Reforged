@@ -566,27 +566,33 @@ void TerrainGeometryManager::SetupLayers(RoR::OTCPage& page, Ogre::Terrain *terr
     if (!terrain)
         defaultimp.layerList.resize(page.num_layers);
 
+    // Only name normal maps that will be used: OGRE's material for the composite map (distant terrain) always samples
+    // the ones it finds, and beyond 16 textures its shader doesn't compile, which ends the game.
+    const int blend_textures = (page.num_layers + 2) / 4; // 4 layers each, none for the first layer
+    const int num_textures = 2 * page.num_layers + blend_textures + 1 + (m_spec->lightmap_enabled ? 1 : 0); // 1 for the terrain's own normal map
+    const bool use_normal_maps = m_spec->norm_map_enabled && num_textures <= OGRE_MAX_TEXTURE_LAYERS;
+    if (m_spec->norm_map_enabled && !use_normal_maps)
+    {
+        LOG(fmt::format("[RoR|Terrain] Normal maps not used, {} layers would need {} textures (maximum {})",
+            page.num_layers, num_textures, OGRE_MAX_TEXTURE_LAYERS));
+    }
+
     int layer_idx = 0;
 
     for (OTCLayer& layer : page.layers)
     {
+        const std::string normalheight_filename = use_normal_maps ? layer.normalheight_filename : "";
         if (!terrain)
         {
             defaultimp.layerList[layer_idx].worldSize = layer.world_size;
             defaultimp.layerList[layer_idx].textureNames.push_back(layer.diffusespecular_filename);
-            if (layer.normalheight_filename != "")
-            {
-                defaultimp.layerList[layer_idx].textureNames.push_back(layer.normalheight_filename);
-            }
+            defaultimp.layerList[layer_idx].textureNames.push_back(normalheight_filename);
         }
         else
         {
             terrain->setLayerWorldSize(layer_idx, layer.world_size);
             terrain->setLayerTextureName(layer_idx, 0, layer.diffusespecular_filename);
-            if (layer.normalheight_filename != "")
-            {
-                terrain->setLayerTextureName(layer_idx, 1, layer.normalheight_filename);
-            }
+            terrain->setLayerTextureName(layer_idx, 1, normalheight_filename);
         }
 
         layer_idx++;

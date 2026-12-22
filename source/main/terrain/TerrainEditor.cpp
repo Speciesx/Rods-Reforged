@@ -1142,16 +1142,6 @@ std::string TerrainEditor::CreateFlatMap()
             ok = ok && WriteBinaryFile(path(ground), data.data(), data.size());
         }
 
-        // Normal map with height in alpha: flat
-        std::vector<uint8_t> flat(64 * 64 * 4);
-        for (size_t i = 0; i < 64 * 64; i++)
-        {
-            flat[i * 4 + 0] = 128; flat[i * 4 + 1] = 128; flat[i * 4 + 2] = 255; flat[i * 4 + 3] = 128;
-        }
-        Ogre::Image normal;
-        normal.loadDynamicImage(flat.data(), 64, 64, 1, Ogre::PF_BYTE_RGBA);
-        normal.save(path("flat_normal.png"));
-
         // Empty blend maps for the layers that can be painted
         std::vector<uint8_t> empty(256 * 256, 0);
         Ogre::Image blend;
@@ -1159,11 +1149,11 @@ std::string TerrainEditor::CreateFlatMap()
         std::string page = fmt::format("{}.raw\n{}\n", name, grounds.size());
         for (size_t i = 0; i < grounds.size(); i++)
         {
-            page += fmt::format("{}, {}, flat_normal.png", ground_size, grounds[i]);
+            page += fmt::format("{}, {}", ground_size, grounds[i]);
             if (i > 0) // The first one is the ground everywhere
             {
                 blend.save(path(fmt::format("flat_blend{}.png", i)));
-                page += fmt::format(", flat_blend{}.png, R, 1", i);
+                page += fmt::format(", , flat_blend{}.png, R, 1", i);
             }
             page += "\n";
         }
