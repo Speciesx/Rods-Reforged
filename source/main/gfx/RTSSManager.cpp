@@ -124,6 +124,45 @@ void ApplyShadowCasterRules(const String& groupName)
             groupName.empty() ? String("all groups") : "group '" + groupName + "'"));
 }
 
+/// When the RTSS builds its shaders anew (fog, lights or shadow settings changed), it unloads their materials. They are
+/// loaded again when an object with them is drawn, but nobody does it for the caster of a material with own shaders
+/// (trees). OGRE silently takes the shared caster then: the leaves cast solid quads.
+class ShadowCasterReloader: public Resource::Listener, public SceneManager::Listener
+{
+public:
+    void unloadingComplete(Resource* caster) override
+    {
+        m_unloaded.push_back(caster->getHandle()); // Not the pointer, the material may be about to be deleted
+    }
+
+    /// Follows the RTSS, which has built its shaders in the same event
+    void preFindVisibleObjects(SceneManager* source, SceneManager::IlluminationRenderStage stage, Viewport* viewport) override
+    {
+        if (stage != SceneManager::IRS_RENDER_TO_TEXTURE || m_unloaded.empty())
+            return;
+
+        std::vector<ResourceHandle> unloaded;
+        unloaded.swap(m_unloaded);
+        for (ResourceHandle handle : unloaded)
+        {
+            const ResourcePtr caster = MaterialManager::getSingleton().getByHandle(handle);
+            if (caster != nullptr)
+            {
+                caster->load();
+            }
+        }
+    }
+
+private:
+    std::vector<ResourceHandle> m_unloaded;
+};
+
+ShadowCasterReloader* GetShadowCasterReloader()
+{
+    static ShadowCasterReloader* reloader = new ShadowCasterReloader(); // Never deleted, the materials refer to it until OGRE shuts down
+    return reloader;
+}
+
 class ShadowCasterRulesListener: public ResourceGroupListener
 {
 public:
@@ -151,6 +190,10 @@ RTSSManager::~RTSSManager()
         m_shadow_srs = nullptr;
     }
     Ogre::SceneManager* sm = App::GetGfxScene() ? App::GetGfxScene()->GetSceneManager() : nullptr;
+    if (sm)
+    {
+        sm->removeListener(GetShadowCasterReloader());
+    }
     if (pssmSetup && sm)
     {
         sm->setShadowTechnique(SHADOWTYPE_NONE);
@@ -189,9 +232,12 @@ bool RTSSManager::SetupShadowCaster(Material& mat)
             continue;
 
         // Keep the author's shadow_caster_material
-        const MaterialPtr& cur = tech->getShadowCasterMaterial();
+        const MaterialPtr cur = tech->getShadowCasterMaterial();
         if (cur && !StringUtil::endsWith(cur->getName(), ALPHA_CASTER_SUFFIX, false))
+        {
+            cur->addListener(GetShadowCasterReloader());
             continue;
+        }
 
         bool invisible = true;
         for (const Pass* pass : tech->getPasses())
@@ -213,6 +259,11 @@ bool RTSSManager::SetupShadowCaster(Material& mat)
         {
             tech->setShadowCasterMaterial(GetAlphaTestedCaster(mat, *first));
             changed = true;
+        }
+
+        if (tech->getShadowCasterMaterial() != nullptr)
+        {
+            tech->getShadowCasterMaterial()->addListener(GetShadowCasterReloader());
         }
     }
     return changed;
@@ -289,6 +340,7 @@ void RTSSManager::SetupRTSS()
         // Shared caster with depth bias; alpha tested materials (leaves) and invisible ones get their own
         sm->setShadowTextureCasterMaterial(GetSharedShadowCaster());
         InstallShadowCasterRules();
+        sm->addListener(GetShadowCasterReloader());
 
         // Stable cascades (see StableCSMShadowCameraSetup), from 1 m - the camera's near clip would make the first
         // cascade tiny. Split distances 80 % logarithmic, 20 % uniform: with 0.9 the first cascade ended at 14 m and the
