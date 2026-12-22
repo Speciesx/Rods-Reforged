@@ -37,6 +37,7 @@ using namespace RoR;
 using Ogre::Vector3;
 
 static const int ATTEMPTS_PER_FRAME = 24;
+static const float ROAD_CLEARANCE = 1.f; //!< Between the edge of a road and a trunk
 
 struct TerrainTreePainter::TreeCommand: public TerrainEditCommand
 {
@@ -213,11 +214,21 @@ void TerrainTreePainter::Plant(Vector3 const& center)
 
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     const float spacing = std::sqrt(100.f / density);
+    std::vector<TerrainRoadBuilder::Segment> roads;
+    if (avoid_roads)
+    {
+        ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
+        for (int i = 0; i < manager->getNumObjects(); i++)
+        {
+            const std::vector<TerrainRoadBuilder::Segment> segments = TerrainRoadBuilder::GetSegments(manager->getObject(i));
+            roads.insert(roads.end(), segments.begin(), segments.end());
+        }
+    }
     for (int i = 0; i < ATTEMPTS_PER_FRAME; i++)
     {
         const float x = center.x + Ogre::Math::RangeRandom(-m_brush.radius, m_brush.radius);
         const float z = center.z + Ogre::Math::RangeRandom(-m_brush.radius, m_brush.radius);
-        if (m_brush.GetWeight(center, x, z) <= Ogre::Math::UnitRandom() * 0.99f || !this->CanGrowAt(x, z))
+        if (m_brush.GetWeight(center, x, z) <= Ogre::Math::UnitRandom() * 0.99f || !this->CanGrowAt(x, z, roads))
             continue;
 
         const bool crowded = std::any_of(objects->GetPaintedTrees().begin(), objects->GetPaintedTrees().end(),
@@ -259,7 +270,13 @@ void TerrainTreePainter::Remove(Vector3 const& center)
     }
 }
 
-bool TerrainTreePainter::CanGrowAt(float x, float z) const
+static bool IsOnRoad(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& road)
+{
+    return std::any_of(road.begin(), road.end(),
+        [x, z](TerrainRoadBuilder::Segment const& segment) { return segment.GetDistance(x, z) < ROAD_CLEARANCE; });
+}
+
+bool TerrainTreePainter::CanGrowAt(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& roads) const
 {
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
     const Vector3 size = terrain->getMaxTerrainSize();
@@ -275,21 +292,7 @@ bool TerrainTreePainter::CanGrowAt(float x, float z) const
     if (std::sqrt(dx * dx + dz * dz) * 0.5f > std::tan(Ogre::Math::DegreesToRadians(max_slope)))
         return false;
 
-    // Not on roads
-    ProceduralManagerPtr roads = terrain->getProceduralManager();
-    for (int i = 0; avoid_roads && i < roads->getNumObjects(); i++)
-    {
-        std::vector<ProceduralPointPtr> const& points = roads->getObject(i)->points;
-        for (size_t p = 1; p < points.size(); p++)
-        {
-            const Ogre::Vector2 a(points[p - 1]->position.x, points[p - 1]->position.z);
-            const Ogre::Vector2 ab(points[p]->position.x - a.x, points[p]->position.z - a.y);
-            const float t = Ogre::Math::Clamp((Ogre::Vector2(x, z) - a).dotProduct(ab) / std::max(ab.squaredLength(), 0.01f), 0.f, 1.f);
-            if ((a + ab * t - Ogre::Vector2(x, z)).length() < points[p]->width * 0.5f + points[p]->bwidth + 1.f)
-                return false;
-        }
-    }
-    return true;
+    return !IsOnRoad(x, z, roads);
 }
 
 void TerrainTreePainter::MoveTree(int id, float x, float z, float yaw)
@@ -331,6 +334,27 @@ void TerrainTreePainter::DeleteTree(int id)
     const TObjTreeInstance tree = objects->GetPaintedTrees().at(id).def;
     objects->RemovePaintedTree(id);
     m_history.Push(std::make_unique<TreeCommand>(TreeList{{id, tree}}, /*is_removal:*/true));
+}
+
+void TerrainTreePainter::DeleteTreesOnRoad(std::vector<TerrainRoadBuilder::Segment> const& road)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    TreeList found;
+    for (auto const& tree : objects->GetPaintedTrees())
+    {
+        if (IsOnRoad(tree.second.def.x, tree.second.def.z, road))
+        {
+            found.push_back({tree.first, tree.second.def});
+        }
+    }
+    if (found.empty())
+        return;
+
+    for (auto const& tree : found)
+    {
+        objects->RemovePaintedTree(tree.first);
+    }
+    m_history.Push(std::make_unique<TreeCommand>(std::move(found), /*is_removal:*/true));
 }
 
 std::string TerrainTreePainter::GetTreeName(std::string const& mesh)

@@ -81,7 +81,6 @@ private:
     char                    m_vehicle_search[100] = {};
     char                    m_project_name[100] = {};
     int                     m_category = 0;
-    bool                    m_flatten_under_road = true;
     float                   m_stroke_start_height = 0.f;
     int                     m_gizmo_axis = -1;          //!< Ring being dragged: 0=X, 1=Y, 2=Z
     float                   m_gizmo_angle = 0.f;        //!< Mouse angle on the ring plane in the last frame

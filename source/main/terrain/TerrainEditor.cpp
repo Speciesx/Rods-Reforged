@@ -65,7 +65,8 @@ TerrainEditor::TerrainEditor():
     m_painter = std::make_unique<TerrainPainter>(*m_history, *m_brush);
     m_placer = std::make_unique<TerrainObjectPlacer>(*m_history, *m_brush);
     m_tree_painter = std::make_unique<TerrainTreePainter>(*m_history, *m_brush);
-    m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush);
+    m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
+    m_sculptor->on_brush_finished = [this](TerrainSculptor::GroundChange const& get_change) { m_road_builder->FollowGround(get_change); };
 }
 
 TerrainEditor::~TerrainEditor() = default;
@@ -185,7 +186,7 @@ void TerrainEditor::Leave()
     }
     this->ClearSelectedObject();
     this->Deactivate();
-    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = m_is_flatten_requested = false;
+    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = false;
     m_is_finish_road_requested = m_is_select_requested = false;
     m_was_mouse_down = false;
 
@@ -328,7 +329,7 @@ void TerrainEditor::UpdateHistoryKeys()
 
 void TerrainEditor::HandleRequests()
 {
-    if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested || m_is_flatten_requested
+    if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested
         || m_is_finish_road_requested)
     {
         if (TerrainTool* tool = this->GetActiveTool())
@@ -345,6 +346,7 @@ void TerrainEditor::HandleRequests()
             m_history->Redo();
         if (m_is_revert_requested)
             m_history->RevertToSaved();
+        m_road_builder->RebuildChangedMeshes();
         if (!this->IsTreeSelected())
             m_selected_tree_id = -1; // Undone
         this->TrackTransform();
@@ -354,21 +356,9 @@ void TerrainEditor::HandleRequests()
         }
     }
 
-    ProceduralObjectPtr road = m_road_builder->GetCurrentRoad();
-    if (m_is_flatten_requested && road)
-    {
-        std::vector<Ogre::Vector3> path;
-        float half_width = 0.f;
-        for (ProceduralPointPtr const& point : road->points)
-        {
-            path.push_back(point->position - Ogre::Vector3(0.f, 0.3f, 0.f)); // Below the road surface
-            half_width = std::max(half_width, point->width * 0.5f + point->bwidth);
-        }
-        m_sculptor->FlattenAlong(path, half_width, 6.f);
-    }
     if (m_is_finish_road_requested)
         m_road_builder->FinishRoad();
-    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = m_is_flatten_requested = false;
+    m_is_undo_requested = m_is_redo_requested = m_is_revert_requested = false;
     m_is_finish_road_requested = false;
 }
 

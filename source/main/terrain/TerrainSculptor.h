@@ -25,7 +25,9 @@
 
 #include <Terrain/OgreTerrain.h>
 
+#include <functional>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace RoR {
@@ -47,8 +49,22 @@ public:
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;
 
-    /// Sets the ground along the segments to the heights of their ends, as one undo step (used for roads)
-    void FlattenAlong(std::vector<Ogre::Vector3> const& path, float half_width, float shoulder);
+    /// Part of a road's centre line with the ground height it needs
+    struct RoadBed
+    {
+        Ogre::Vector3 start, end;
+        float         half_width;
+    };
+    /// Ground at its height before this road was built, and as the road left it: moving the road again starts from the old ground
+    struct FittedVertex { float original, fitted; };
+    typedef std::map<std::pair<Ogre::Terrain*, int>, FittedVertex> FittedGround;
+
+    /// Makes the ground meet the road, with slopes beside it. Only touches the surroundings of `changed` (where the road is or was);
+    /// the ground right under `others` stays. One undo step.
+    void FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& changed, std::vector<RoadBed> const& others, FittedGround& fitted);
+
+    typedef std::function<float(float x, float z)> GroundChange; //!< Meters up or down at the world position
+    std::function<void(GroundChange const&)> on_brush_finished;  //!< Its undo steps are joined with the brush stroke
 
     static float GetRaiseSpeed(); //!< Meters per second at full strength
 
@@ -76,6 +92,8 @@ private:
     void ApplyChanges(std::vector<Change> const& changes);
     void WritePage(PageEdit const& edit, std::vector<float> const& heights);
     static void LiftActorsAboveGround(std::vector<PageEdit> const& edits, bool undone);
+    static float GetGroundChange(std::vector<PageEdit> const& edits, bool undone, float world_x, float world_z);
+    std::vector<PageEdit> FinishEdit(); //!< Makes the undo step
     static void MoveObjectsWithGround(std::vector<PageEdit> const& edits, bool undone);
 
     typedef std::map<Ogre::Terrain*, std::vector<float>> PageHeightsMap;

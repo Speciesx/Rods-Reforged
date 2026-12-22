@@ -22,6 +22,7 @@
 #pragma once
 
 #include "TerrainEditorTool.h"
+#include "TerrainRoadBuilder.h"
 #include "TObjFileFormat.h"
 
 #include <string>
@@ -66,6 +67,7 @@ public:
     void MoveTree(int id, float x, float z, float yaw); //!< While dragging: without collision and undo step
     void FinishMove(int id, TObjTreeInstance const& before); //!< Brings the collision back; makes an undo step if the tree was moved
     void DeleteTree(int id); //!< Undoable
+    void DeleteTreesOnRoad(std::vector<TerrainRoadBuilder::Segment> const& road); //!< Undoable
     std::string GetTreeName(std::string const& mesh); //!< As in the species list
     /// @}
 
@@ -79,7 +81,7 @@ private:
 
     void Plant(Ogre::Vector3 const& center);
     void Remove(Ogre::Vector3 const& center);
-    bool CanGrowAt(float x, float z) const;
+    bool CanGrowAt(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& roads) const;
     void AddTreeType(std::string const& name, std::string const& mesh, std::string const& collision_mesh, float scale, bool is_bush);
     void AddOwnTreeTypes(std::string const& folder, bool is_bush);
 

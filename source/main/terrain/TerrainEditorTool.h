@@ -73,6 +73,8 @@ class TerrainEditHistory
 {
 public:
     void Push(std::unique_ptr<TerrainEditCommand> command); //!< The command has already been applied
+    void BeginGroup(); //!< Everything pushed until `EndGroup()` becomes one undo step. Can be nested
+    void EndGroup();
     bool Undo();
     bool Redo();
     void RevertToSaved();
@@ -83,10 +85,13 @@ public:
     int GetUnsavedCount() const; //!< Undo steps between now and the saved state
 
 private:
+    struct GroupCommand;
     int GetStateId() const { return m_undo.empty() ? m_base_id : m_undo.back()->id; }
 
     std::vector<std::unique_ptr<TerrainEditCommand>> m_undo;
     std::vector<std::unique_ptr<TerrainEditCommand>> m_redo;
+    std::vector<std::unique_ptr<TerrainEditCommand>> m_group;
+    int m_group_depth = 0;
     int m_next_id = 1;
     int m_base_id = 0;   //!< State below the oldest undo step
     int m_saved_id = 0;

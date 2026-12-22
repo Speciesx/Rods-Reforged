@@ -27,12 +27,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace RoR;
 using namespace Ogre;
 
 static const float  RAISE_SPEED = 15.f;       //!< m/s at full strength
 static const float  BLEND_SPEED = 10.f;       //!< Smooth/flatten: share of the difference applied per second at full strength
+static const float  ROAD_SLOPE = 0.5f;        //!< Of the ground beside roads, height per length
+static const float  ROAD_SLOPE_LENGTH = 40.f; //!< At most, then it gets steeper
 
 /// Position of a page's vertex grid in the world (`Ogre::Terrain::ALIGN_X_Z`: rows run towards -Z)
 struct PageGrid
@@ -216,6 +219,17 @@ void TerrainSculptor::EndStroke()
         return;
     m_stroke_active = false;
 
+    m_history.BeginGroup();
+    const std::vector<PageEdit> edits = this->FinishEdit();
+    if (!edits.empty() && on_brush_finished)
+    {
+        on_brush_finished([&edits](float x, float z) { return GetGroundChange(edits, /*undone:*/false, x, z); });
+    }
+    m_history.EndGroup();
+}
+
+std::vector<TerrainSculptor::PageEdit> TerrainSculptor::FinishEdit()
+{
     std::vector<PageEdit> edits;
     for (auto& pair : m_stroke_rects)
     {
@@ -237,32 +251,46 @@ void TerrainSculptor::EndStroke()
     m_stroke_heights.clear();
 
     if (edits.empty())
-        return;
+        return edits;
 
     LiftActorsAboveGround(edits, /*undone:*/false);
     if (move_objects)
     {
         MoveObjectsWithGround(edits, /*undone:*/false);
     }
-    m_history.Push(std::make_unique<HeightCommand>(*this, std::move(edits), move_objects));
+    m_history.Push(std::make_unique<HeightCommand>(*this, edits, move_objects));
+    return edits;
 }
 
-void TerrainSculptor::FlattenAlong(std::vector<Vector3> const& path, float half_width, float shoulder)
+struct BedHit
+{
+    float distance; //!< From the edge, negative on the road bed
+    float height;
+};
+
+static BedHit MeasureBed(TerrainSculptor::RoadBed const& bed, float x, float z)
+{
+    const Ogre::Vector2 a(bed.start.x, bed.start.z);
+    const Ogre::Vector2 ab(bed.end.x - a.x, bed.end.z - a.y);
+    const float t = Ogre::Math::Clamp((Ogre::Vector2(x, z) - a).dotProduct(ab) / std::max(ab.squaredLength(), 0.01f), 0.f, 1.f);
+    return { (a + ab * t - Ogre::Vector2(x, z)).length() - bed.half_width, bed.start.y + (bed.end.y - bed.start.y) * t };
+}
+
+static bool AreNear(TerrainSculptor::RoadBed const& a, TerrainSculptor::RoadBed const& b, float distance)
+{
+    auto apart = [distance](float a1, float a2, float b1, float b2)
+    {
+        return std::min(a1, a2) - distance > std::max(b1, b2) || std::min(b1, b2) - distance > std::max(a1, a2);
+    };
+    return !apart(a.start.x, a.end.x, b.start.x, b.end.x) && !apart(a.start.z, a.end.z, b.start.z, b.end.z);
+}
+
+void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& changed, std::vector<RoadBed> const& others, FittedGround& fitted)
 {
     this->EndStroke();
-    if (path.size() < 2)
-        return;
 
-    Ogre::TerrainGroup* group = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
-    const float reach = half_width + shoulder;
-    Ogre::Vector3 lowest = path[0], highest = path[0];
-    for (Ogre::Vector3 const& point : path)
-    {
-        lowest.makeFloor(point);
-        highest.makeCeil(point);
-    }
     std::vector<Change> changes;
-    Ogre::TerrainGroup::TerrainIterator itor = group->getTerrainIterator();
+    Ogre::TerrainGroup::TerrainIterator itor = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup()->getTerrainIterator();
     while (itor.hasMoreElements())
     {
         Ogre::Terrain* page = itor.getNext()->instance;
@@ -270,47 +298,101 @@ void TerrainSculptor::FlattenAlong(std::vector<Vector3> const& path, float half_
             continue;
 
         const PageGrid grid(page);
-        const int x0 = std::max(0, static_cast<int>(std::ceil(grid.VertexX(lowest.x - reach))));
-        const int x1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexX(highest.x + reach))));
-        const int y0 = std::max(0, static_cast<int>(std::ceil(grid.VertexY(highest.z + reach))));
-        const int y1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexY(lowest.z - reach))));
-        for (int y = y0; y <= y1; y++)
+        // The ground is a grid: the vertices next to the road must be level, too, or the triangles between cut into it
+        const float margin = grid.spacing * 1.5f;
+        std::vector<bool> is_done(static_cast<size_t>(grid.size) * grid.size, false);
+        for (RoadBed const& area : changed)
         {
-            const float wz = grid.WorldZ(y);
-            for (int x = x0; x <= x1; x++)
+            const float reach = area.half_width + margin + ROAD_SLOPE_LENGTH;
+            std::vector<RoadBed const*> near_road, near_others;
+            for (RoadBed const& bed : road)
             {
-                const float wx = grid.WorldX(x);
-                float nearest = reach;
-                float target = 0.f;
-                for (size_t i = 1; i < path.size(); i++)
-                {
-                    const Ogre::Vector2 a(path[i - 1].x, path[i - 1].z);
-                    const Ogre::Vector2 ab(path[i].x - a.x, path[i].z - a.y);
-                    const float t = Ogre::Math::Clamp((Ogre::Vector2(wx, wz) - a).dotProduct(ab) / std::max(ab.squaredLength(), 0.01f), 0.f, 1.f);
-                    const float distance = (a + ab * t - Ogre::Vector2(wx, wz)).length();
-                    if (distance < nearest)
-                    {
-                        nearest = distance;
-                        target = path[i - 1].y + (path[i].y - path[i - 1].y) * t;
-                    }
-                }
-                if (nearest >= reach)
-                    continue;
+                if (AreNear(bed, area, reach + bed.half_width + margin + ROAD_SLOPE_LENGTH)) { near_road.push_back(&bed); }
+            }
+            for (RoadBed const& bed : others)
+            {
+                if (AreNear(bed, area, reach + bed.half_width + margin)) { near_others.push_back(&bed); }
+            }
 
-                const float weight = (nearest <= half_width) ? 1.f : (reach - nearest) / shoulder;
-                const float height = page->getHeightAtPoint(x, y);
-                const float result = std::max(0.f, height + (target - height) * weight);
-                if (result != height)
+            const int x0 = std::max(0, static_cast<int>(std::ceil(grid.VertexX(std::min(area.start.x, area.end.x) - reach))));
+            const int x1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexX(std::max(area.start.x, area.end.x) + reach))));
+            const int y0 = std::max(0, static_cast<int>(std::ceil(grid.VertexY(std::max(area.start.z, area.end.z) + reach))));
+            const int y1 = std::min(grid.size - 1, static_cast<int>(std::floor(grid.VertexY(std::min(area.start.z, area.end.z) - reach))));
+            for (int y = y0; y <= y1; y++)
+            {
+                for (int x = x0; x <= x1; x++)
                 {
-                    changes.push_back({page, x, y, result});
+                    const int index = y * grid.size + x;
+                    const float wx = grid.WorldX(x);
+                    const float wz = grid.WorldZ(y);
+                    if (is_done[index] || MeasureBed(area, wx, wz).distance >= margin + ROAD_SLOPE_LENGTH)
+                        continue;
+                    is_done[index] = true;
+
+                    if (std::any_of(near_others.begin(), near_others.end(),
+                        [wx, wz, margin](RoadBed const* bed) { return MeasureBed(*bed, wx, wz).distance <= margin; }))
+                    {
+                        continue; // The road which was there first keeps its ground
+                    }
+
+                    const float height = page->getHeightAtPoint(x, y);
+                    float original = height;
+                    auto known = fitted.find({page, index});
+                    if (known != fitted.end())
+                    {
+                        if (std::abs(known->second.fitted - height) < 0.001f) // Else edited or undone since
+                        {
+                            original = known->second.original;
+                        }
+                        fitted.erase(known);
+                    }
+
+                    // On the bed the height of the road, beside it at most a slope away from that
+                    float nearest = std::numeric_limits<float>::max();
+                    float bed_height = 0.f;
+                    float lowest = -std::numeric_limits<float>::max();
+                    float highest = std::numeric_limits<float>::max();
+                    for (RoadBed const* bed : near_road)
+                    {
+                        const BedHit hit = MeasureBed(*bed, wx, wz);
+                        const float beside = hit.distance - margin;
+                        if (beside < nearest)
+                        {
+                            nearest = beside;
+                            bed_height = hit.height;
+                        }
+                        if (beside > 0.f && beside < ROAD_SLOPE_LENGTH)
+                        {
+                            const float difference = beside * ROAD_SLOPE / (1.f - beside / ROAD_SLOPE_LENGTH);
+                            lowest = std::max(lowest, hit.height - difference);
+                            highest = std::min(highest, hit.height + difference);
+                        }
+                    }
+
+                    float result = original;
+                    if (nearest <= 0.f)
+                        result = bed_height;
+                    else if (lowest > highest) // Between two parts of the road at different heights
+                        result = (lowest + highest) * 0.5f;
+                    else
+                        result = Ogre::Math::Clamp(original, lowest, highest);
+                    result = std::max(0.f, result);
+
+                    if (result != original)
+                    {
+                        fitted[{page, index}] = {original, result};
+                    }
+                    if (result != height)
+                    {
+                        changes.push_back({page, x, y, result});
+                    }
                 }
             }
         }
     }
 
-    m_stroke_active = true;
     this->ApplyChanges(changes);
-    this->EndStroke();
+    this->FinishEdit();
 }
 
 void TerrainSculptor::WritePage(PageEdit const& edit, std::vector<float> const& heights)
@@ -368,6 +450,36 @@ void TerrainSculptor::LiftActorsAboveGround(std::vector<PageEdit> const& edits, 
     }
 }
 
+float TerrainSculptor::GetGroundChange(std::vector<PageEdit> const& edits, bool undone, float world_x, float world_z)
+{
+    for (PageEdit const& edit : edits)
+    {
+        const PageGrid grid(edit.page);
+        const float vx = grid.VertexX(world_x);
+        const float vy = grid.VertexY(world_z);
+        if (!grid.Contains(vx, vy))
+            continue;
+
+        // Bilinear sample of the height change, which is zero outside the edited rectangle
+        auto change_at = [&edit, undone](int x, int y)
+        {
+            if (x < edit.rect.left || x >= edit.rect.right || y < edit.rect.top || y >= edit.rect.bottom)
+                return 0.f;
+            const size_t i = static_cast<size_t>((y - edit.rect.top) * (edit.rect.right - edit.rect.left) + (x - edit.rect.left));
+            return undone ? edit.before[i] - edit.after[i] : edit.after[i] - edit.before[i];
+        };
+        const int x0 = static_cast<int>(vx);
+        const int y0 = static_cast<int>(vy);
+        const float fx = vx - x0;
+        const float fy = vy - y0;
+        const float change = (change_at(x0, y0) * (1.f - fx) + change_at(x0 + 1, y0) * fx) * (1.f - fy)
+            + (change_at(x0, y0 + 1) * (1.f - fx) + change_at(x0 + 1, y0 + 1) * fx) * fy;
+        if (std::abs(change) > 0.01f)
+            return change;
+    }
+    return 0.f;
+}
+
 void TerrainSculptor::MoveObjectsWithGround(std::vector<PageEdit> const& edits, bool undone)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
@@ -377,33 +489,10 @@ void TerrainSculptor::MoveObjectsWithGround(std::vector<PageEdit> const& edits, 
             continue;
 
         const Ogre::Vector3 pos = object->getPosition();
-        for (PageEdit const& edit : edits)
+        const float change = GetGroundChange(edits, undone, pos.x, pos.z);
+        if (change != 0.f)
         {
-            const PageGrid grid(edit.page);
-            const float vx = grid.VertexX(pos.x);
-            const float vy = grid.VertexY(pos.z);
-            if (!grid.Contains(vx, vy))
-                continue;
-
-            // Bilinear sample of the height change, which is zero outside the edited rectangle
-            auto change_at = [&edit, undone](int x, int y)
-            {
-                if (x < edit.rect.left || x >= edit.rect.right || y < edit.rect.top || y >= edit.rect.bottom)
-                    return 0.f;
-                const size_t i = static_cast<size_t>((y - edit.rect.top) * (edit.rect.right - edit.rect.left) + (x - edit.rect.left));
-                return undone ? edit.before[i] - edit.after[i] : edit.after[i] - edit.before[i];
-            };
-            const int x0 = static_cast<int>(vx);
-            const int y0 = static_cast<int>(vy);
-            const float fx = vx - x0;
-            const float fy = vy - y0;
-            const float change = (change_at(x0, y0) * (1.f - fx) + change_at(x0 + 1, y0) * fx) * (1.f - fy)
-                + (change_at(x0, y0 + 1) * (1.f - fx) + change_at(x0 + 1, y0 + 1) * fx) * fy;
-            if (std::abs(change) > 0.01f)
-            {
-                object->setPosition(pos + Ogre::Vector3(0.f, change, 0.f));
-                break;
-            }
+            object->setPosition(pos + Ogre::Vector3(0.f, change, 0.f));
         }
     }
 }

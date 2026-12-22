@@ -112,14 +112,9 @@ void ProceduralManager::removeObject(ProceduralObjectPtr po)
     }
 }
 
-void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
+std::vector<ProceduralBlock> ProceduralManager::ComputeBlocks(ProceduralObjectPtr po)
 {
-    if (po->road)
-        this->deleteObjectMesh(po);
-
-    po->road = new ProceduralRoad(po->custom_groundmodel);
-    po->road->setCollisionEnabled(po->collision_enabled);
-
+    std::vector<ProceduralBlock> blocks;
     Ogre::SimpleSpline spline;
     if (po->smoothing_num_splits > 0)
     {
@@ -135,6 +130,7 @@ void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
     for (int i_point = 0; i_point < po->getNumPoints(); i_point++)
     {
         ProceduralPointPtr pp = po->getPoint(i_point);
+        const ProceduralBlock point_block = { pp->position, pp->rotation, pp->type, pp->width, pp->bwidth, pp->bheight, pp->pillartype, i_point };
         if (po->smoothing_num_splits > 0)
         {
             const int num_segments = po->smoothing_num_splits + 1;
@@ -142,30 +138,41 @@ void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
             // smoothing on
             for (int i_seg = 1; i_seg <= num_segments; i_seg++)
             {
-                if (i_point == 0)
-                {
-                    po->road->addBlock(pp->position, pp->rotation, pp->type, pp->width, pp->bwidth, pp->bheight, pp->pillartype);
-                }
-                else
+                ProceduralBlock block = point_block;
+                if (i_point != 0)
                 {
                     const float progress = static_cast<float>(i_seg) / static_cast<float>(num_segments);
                     ProceduralPointPtr prev_pp = po->getPoint(i_point - 1);
 
-                    const Ogre::Vector3 smooth_pos = spline.interpolate(i_point - 1, progress);
-                    const Ogre::Quaternion smooth_rot = Quaternion::nlerp(progress, prev_pp->rotation, pp->rotation);
-                    const float smooth_width = Math::lerp(prev_pp->width, pp->width, progress);
-                    const float smooth_bwidth = Math::lerp(prev_pp->bwidth, pp->bwidth, progress);
-                    const float smooth_bheight = Math::lerp(prev_pp->bheight, pp->bheight, progress);
-
-                    po->road->addBlock(smooth_pos, smooth_rot, pp->type, smooth_width, smooth_bwidth, smooth_bheight, pp->pillartype);
+                    block.position = spline.interpolate(i_point - 1, progress);
+                    block.rotation = Quaternion::nlerp(progress, prev_pp->rotation, pp->rotation);
+                    block.width = Math::lerp(prev_pp->width, pp->width, progress);
+                    block.bwidth = Math::lerp(prev_pp->bwidth, pp->bwidth, progress);
+                    block.bheight = Math::lerp(prev_pp->bheight, pp->bheight, progress);
                 }
+                blocks.push_back(block);
             }
         }
         else
         {
             // smoothing off
-            po->road->addBlock(pp->position, pp->rotation, pp->type, pp->width, pp->bwidth, pp->bheight, pp->pillartype);
+            blocks.push_back(point_block);
         }
+    }
+    return blocks;
+}
+
+void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
+{
+    if (po->road)
+        this->deleteObjectMesh(po);
+
+    po->road = new ProceduralRoad(po->custom_groundmodel);
+    po->road->setCollisionEnabled(po->collision_enabled);
+
+    for (ProceduralBlock const& block : ComputeBlocks(po))
+    {
+        po->road->addBlock(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight, block.pillartype);
     }
     po->road->finish(pGroupingSceneNode, po->custom_material);
 }

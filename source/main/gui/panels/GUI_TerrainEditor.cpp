@@ -796,17 +796,21 @@ void TerrainEditorPanel::DrawRoadWindow()
         changed |= Slider(_LC("TerrainEditor", "Smoothing"), "##smoothing", smoothing, 0.f, 20.f, "%.0f");
         builder.smoothing = static_cast<int>(smoothing + 0.5f);
         changed |= ImGui::Checkbox(_LC("TerrainEditor", "Collision"), &builder.collision);
-        ImGui::Checkbox(_LC("TerrainEditor", "Flatten ground underneath"), &m_flatten_under_road);
+        const bool fit_now = ImGui::Checkbox(_LC("TerrainEditor", "Fit the ground to the road"), &builder.fit_ground) && builder.fit_ground;
         if (changed && road)
         {
             builder.ApplySettings();
+        }
+        if (fit_now)
+        {
+            builder.FitCurrentRoad();
         }
 
         if (ImGui::Button(_LC("TerrainEditor", "Delete point"), half))
             builder.DeleteLastPoint();
         ImGui::SameLine();
         if (Toggle(_LC("TerrainEditor", "Done"), road != nullptr, half) && road)
-            editor->RequestFinishRoad(m_flatten_under_road);
+            editor->RequestFinishRoad();
     }
     this->EndWindow();
 }

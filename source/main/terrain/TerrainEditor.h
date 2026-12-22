@@ -151,8 +151,7 @@ public:
     void RequestUndo() { m_is_undo_requested = true; }
     void RequestRedo() { m_is_redo_requested = true; }
     void RequestRevert() { m_is_revert_requested = true; }
-    void RequestFlattenRoad() { m_is_flatten_requested = true; }
-    void RequestFinishRoad(bool flatten) { m_is_flatten_requested = flatten; m_is_finish_road_requested = true; }
+    void RequestFinishRoad() { m_is_finish_road_requested = true; }
     std::string const& GetProjectName() const { return m_project_name; } //!< Empty before the first save
     void SetNewProjectName(std::string const& name) { m_new_project_name = name; } //!< For the first save of a zipped terrain
     /// @}
@@ -190,7 +189,6 @@ private:
     bool                m_is_undo_requested = false;
     bool                m_is_redo_requested = false;
     bool                m_is_revert_requested = false;
-    bool                m_is_flatten_requested = false;
     bool                m_is_camera_switched = false; //!< Back when leaving
     bool                m_is_finish_road_requested = false;
     bool                m_was_mouse_down = false;

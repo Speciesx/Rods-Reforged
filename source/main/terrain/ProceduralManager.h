@@ -81,6 +81,19 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     std::string custom_groundmodel; //!< If empty, the default ground model ("asphalt" for roads, "concrete" for others) is used for collision triangles.
 };
 
+/// A cross-section of the road mesh
+struct ProceduralBlock
+{
+    Ogre::Vector3    position = Ogre::Vector3::ZERO;
+    Ogre::Quaternion rotation = Ogre::Quaternion::IDENTITY;
+    RoadType         type = RoadType::ROAD_AUTOMATIC;
+    float            width = 0.f;
+    float            bwidth = 0.f;
+    float            bheight = 0.f;
+    int              pillartype = 0;
+    int              point_index = 0; //!< The point which this block leads to
+};
+
 class ProceduralManager: public RefCountingObject<ProceduralManager>
 {
 public:
@@ -103,6 +116,9 @@ public:
 
     /// Rebuilds the road mesh
     void rebuildObjectMesh(ProceduralObjectPtr po);
+
+    /// What the mesh is made from: the points, with smoothing also blocks between them
+    static std::vector<ProceduralBlock> ComputeBlocks(ProceduralObjectPtr po);
 
     /// Deletes the road mesh
     void deleteObjectMesh(ProceduralObjectPtr po);

@@ -73,8 +73,45 @@ float TerrainBrush::GetWeight(Ogre::Vector3 const& center, float world_x, float 
     return weight;
 }
 
+struct TerrainEditHistory::GroupCommand: public TerrainEditCommand
+{
+    void Undo() override
+    {
+        for (auto it = commands.rbegin(); it != commands.rend(); ++it) { (*it)->Undo(); }
+    }
+    void Redo() override
+    {
+        for (auto& command : commands) { command->Redo(); }
+    }
+
+    std::vector<std::unique_ptr<TerrainEditCommand>> commands;
+};
+
+void TerrainEditHistory::BeginGroup()
+{
+    m_group_depth++;
+}
+
+void TerrainEditHistory::EndGroup()
+{
+    m_group_depth--;
+    if (m_group_depth > 0 || m_group.empty())
+        return;
+
+    auto group = std::make_unique<GroupCommand>();
+    group->commands = std::move(m_group);
+    m_group.clear();
+    this->Push(std::move(group));
+}
+
 void TerrainEditHistory::Push(std::unique_ptr<TerrainEditCommand> command)
 {
+    if (m_group_depth > 0)
+    {
+        m_group.push_back(std::move(command));
+        return;
+    }
+
     command->id = m_next_id++;
     m_redo.clear();
     m_undo.push_back(std::move(command));
