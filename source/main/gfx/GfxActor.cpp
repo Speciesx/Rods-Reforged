@@ -590,6 +590,9 @@ void RoR::GfxActor::UpdateVideoCameras(float dt)
 
 void RoR::GfxActor::UpdateParticles(float dt)
 {
+    const Ogre::ColourValue SNOW_COLOUR(0.88f, 0.91f, 0.95f); // See RoRLib_Water.glsl
+    const GroundCover ground_cover = m_actor->m_weather.GetGroundCover();
+
     for (NodeGfx& nfx: m_gfx_nodes)
     {
         const node_t& n = m_actor->ar_nodes[nfx.nx_node_idx];
@@ -644,12 +647,20 @@ void RoR::GfxActor::UpdateParticles(float dt)
         }
 
         // Ground collision (dust, sparks, tyre smoke, clumps...)
-        if (!nfx.nx_no_particles && n.nd_has_ground_contact && n.nd_last_collision_gm != nullptr)
+        if (!nfx.nx_no_particles && n.nd_has_ground_contact && ground_cover == GroundCover::SNOW)
+        {
+            // The snow hides the ground, whatever it is
+            if (m_particles_dust != nullptr)
+            {
+                m_particles_dust->malloc(n.AbsPosition, n.Velocity / 2.0, SNOW_COLOUR);
+            }
+        }
+        else if (!nfx.nx_no_particles && n.nd_has_ground_contact && n.nd_last_collision_gm != nullptr)
         {
             switch (n.nd_last_collision_gm->fx_type)
             {
             case Collisions::FX_DUSTY:
-                if (m_particles_dust != nullptr)
+                if (m_particles_dust != nullptr && ground_cover != GroundCover::WATER)
                 {
                     m_particles_dust->malloc(n.AbsPosition, n.Velocity / 2.0, n.nd_last_collision_gm->fx_colour);
                 }
@@ -674,7 +685,7 @@ void RoR::GfxActor::UpdateParticles(float dt)
                         SOUND_MODULATE(m_actor, SS_MOD_SCREETCH, screech / SCREECH_THRESHOLD);
                         SOUND_PLAY_ONCE(m_actor, SS_TRIG_SCREETCH);
                     }
-                    if (m_particles_dust != nullptr && n.nd_avg_collision_slip > SMOKE_THRESHOLD)
+                    if (m_particles_dust != nullptr && n.nd_avg_collision_slip > SMOKE_THRESHOLD && ground_cover != GroundCover::WATER)
                     {
                         m_particles_dust->allocSmoke(n.AbsPosition, n.Velocity);
                     }

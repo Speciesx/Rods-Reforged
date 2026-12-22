@@ -39,6 +39,14 @@ struct WeatherGrip
     float loose = 1.f; //!< Everything else
 };
 
+/// What the wheels throw up, see `GfxActor::UpdateParticles()`
+enum class GroundCover
+{
+    NONE,
+    WATER,
+    SNOW
+};
+
 /// Each vehicle has its own, because there is no weather under a roof - except what the vehicle brings along.
 class VehicleWeather
 {
@@ -48,6 +56,7 @@ public:
     WeatherGrip const& GetGrip() const { return m_grip; }
     /// Resistance of the snow in front of a wheel, as a part of the load on it. Only on the terrain itself, roads count as cleared.
     float GetSnowResistance(int wheel) const { return (wheel < static_cast<int>(m_wheel_contacts.size())) ? m_wheel_contacts[wheel].resistance : 0.f; }
+    GroundCover GetGroundCover() const { return m_ground_cover; } //!< Below the vehicle
     float GetSnow() const { return m_snow; } //!< On the vehicle, 0 - 1. See `SnowCover`
 
 private:
@@ -67,6 +76,7 @@ private:
     bool        m_is_driving_affected = false;
     float       m_roof_check_time = 0.f; //!< Until the next one, seconds
     float       m_snow = 0.f;
+    GroundCover m_ground_cover = GroundCover::NONE;
     bool        m_is_under_roof = false;
     bool        m_is_started = false;
 };

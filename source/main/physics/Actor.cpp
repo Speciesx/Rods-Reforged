@@ -3331,6 +3331,9 @@ float Actor::getEventBounceTime(int eventID)
 // call this once per frame in order to update the skidmarks
 void Actor::updateSkidmarks()
 {
+    if (m_weather.GetGroundCover() == GroundCover::SNOW)
+        return; // Wheels leave tracks instead, see `SnowTracks`
+
     for (int i = 0; i < ar_num_wheels; i++)
     {
         if (!m_skid_trails[i])

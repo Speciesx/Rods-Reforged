@@ -49,6 +49,16 @@ void VehicleWeather::Update(Actor& actor, float dt)
         m_is_under_roof = highest_surface > actor.ar_bounding_box.getMaximum().y + 0.3f;
     }
 
+    m_ground_cover = GroundCover::NONE;
+    if (!m_is_under_roof && sky->GetLyingSnow() > 0.3f)
+    {
+        m_ground_cover = GroundCover::SNOW;
+    }
+    else if (!m_is_under_roof && sky->GetGroundWetness() > 0.3f)
+    {
+        m_ground_cover = GroundCover::WATER;
+    }
+
     this->UpdateSnow(*sky, actor.getSpeed(), dt);
     this->UpdateGrip(*sky);
     if (sky->GetLyingSnow() > 0.05f && !m_is_under_roof)
