@@ -352,3 +352,39 @@ bool RoR::RegisterTObjFile(std::string const& resource_group, std::string const&
     }
     return true;
 }
+
+bool RoR::WriteWater(std::string const& resource_group, std::string const& terrn2_filename, bool has_water, float height)
+{
+    try
+    {
+        const std::string values = fmt::format("Water = {}\nWaterLine = {:.2f}\n", has_water ? 1 : 0, height);
+        std::string terrn2;
+        std::string section;
+        for (std::string const& line : SplitLines(ReadTextFile(terrn2_filename, resource_group)))
+        {
+            std::string trimmed = line;
+            Ogre::StringUtil::trim(trimmed);
+            if (!trimmed.empty() && trimmed[0] == '[')
+            {
+                section = trimmed;
+            }
+            const std::string key = LineKey(line);
+            if (section == "[General]" && (key == "Water" || key == "WaterLine"))
+            {
+                continue;
+            }
+            terrn2 += line;
+            if (trimmed == "[General]")
+            {
+                terrn2 += ((line.back() == '\n') ? "" : "\n") + values;
+            }
+        }
+        WriteFile(terrn2_filename, resource_group, terrn2.data(), terrn2.size());
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Saving terrain project", HANDLEGENERICEXCEPTION_CONSOLE);
+        return false;
+    }
+    return true;
+}

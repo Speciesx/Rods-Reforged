@@ -45,6 +45,9 @@ bool RenameTerrainProject(std::string const& resource_group, std::string const& 
 /// Adds the .tobj file to the [Objects] section of the .terrn2 file, if missing
 bool RegisterTObjFile(std::string const& resource_group, std::string const& terrn2_filename, std::string const& tobj_filename);
 
+/// Sets `Water` and `WaterLine` in the [General] section of the .terrn2 file
+bool WriteWater(std::string const& resource_group, std::string const& terrn2_filename, bool has_water, float height);
+
 /// @} // addtogroup Terrain
 
 } // namespace RoR

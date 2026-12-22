@@ -439,6 +439,28 @@ void RoR::Terrain::initWater()
     }
 }
 
+void RoR::Terrain::removeWater()
+{
+    App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the waves
+
+    this->removeHydraxDepthTechniques();
+    m_gfx_water.reset();
+    m_hydrax_water = nullptr; // Owned (and deleted) by `m_gfx_water`
+    m_wavefield.reset();
+}
+
+void RoR::Terrain::SetWater(bool has_water, float height)
+{
+    m_def->has_water = has_water;
+    m_def->water_height = height;
+    if (!has_water)
+        this->removeWater();
+    else if (!m_wavefield)
+        this->initWater();
+    else
+        m_wavefield->SetStaticWaterHeight(height);
+}
+
 void RoR::Terrain::addHydraxDepthTechniques()
 {
     if (m_hydrax_water == nullptr)
@@ -464,11 +486,15 @@ void RoR::Terrain::removeHydraxDepthTechniques()
         Ogre::Terrain* t = ti.getNext()->instance;
         if (!t)
             continue;
-        for (Ogre::Technique* tech : t->getMaterial()->getTechniques())
+        Ogre::MaterialPtr material = t->getMaterial();
+        for (int i = material->getNumTechniques() - 1; i >= 0; i--)
         {
+            Ogre::Technique* tech = material->getTechnique(static_cast<unsigned short>(i));
             if (tech->getName() == "_Hydrax_Depth_Technique")
             {
                 m_hydrax_water->GetHydrax()->getMaterialManager()->removeDepthTechnique(tech);
+                material->removeTechnique(static_cast<unsigned short>(i));
+                material->compile(); // OGRE forgets which techniques are supported
             }
         }
     }

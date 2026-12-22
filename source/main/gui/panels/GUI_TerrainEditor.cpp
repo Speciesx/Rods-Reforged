@@ -23,6 +23,7 @@
 #include "CacheSystem.h"
 #include "CameraManager.h"
 #include "GameContext.h"
+#include "GUI_TerrainEditorWidgets.h"
 #include "PlatformUtils.h"
 #include "GUIManager.h"
 #include "GUIUtils.h"
@@ -37,10 +38,9 @@
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
+#include "Terrn2FileFormat.h"
 
 #include <algorithm>
-#include <ctime>
-#include <filesystem>
 #include <iterator>
 #include <cmath>
 #include <vector>
@@ -50,36 +50,9 @@ using namespace RoR::GUI;
 
 // Note: `_LC()` points into a temporary string. Pass it directly to a function, never store the pointer.
 
-static const ImVec4 COLOR_ACTIVE(0.12f, 0.45f, 0.70f, 1.f);
-static const ImVec4 COLOR_SELECTION(1.f, 0.82f, 0.24f, 1.f);
-static const ImVec4 COLOR_GOOD(0.49f, 0.88f, 0.49f, 1.f);
-static const ImVec4 COLOR_UNSAVED(1.f, 0.81f, 0.35f, 1.f);
-
 static TerrainEditor* GetEditor()
 {
     return App::GetGameContext()->GetTerrain()->GetTerrainEditor();
-}
-
-/// A button which stays highlighted while its choice is active
-static bool Toggle(const char* label, bool active, ImVec2 const& size = ImVec2(0.f, 0.f))
-{
-    if (active)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Button, COLOR_ACTIVE);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, COLOR_ACTIVE);
-    }
-    const bool clicked = ImGui::Button(label, size);
-    if (active)
-    {
-        ImGui::PopStyleColor(2);
-    }
-    return clicked;
-}
-
-/// Width of one of `columns` buttons sharing the line
-static float ColumnWidth(int columns)
-{
-    return (ImGui::GetContentRegionAvailWidth() - ImGui::GetStyle().ItemSpacing.x * (columns - 1)) / columns;
 }
 
 /// A slider across the window with its name above; true once the user lets go after a change
@@ -267,11 +240,11 @@ void TerrainEditorPanel::Draw()
     {
     case Dialog::SAVE:
     case Dialog::SAVE_AS: this->DrawSaveDialog(); break;
-    case Dialog::NEW:     this->DrawNewDialog(); break;
-    case Dialog::LOAD:    this->DrawLoadDialog(); break;
+    case Dialog::WATER:   this->DrawWaterDialog(); break;
     case Dialog::EXPORT:  this->DrawExportDialog(); break;
     default:              break;
     }
+    m_map_selector.Draw();
     ImGui::PopStyleColor();
 }
 
@@ -1097,13 +1070,6 @@ static std::string FormatSize(size_t bytes)
     return megabytes < 10.f ? fmt::format("{:.1f} MB", megabytes) : fmt::format("{:.0f} MB", megabytes);
 }
 
-/// The part of a path which tells the user something: 'projects\my_map'
-static std::string GetShortPath(std::string const& path)
-{
-    const std::string user_dir = App::sys_user_dir->getStr();
-    return (path.compare(0, user_dir.size(), user_dir) == 0 && path.size() > user_dir.size() + 1) ? path.substr(user_dir.size() + 1) : path;
-}
-
 static bool MenuItem(const char* label)
 {
     const float width = ImGui::GetFontSize() * 18.f;
@@ -1124,19 +1090,14 @@ bool TerrainEditorPanel::DrawMapMenu()
         ImGui::TextDisabled("%s", _LC("TerrainEditor", "No unsaved changes"));
     ImGui::Separator();
 
-    if (MenuItem(_LC("TerrainEditor", "New flat map")))
+    if (MenuItem(_LC("TerrainEditor", "New empty map ...")))
     {
-        this->RequestNewMap();
+        m_map_selector.OpenNewMap();
         return true;
-    }
-    DrawGCheckbox(App::sim_editor_pbr_ground, _LC("TerrainEditor", "New maps with PBR ground"));
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip("%s", _LC("TerrainEditor", "Ground with depth, roughness and wet spots. Needs a bit more graphics power.\nMaps made before keep their ground."));
     }
     if (MenuItem(_LC("TerrainEditor", "Load map ...")))
     {
-        this->OpenLoadDialog();
+        m_map_selector.OpenList();
         return true;
     }
     int shown = 0;
@@ -1154,14 +1115,19 @@ bool TerrainEditorPanel::DrawMapMenu()
         if (clicked)
         {
             if (editor->GetHistory().HasUnsavedChanges())
-                this->OpenLoadDialog(entry); // Asks what to do with the changes
+                m_map_selector.OpenList(entry); // Asks what to do with the changes
             else
-                this->LoadTerrain(entry, /*save_first:*/false);
+                TerrainEditorMapSelector::LoadMap(entry, /*save_first:*/false);
             return true;
         }
     }
     ImGui::Separator();
 
+    if (MenuItem(_LC("TerrainEditor", "Water ...")))
+    {
+        m_dialog = Dialog::WATER;
+        return true;
+    }
     if (MenuItem(_LC("TerrainEditor", "Save")))
     {
         this->Save();
@@ -1207,13 +1173,6 @@ void TerrainEditorPanel::OpenSaveDialog(bool save_as)
     m_dialog = save_as ? Dialog::SAVE_AS : Dialog::SAVE;
 }
 
-void TerrainEditorPanel::OpenLoadDialog(CacheEntryPtr const& selected)
-{
-    this->RefreshTerrainList();
-    m_selected_terrain = selected;
-    m_dialog = Dialog::LOAD;
-}
-
 void TerrainEditorPanel::OpenExportDialog()
 {
     try
@@ -1231,64 +1190,10 @@ void TerrainEditorPanel::OpenExportDialog()
     m_dialog = Dialog::EXPORT;
 }
 
-void TerrainEditorPanel::RequestNewMap()
-{
-    if (GetEditor()->GetHistory().HasUnsavedChanges())
-        m_dialog = Dialog::NEW;
-    else
-        this->CreateNewMap(/*save_first:*/false);
-}
-
-/// The following messages are only processed if the map could be saved
-static void LeaveTerrain(bool save_first)
-{
-    GameContext* game = App::GetGameContext();
-    if (save_first)
-    {
-        game->PushMessage(Message(MSG_EDI_SAVE_TERRN_CHANGES_REQUESTED));
-        game->ChainMessage(Message(MSG_SIM_UNLOAD_TERRN_REQUESTED));
-    }
-    else
-    {
-        game->PushMessage(Message(MSG_SIM_UNLOAD_TERRN_REQUESTED));
-    }
-}
-
-void TerrainEditorPanel::CreateNewMap(bool save_first)
-{
-    LeaveTerrain(save_first);
-    App::GetGameContext()->ChainMessage(Message(MSG_EDI_NEW_FLAT_MAP_REQUESTED));
-}
-
-void TerrainEditorPanel::LoadTerrain(CacheEntryPtr entry, bool save_first)
-{
-    LeaveTerrain(save_first);
-    if (!entry->resource_group.empty()) // The files may have changed since they were loaded
-    {
-        App::GetGameContext()->ChainMessage(Message(MSG_EDI_RELOAD_BUNDLE_REQUESTED, new CacheEntryPtr(entry)));
-    }
-    App::GetGameContext()->ChainMessage(Message(MSG_SIM_LOAD_TERRN_REQUESTED, App::GetCacheSystem()->GetQualifiedFilename(entry)));
-    App::GetGameContext()->ChainMessage(Message(MSG_EDI_ENTER_TERRN_EDITOR_REQUESTED));
-}
-
 bool TerrainEditorPanel::BeginDialog(const char* title, float width_em)
 {
-    const float em = ImGui::GetFontSize();
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    GetImDummyFullscreenWindow("RoR_TerrainSaveDim")->AddRectFilled(ImVec2(0.f, 0.f), screen, IM_COL32(0, 0, 0, 115));
-
-    ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.45f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(em * width_em, 0.f), ImVec2(em * width_em, screen.y));
-    ImGui::SetNextWindowFocus();
-    bool open = true;
-    ImGui::Begin(title, &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-    return open;
-}
-
-/// Moves the cursor so that buttons of this width end at the right edge
-static void AlignRight(float width)
-{
-    ImGui::SameLine(ImGui::GetWindowWidth() - width - ImGui::GetStyle().WindowPadding.x);
+    DimScreen();
+    return BeginDialogWindow(title, ImGui::GetFontSize() * width_em, ImGui::GetIO().DisplaySize.x * 0.5f);
 }
 
 void TerrainEditorPanel::DrawSaveDialog()
@@ -1363,202 +1268,44 @@ void TerrainEditorPanel::DrawSaveDialog()
     this->EndWindow();
 }
 
-void TerrainEditorPanel::DrawNewDialog()
-{
-    const float em = ImGui::GetFontSize();
-    const bool open = this->BeginDialog(_LC("TerrainEditor", "New flat map"), 36.f);
-    ImGui::TextColored(COLOR_UNSAVED, "%s: %d %s", GetMapName().c_str(), GetEditor()->GetHistory().GetUnsavedCount(), _LC("TerrainEditor", "unsaved changes"));
-    ImGui::Spacing();
-    if (ImGui::Button(_LC("TerrainEditor", "Cancel"), ImVec2(em * 6.f, 0.f)) || !open)
-    {
-        m_dialog = Dialog::NONE;
-    }
-    AlignRight(em * 22.f + ImGui::GetStyle().ItemSpacing.x);
-    if (ImGui::Button(_LC("TerrainEditor", "Go on without saving"), ImVec2(em * 11.f, 0.f)))
-    {
-        this->CreateNewMap(/*save_first:*/false);
-        m_dialog = Dialog::NONE;
-    }
-    ImGui::SameLine();
-    if (Toggle(_LC("TerrainEditor", "Save and go on"), true, ImVec2(em * 11.f, 0.f)))
-    {
-        this->CreateNewMap(/*save_first:*/true);
-        m_dialog = Dialog::NONE;
-    }
-    this->EndWindow();
-}
-
-void TerrainEditorPanel::RefreshTerrainList()
-{
-    m_terrains.clear();
-    CacheQuery query;
-    query.cqy_filter_type = LT_Terrain;
-    App::GetCacheSystem()->Query(query);
-    for (CacheQueryResult const& result : query.cqy_results)
-    {
-        CacheEntryPtr const& entry = result.cqr_entry;
-        TerrainItem item;
-        item.entry = entry;
-        item.is_project = entry->resource_bundle_type == "FileSystem";
-        item.file = item.is_project ? PathCombine(GetShortPath(entry->resource_bundle_path), entry->fname)
-            : GetShortPath(entry->resource_bundle_path) + ", " + entry->fname;
-        item.search_text = entry->dname + " " + item.file;
-        Ogre::StringUtil::toLowerCase(item.search_text);
-        item.time = entry->filetime;
-        if (item.is_project)
-        {
-            // Saving mostly changes the other files. The cache doesn't know the time of a new project at all
-            std::error_code error;
-            for (auto const& file : std::filesystem::directory_iterator(std::filesystem::u8path(entry->resource_bundle_path), error))
-            {
-                const std::string extension = file.path().extension().string();
-                if (extension == ".terrn2" || extension == ".tobj" || extension == ".otc")
-                {
-                    const auto utf8 = file.path().u8string();
-                    item.time = std::max(item.time, GetFileLastModifiedTime(std::string(utf8.begin(), utf8.end())));
-                }
-            }
-        }
-        m_terrains.push_back(item);
-    }
-    std::sort(m_terrains.begin(), m_terrains.end(), [](TerrainItem const& a, TerrainItem const& b) { return a.time > b.time; });
-}
-
-void TerrainEditorPanel::DrawLoadDialog()
+void TerrainEditorPanel::DrawWaterDialog()
 {
     TerrainEditor* editor = GetEditor();
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
     const float em = ImGui::GetFontSize();
-    const bool open = this->BeginDialog(_LC("TerrainEditor", "Load map"), 56.f);
+    const float width = em * 26.f;
+    const bool open = BeginDialogWindow(_LC("TerrainEditor", "Water"), width, ImGui::GetIO().DisplaySize.x - width * 0.5f - em); // The water stays in view
 
-    const int num_projects = static_cast<int>(std::count_if(m_terrains.begin(), m_terrains.end(), [](TerrainItem const& t) { return t.is_project; }));
-    const int num_all = static_cast<int>(m_terrains.size());
-    const std::pair<std::string, int> filters[TERRAINS_COUNT] = {
-        {_LC("TerrainEditor", "Projects"), num_projects}, {_LC("TerrainEditor", "ZIP maps"), num_all - num_projects}, {_LC("TerrainEditor", "All"), num_all} };
-    for (int i = 0; i < TERRAINS_COUNT; i++)
+    bool has_water = terrain->GetDef()->has_water;
+    float height = terrain->GetDef()->water_height;
+    const Ogre::Vector3 camera = App::GetCameraManager()->GetCameraNode()->getPosition();
+    const float ground = terrain->getHeightAt(camera.x, camera.z);
+    if (ImGui::Checkbox(_LC("TerrainEditor", "This map has water"), &has_water))
     {
-        if (Toggle(fmt::format("{} {}###filter{}", filters[i].first, filters[i].second, i).c_str(), m_terrain_filter == i))
+        if (has_water && height <= 0.f) // Never had any
         {
-            m_terrain_filter = i;
+            height = std::max(0.f, ground - 5.f);
         }
-        ImGui::SameLine();
+        editor->RequestWater(has_water, height, /*is_finished:*/true);
     }
-    ImGui::TextUnformatted(_LC("TerrainEditor", "Search"));
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-1.f);
-    ImGui::InputText("##search_terrain", m_terrain_search, sizeof(m_terrain_search));
-    ImGui::PopItemWidth();
-
-    std::string search = m_terrain_search;
-    Ogre::StringUtil::toLowerCase(search);
-    std::vector<TerrainItem const*> shown;
-    for (TerrainItem const& item : m_terrains)
+    if (has_water)
     {
-        const bool fits = m_terrain_filter == TERRAINS_ALL || item.is_project == (m_terrain_filter == TERRAINS_PROJECTS);
-        if (fits && item.search_text.find(search) != std::string::npos)
+        const float max_height = std::max(static_cast<float>(terrain->getGeometryManager()->getSpec()->world_size_y), height);
+        const bool is_finished = Slider(_LC("TerrainEditor", "Water level"), "##water_level", height, 0.f, max_height, "%.1f m", 2.f);
+        if (is_finished || height != terrain->GetDef()->water_height)
         {
-            shown.push_back(&item);
+            editor->RequestWater(has_water, height, is_finished);
         }
     }
-
-    CacheEntryPtr chosen; // Double click
-    const float row_height = em * 3.4f;
-    const float row_step = row_height + ImGui::GetStyle().ItemSpacing.y;
-    ImGui::BeginChild("##terrains", ImVec2(0.f, std::min(row_step * 7.f, ImGui::GetIO().DisplaySize.y * 0.55f)));
-    const float width = ImGui::GetContentRegionAvailWidth();
-    ImGuiListClipper clipper(static_cast<int>(shown.size()), row_step);
-    while (clipper.Step())
+    ImGui::TextDisabled("%s: %.1f m", _LC("TerrainEditor", "Ground below the camera"), ground);
+    if (App::gfx_water_mode->getEnum<GfxWaterMode>() == GfxWaterMode::NONE)
     {
-        for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
-        {
-            TerrainItem const& item = *shown[i];
-            ImGui::PushID(item.entry->number);
-            const ImVec2 pos = ImGui::GetCursorScreenPos();
-            if (ImGui::InvisibleButton("##row", ImVec2(width, row_height)))
-            {
-                m_selected_terrain = item.entry;
-            }
-            const bool hovered = ImGui::IsItemHovered();
-            if (hovered && ImGui::IsMouseDoubleClicked(0))
-            {
-                chosen = item.entry;
-            }
-            ImGui::PopID();
-
-            const bool selected = item.entry == m_selected_terrain;
-            const ImVec2 max(pos.x + width, pos.y + row_height);
-            ImDrawList* drawlist = ImGui::GetWindowDrawList();
-            drawlist->AddRectFilled(pos, max, selected ? IM_COL32(27, 76, 112, 255) : (hovered ? IM_COL32(45, 45, 45, 255) : IM_COL32(28, 28, 28, 255)));
-            drawlist->AddRect(pos, max, selected ? ImGui::GetColorU32(COLOR_SELECTION) : IM_COL32(51, 51, 51, 255));
-
-            const ImVec2 image_min(pos.x + 4.f, pos.y + 4.f);
-            const ImVec2 image_max(pos.x + em * 5.4f, max.y - 4.f);
-            drawlist->AddRectFilled(image_min, image_max, IM_COL32(64, 69, 76, 255));
-            if (Ogre::TexturePtr preview = m_thumbnails.GetPreview(item.entry->filecachename))
-            {
-                const float scale = std::min((image_max.x - image_min.x) / preview->getWidth(), (image_max.y - image_min.y) / preview->getHeight());
-                const ImVec2 size(preview->getWidth() * scale, preview->getHeight() * scale);
-                const ImVec2 min((image_min.x + image_max.x - size.x) * 0.5f, (image_min.y + image_max.y - size.y) * 0.5f);
-                drawlist->AddImage(reinterpret_cast<ImTextureID>(preview->getHandle()), min, ImVec2(min.x + size.x, min.y + size.y));
-            }
-
-            const ImU32 text_color = ImGui::GetColorU32(ImGuiCol_Text);
-            const ImU32 weak_color = selected ? IM_COL32(213, 230, 243, 255) : ImGui::GetColorU32(ImGuiCol_TextDisabled);
-            const float text_x = image_max.x + em * 0.8f;
-            const float type_x = max.x - em * 17.f;
-            drawlist->PushClipRect(ImVec2(text_x, pos.y), ImVec2(type_x - em * 0.5f, max.y), true);
-            drawlist->AddText(ImVec2(text_x, pos.y + em * 0.5f), text_color, item.entry->dname.c_str());
-            drawlist->AddText(ImVec2(text_x, pos.y + em * 1.8f), weak_color, item.file.c_str());
-            drawlist->PopClipRect();
-            drawlist->AddText(ImVec2(type_x, pos.y + em * 1.1f), text_color,
-                item.is_project ? _LC("TerrainEditor", "Project") : _LC("TerrainEditor", "ZIP, read only"));
-            char time_text[40] = "";
-            if (std::tm const* local = std::localtime(&item.time))
-            {
-                std::strftime(time_text, sizeof(time_text), "%Y-%m-%d %H:%M", local);
-            }
-            drawlist->AddText(ImVec2(max.x - em * 8.5f, pos.y + em * 1.1f), text_color, time_text);
-        }
-    }
-    clipper.End();
-    ImGui::EndChild();
-
-    ImGui::TextDisabled("%s", _LC("TerrainEditor", "A ZIP map stays unchanged. Saving it for the first time makes a project of its own."));
-    const bool has_changes = editor->GetHistory().HasUnsavedChanges();
-    if (has_changes)
-    {
-        ImGui::TextColored(COLOR_UNSAVED, "%s: %d %s", GetMapName().c_str(), editor->GetHistory().GetUnsavedCount(), _LC("TerrainEditor", "unsaved changes"));
+        ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "Water is switched off in the game settings."));
     }
     ImGui::Spacing();
-
-    if (ImGui::Button(_LC("TerrainEditor", "Cancel"), ImVec2(em * 6.f, 0.f)) || !open)
+    if (ImGui::Button(_LC("TerrainEditor", "Close"), ImVec2(em * 6.f, 0.f)) || !open)
     {
         m_dialog = Dialog::NONE;
-    }
-    const bool can_load = m_selected_terrain != nullptr;
-    const ImVec2 button(em * 11.f, 0.f);
-    if (has_changes)
-    {
-        AlignRight(button.x * 2.f + ImGui::GetStyle().ItemSpacing.x);
-        if (ImGui::Button(_LC("TerrainEditor", "Load without saving"), button) && can_load)
-        {
-            this->LoadTerrain(m_selected_terrain, /*save_first:*/false);
-            m_dialog = Dialog::NONE;
-        }
-        ImGui::SameLine();
-        if (Toggle(_LC("TerrainEditor", "Save and load"), can_load, button) && can_load)
-        {
-            this->LoadTerrain(m_selected_terrain, /*save_first:*/true);
-            m_dialog = Dialog::NONE;
-        }
-    }
-    else
-    {
-        AlignRight(button.x);
-        if ((Toggle(_LC("TerrainEditor", "Load"), can_load, button) && can_load) || chosen)
-        {
-            this->LoadTerrain(chosen ? chosen : m_selected_terrain, /*save_first:*/false);
-            m_dialog = Dialog::NONE;
-        }
     }
     this->EndWindow();
 }

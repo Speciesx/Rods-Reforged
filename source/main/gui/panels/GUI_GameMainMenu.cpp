@@ -45,6 +45,10 @@ void GameMainMenu::Draw()
     this->DrawMenuPanel();
     if (App::app_state->getEnum<AppState>() == AppState::MAIN_MENU)
     {
+        if (m_map_selector.IsOpen() && m_map_selector.Draw(m_right_edge))
+        {
+            this->SetVisible(false);
+        }
         this->DrawVersionBox();
         if (cache_updated)
         {
@@ -105,7 +109,11 @@ void GameMainMenu::DrawMenuPanel()
     int flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize;
     if (ImGui::Begin(_LC("MainMenu", title), nullptr, static_cast<ImGuiWindowFlags_>(flags)))
     {
-        this->HandleInputEvents();
+        m_right_edge = ImGui::GetWindowPos().x + ImGui::GetWindowWidth();
+        if (!m_map_selector.IsOpen()) // It has a text field
+        {
+            this->HandleInputEvents();
+        }
 
         int button_index = 0;
         ImVec2 btn_size(WINDOW_WIDTH * ImGui::GetFontSize(), 0.f);
@@ -146,10 +154,21 @@ void GameMainMenu::DrawMenuPanel()
                 this->SetVisible(false);
             }
 
+            const bool is_selecting = m_map_selector.IsOpen();
+            if (is_selecting)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_ButtonActive]);
+            }
             if (HighlightButton(_LC("MainMenu", "Terrain editor"), btn_size, button_index++))
             {
-                this->SetVisible(false);
-                App::GetGameContext()->PushMessage(Message(MSG_EDI_NEW_FLAT_MAP_REQUESTED));
+                if (is_selecting)
+                    m_map_selector.Close();
+                else
+                    m_map_selector.OpenList();
+            }
+            if (is_selecting)
+            {
+                ImGui::PopStyleColor();
             }
 
             if (HighlightButton(_LC("MainMenu", "Repository"), btn_size, button_index++))

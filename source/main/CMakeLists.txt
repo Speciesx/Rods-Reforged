@@ -131,7 +131,9 @@ set(SOURCE_FILES
         gui/panels/GUI_FrictionSettings.{h,cpp}
         gui/panels/GUI_SkySettings.{h,cpp}
         gui/panels/GUI_TerrainEditor.{h,cpp}
+        gui/panels/GUI_TerrainEditorMapSelector.{h,cpp}
         gui/panels/GUI_TerrainEditorThumbnails.{h,cpp}
+        gui/panels/GUI_TerrainEditorWidgets.h
         gui/panels/GUI_WaterSettings.{h,cpp}
         gui/panels/GUI_TopMenubar.{h,cpp}
         gui/panels/GUI_TextureToolWindow.{h,cpp}

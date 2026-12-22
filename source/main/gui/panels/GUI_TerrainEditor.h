@@ -23,6 +23,7 @@
 
 #include "Application.h"
 #include "CacheSystem.h"
+#include "GUI_TerrainEditorMapSelector.h"
 #include "GUI_TerrainEditorThumbnails.h"
 #include "TerrainExporter.h"
 
@@ -36,16 +37,14 @@ class TerrainEditorPanel
 {
 public:
     bool IsHovered() const { return m_is_hovered; }
-    bool IsDialogOpen() const { return m_dialog != Dialog::NONE; } //!< The tools rest meanwhile
+    bool IsDialogOpen() const { return m_dialog != Dialog::NONE || m_map_selector.IsOpen(); } //!< The tools rest meanwhile
     void Draw();
     /// Forgets the hover state when the windows aren't drawn
-    void Hide() { m_is_hovered = false; m_dialog = Dialog::NONE; }
+    void Hide() { m_is_hovered = false; m_dialog = Dialog::NONE; m_map_selector.Close(); }
 
     /// @name The 'Map' menu and its shortcuts
     /// @{
     bool DrawMapMenu(); //!< Contents for the top menubar; true if something was clicked
-    void RequestNewMap(); //!< Asks first if there are unsaved changes
-    void OpenLoadDialog(CacheEntryPtr const& selected = nullptr);
     void OpenSaveDialog(bool save_as);
     void OpenExportDialog();
     void Save(); //!< At once, or with the dialog if the map needs a name
@@ -66,12 +65,8 @@ private:
     void DrawMapWindow();
     bool BeginDialog(const char* title, float width_em); //!< False if closed
     void DrawSaveDialog();
-    void DrawNewDialog();
-    void DrawLoadDialog();
+    void DrawWaterDialog();
     void DrawExportDialog();
-    void RefreshTerrainList();
-    void LoadTerrain(CacheEntryPtr entry, bool save_first); //!< Leaves this one
-    void CreateNewMap(bool save_first);
     void DrawHintBar();
     void DrawCursorOutline();
     void DrawVehicleOutline();   //!< Where the next vehicle will stand, and which way it will face
@@ -111,21 +106,9 @@ private:
     float                   m_gizmo_start_param = 0.f;  //!< Position along the axis where the drag took hold
     bool                    m_is_hovered = false;
 
-    enum class Dialog { NONE, SAVE, SAVE_AS, NEW, LOAD, EXPORT };
-    enum TerrainFilter { TERRAINS_PROJECTS, TERRAINS_ZIPS, TERRAINS_ALL, TERRAINS_COUNT };
-    struct TerrainItem
-    {
-        CacheEntryPtr entry;
-        std::string   file;        //!< To display
-        std::string   search_text; //!< Lowercase
-        std::time_t   time;
-        bool          is_project;  //!< Can be saved in place
-    };
+    enum class Dialog { NONE, SAVE, SAVE_AS, WATER, EXPORT };
     Dialog                   m_dialog = Dialog::NONE;
-    std::vector<TerrainItem> m_terrains;            //!< The latest first
-    CacheEntryPtr            m_selected_terrain;
-    int                      m_terrain_filter = TERRAINS_ALL;
-    char                     m_terrain_search[100] = {};
+    TerrainEditorMapSelector m_map_selector;
     TerrainPackage           m_package;
     TerrainExportRequest     m_export;
     char                     m_zip_name[100] = {};

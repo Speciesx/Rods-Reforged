@@ -100,6 +100,7 @@ public:
     /// Terrain materials are generated for the scene's fog mode: when the mode changed (weather settings, diving
     /// on a map without fog), they are generated again. RTSS does this for the other materials by itself.
     void                    UpdateFogMode();
+    void                    SetWater(bool has_water, float height); //!< Adds, removes or moves the water; it may still be switched off in the settings
     float                   getGravity() const            { return m_cur_gravity; }
     Ogre::Vector3           GetNormalAt(float x, float y, float z);
     Ogre::Vector3           getMaxTerrainSize();
@@ -129,6 +130,7 @@ private:
     void initSkySubSystem();
     void initVegetation();
     void initWater();
+    void removeWater();
 
     void fixCompositorClearColor();
     /// Hydrax renders the terrain into its depth map through a technique in the terrain materials

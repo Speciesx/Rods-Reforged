@@ -45,6 +45,7 @@
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
+#include "Terrn2FileFormat.h"
 #include "TObjFileFormat.h"
 #include "PlatformUtils.h"
 #include "Utils.h"
@@ -123,6 +124,31 @@ struct TerrainEditor::TransformCommand: public TerrainEditCommand
     Vector3     old_position, old_rotation;
     Vector3     new_position, new_rotation;
 };
+
+struct TerrainEditor::WaterCommand: public TerrainEditCommand
+{
+    WaterCommand(TerrainEditor& editor, Water const& before, Water const& after):
+        owner(editor), old_water(before), new_water(after) {}
+
+    void Undo() override { owner.SetWater(old_water); }
+    void Redo() override { owner.SetWater(new_water); }
+
+    TerrainEditor& owner;
+    Water          old_water;
+    Water          new_water;
+};
+
+TerrainEditor::Water TerrainEditor::GetWater()
+{
+    Terrn2DocumentPtr def = App::GetGameContext()->GetTerrain()->GetDef();
+    return { def->has_water, def->water_height };
+}
+
+void TerrainEditor::SetWater(Water const& water)
+{
+    App::GetGameContext()->GetTerrain()->SetWater(water.exists, water.height);
+    m_is_water_unsaved = true;
+}
 
 void TerrainEditor::CommitTransform()
 {
@@ -365,6 +391,21 @@ void TerrainEditor::HandleRequests()
         {
             tool->EndStroke();
         }
+    }
+    if (m_is_water_requested)
+    {
+        if (!m_is_water_changing)
+        {
+            m_old_water = GetWater();
+            m_is_water_changing = true;
+        }
+        this->SetWater(m_requested_water);
+        if (m_is_water_finished)
+        {
+            m_history->Push(std::make_unique<WaterCommand>(*this, m_old_water, m_requested_water));
+            m_is_water_changing = false;
+        }
+        m_is_water_requested = false;
     }
     if (m_is_undo_requested || m_is_redo_requested || m_is_revert_requested)
     {
@@ -820,6 +861,14 @@ bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std
 
         m_sculptor->MarkSaved();
         m_painter->MarkSaved();
+    }
+
+    if (m_is_water_unsaved)
+    {
+        if (!WriteWater(resource_group, terrn2_filename, GetWater().exists, GetWater().height))
+            return false;
+
+        m_is_water_unsaved = false;
     }
 
     if (!this->WriteEditsToTobjFiles(resource_group))
@@ -1395,16 +1444,39 @@ bool WriteTextFile(std::string const& path, std::string const& text)
     return WriteBinaryFile(path, text.data(), text.size());
 }
 
+/// For files and folders. It's written into the .otc files as well, so only what can't have a meaning there
+std::string MakeFilename(std::string const& name)
+{
+    std::string result;
+    for (const char c : name)
+    {
+        const unsigned char code = static_cast<unsigned char>(c);
+        if ((code & 0xC0) == 0x80)
+            continue; // The rest of an UTF-8 character
+        const bool is_plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+        result += is_plain ? c : '_';
+    }
+    return result;
+}
+
 } // anonymous namespace
 
-std::string TerrainEditor::CreateFlatMap()
+std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
 {
     // A free name
-    const std::string base = "FlatMap";
+    std::string title = request.name;
+    Ogre::StringUtil::trim(title);
+    if (title.empty())
+    {
+        title = "FlatMap";
+    }
+    const std::string base_title = title;
+    const std::string base = MakeFilename(title);
     std::string name = base;
     for (int number = 2; FolderExists(PathCombine(App::sys_projects_dir->getStr(), name)); number++)
     {
         name = fmt::format("{}{}", base, number);
+        title = fmt::format("{} {}", base_title, number);
     }
 
     // The project is created by copying a template folder, like importing a zipped terrain does
@@ -1414,18 +1486,45 @@ std::string TerrainEditor::CreateFlatMap()
     CreateFolder(folder);
     auto path = [&folder](std::string const& file) { return PathCombine(folder, file); };
 
-    const int page_size = 513;
-    const float height = 0.1f; // Of the world height below: a hill can be dug down, too
-    std::vector<uint16_t> raw(static_cast<size_t>(page_size) * page_size, static_cast<uint16_t>(height * 65535.f));
+    // 2 m between the heights; more on the biggest maps, else they'd have 16 million of them
+    const int page_size = std::min(request.size / 2, 2048) + 1;
+    const int blend_map_size = std::min(request.size / 2, 2048); // Painting is as fine, too
+    const float world_height = 200.f;
+    const float ground = 20.f; // Can be dug down, too
+    const float water = std::max(0.f, ground + request.water_offset);
+    std::vector<uint16_t> raw(static_cast<size_t>(page_size) * page_size, static_cast<uint16_t>(ground / world_height * 65535.f));
+
+    // Something to stand on in the sea
+    float start = ground;
+    if (request.has_water && water > ground)
+    {
+        start = water + 2.f;
+        const float flat_radius = 50.f;
+        const float shore = 10.f + (start - ground) * 6.f; // Not too steep to drive
+        const float spacing = static_cast<float>(request.size) / (page_size - 1);
+        const int center = page_size / 2;
+        const int reach = static_cast<int>((flat_radius + shore) / spacing) + 1;
+        for (int y = center - reach; y <= center + reach; y++)
+        {
+            for (int x = center - reach; x <= center + reach; x++)
+            {
+                const float distance = Vector2(static_cast<float>(x - center), static_cast<float>(y - center)).length() * spacing;
+                const float slope = Math::Clamp((distance - flat_radius) / shore, 0.f, 1.f);
+                const float share = 1.f - slope * slope * (3.f - 2.f * slope);
+                raw[static_cast<size_t>(y) * page_size + x] = static_cast<uint16_t>((ground + (start - ground) * share) / world_height * 65535.f);
+            }
+        }
+    }
 
     // The usual ones: as many as OGRE's terrain material can hold next to 4 shadow maps (16 textures: 9 grounds, 2 with blend maps,
     // 1 normal map). All with the same size: OGRE mixes up the sizes from the fifth layer on (TerrainSurface::updateParams()).
     // The physically based ones have two more textures each, see `TerrainPbrMaterial`.
-    const bool is_pbr = App::sim_editor_pbr_ground->getBool();
+    const bool is_pbr = request.is_pbr;
     struct Ground { const char* name; float pbr_size; };
-    const std::vector<Ground> grounds = { { "grass", 4.f }, { "sand", 4.f }, { "rock", 4.f }, { "dirt", 4.f }, { "drygrass", 4.f },
+    std::vector<Ground> grounds = { { "grass", 4.f }, { "sand", 4.f }, { "rock", 4.f }, { "dirt", 4.f }, { "drygrass", 4.f },
         { "forest", 6.f }, { "gravel", 6.f }, { "mud", 4.f }, { "snow", 4.f } }; // Meters per repetition
     const float usual_size = 8.f;
+    std::stable_partition(grounds.begin(), grounds.end(), [&request](Ground const& g) { return request.ground == g.name; }); // The first one is everywhere
 
     bool ok = true;
     try
@@ -1450,7 +1549,7 @@ std::string TerrainEditor::CreateFlatMap()
         std::string page = fmt::format("{}.raw\n{}\n", name, grounds.size());
         for (size_t i = 0; i < grounds.size(); i++)
         {
-            const std::string blend_map = (i > 0) ? fmt::format("flat_blend{}.png", i) : " "; // The first one is the ground everywhere
+            const std::string blend_map = (i > 0) ? fmt::format("flat_blend{}.png", i) : " ";
             if (i > 0)
             {
                 blend.save(path(blend_map));
@@ -1466,16 +1565,16 @@ std::string TerrainEditor::CreateFlatMap()
         ok = ok && WriteTextFile(path(name + "-page-0-0.otc"), page);
 
         ok = ok && WriteTextFile(path(name + ".otc"), fmt::format(
-            "WorldSizeX=1024\nWorldSizeY=200\nWorldSizeZ=1024\nPageSize={0}\nPagesX=0\nPagesZ=0\n"
+            "WorldSizeX={3}\nWorldSizeY={4}\nWorldSizeZ={3}\nPageSize={0}\nPagesX=0\nPagesZ=0\n"
             "PageFileFormat={1}-page-{{X}}-{{Z}}.otc\nHeightmap.0.0.raw.size={0}\nHeightmap.0.0.raw.bpp=2\n"
-            "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize=512\nCompositeMapSize=1024\n{2}=1\n"
+            "MaxPixelError=5\nminBatchSize=33\nmaxBatchSize=65\nLayerBlendMapSize={5}\nCompositeMapSize=1024\n{2}=1\n"
             "disableCaching=1\n", // The cache goes by name: an earlier, deleted map of this name would show up
-            page_size, name, is_pbr ? "PhysicallyBasedLayers" : "SpecularMappingEnabled"));
+            page_size, name, is_pbr ? "PhysicallyBasedLayers" : "SpecularMappingEnabled", request.size, world_height, blend_map_size));
 
         ok = ok && WriteTextFile(path(name + ".terrn2"), fmt::format(
-            "[General]\nName = {0}\nGeometryConfig = {0}.otc\nWater = 0\nAmbientColor = 1.0, 1.0, 1.0\n"
-            "StartPosition = 512.0, {1}, 512.0\nCategoryID = 129\nVersion = 1\n\n[Objects]\n\n[Scripts]\n",
-            name, height * 200.f + 1.f));
+            "[General]\nName = {0}\nGeometryConfig = {1}.otc\nWater = {2}\nWaterLine = {3:.2f}\nAmbientColor = 1.0, 1.0, 1.0\n"
+            "StartPosition = {4:.1f}, {5:.1f}, {4:.1f}\nCategoryID = 129\nVersion = 1\n\n[Objects]\n\n[Scripts]\n",
+            title, name, request.has_water ? 1 : 0, water, request.size * 0.5f, start + 1.f));
     }
     catch (...) // Texture not found or image not written
     {
@@ -1497,15 +1596,16 @@ std::string TerrainEditor::CreateFlatMap()
     source->resource_bundle_type = "FileSystem";
     source->resource_bundle_path = folder;
 
-    CreateProjectRequest request;
-    request.cpr_type = CreateProjectRequestType::DEFAULT;
-    request.cpr_name = name;
-    request.cpr_source_entry = source;
-    CacheEntryPtr project = App::GetCacheSystem()->CreateProject(&request);
+    CreateProjectRequest project_request;
+    project_request.cpr_type = CreateProjectRequestType::DEFAULT;
+    project_request.cpr_name = name;
+    project_request.cpr_source_entry = source;
+    CacheEntryPtr project = App::GetCacheSystem()->CreateProject(&project_request);
     if (!project)
     {
         return ""; // Reported by the cache system
     }
 
-    return project->fname;
+    project->dname = title;
+    return App::GetCacheSystem()->GetQualifiedFilename(project);
 }

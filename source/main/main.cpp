@@ -2141,10 +2141,11 @@ int main(int argc, char *argv[])
 
                 case MSG_EDI_NEW_FLAT_MAP_REQUESTED:
                 {
+                    NewMapRequest* request = static_cast<NewMapRequest*>(m.payload);
                     try
                     {
                         // Not from the menu itself: creating the project renders frames
-                        const std::string terrn2 = TerrainEditor::CreateFlatMap();
+                        const std::string terrn2 = TerrainEditor::CreateFlatMap(*request);
                         if (terrn2.empty())
                         {
                             App::GetGuiManager()->GameMainMenu.SetVisible(true);
@@ -2160,6 +2161,7 @@ int main(int argc, char *argv[])
                     {
                         HandleMsgQueueException(m.type);
                     }
+                    delete request;
                     break;
                 }
 

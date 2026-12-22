@@ -48,6 +48,17 @@ struct TObjTreeInstance;
 
 enum class TerrainEditorMode { SELECT, SHAPE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS };
 
+/// For `TerrainEditor::CreateFlatMap()`
+struct NewMapRequest
+{
+    std::string name;                //!< To display, also makes the file names. Empty = "FlatMap"
+    int         size = 1024;         //!< Meters, a power of 2
+    bool        has_water = false;
+    float       water_offset = 0.f;  //!< From the ground to the water: negative makes a map for lakes, positive a sea with an island to start on
+    std::string ground = "grass";    //!< Everywhere at first, one of `ground_<name>.dds`
+    bool        is_pbr = true;       //!< See `TerrainPbrMaterial`
+};
+
 /// Represents an instance of static terrain object (.ODEF file format)
 class TerrainEditorObject : public RefCountingObject<TerrainEditorObject>
 {
@@ -115,7 +126,7 @@ public:
     CacheEntryPtr GetSavedEntry() const; //!< Where changes are saved: the project, or the loaded terrain
     bool IsReadOnly() const; //!< A zipped terrain which wasn't saved as a project yet
     void ShowObject(std::string const& instance_name); //!< Selects it and moves the camera there
-    static std::string CreateFlatMap(); //!< Makes a flat terrain project; returns the .terrn2 file name, empty on failure.
+    static std::string CreateFlatMap(NewMapRequest const& request); //!< Makes a terrain project; returns its name for `CacheSystem::FindEntryByFilename()`, empty on failure.
     static std::vector<std::string> GetRecentTerrains(); //!< File names for `CacheSystem::FindEntryByFilename()`, the latest first
     static bool IsTogglePressed(); //!< EV_COMMON_TOGGLE_TERRAIN_EDITOR, told apart from Ctrl+Z on all keyboard layouts
     /// Turns the selection about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
@@ -161,6 +172,8 @@ public:
     void RequestRedo() { m_is_redo_requested = true; }
     void RequestRevert() { m_is_revert_requested = true; }
     void RequestFinishRoad() { m_is_finish_road_requested = true; }
+    /// Adds, removes or moves the water. One undo step is made at the end of a change, i.e. when a slider is released
+    void RequestWater(bool has_water, float height, bool is_finished) { m_requested_water = { has_water, height }; m_is_water_requested = true; m_is_water_finished = is_finished; }
     std::string const& GetProjectName() const { return m_project_name; } //!< Empty before the first save
     void SetNewProjectName(std::string const& name) { m_new_project_name = name; } //!< For the first save of a zipped terrain
     /// @}
@@ -169,6 +182,14 @@ private:
 
     TerrainTool* GetActiveTool() const;
     struct TransformCommand;
+    struct WaterCommand;
+    struct Water
+    {
+        bool  exists = false;
+        float height = 0.f;
+    };
+    static Water GetWater();
+    void SetWater(Water const& water);
     void Deactivate();         //!< The current tool
     void UpdateToolMode(float dt);
     void UpdateHistoryKeys();
@@ -202,6 +223,12 @@ private:
     bool                m_is_revert_requested = false;
     bool                m_is_camera_switched = false; //!< Back when leaving
     bool                m_is_finish_road_requested = false;
+    Water               m_requested_water;
+    bool                m_is_water_requested = false;
+    bool                m_is_water_finished = false;
+    bool                m_is_water_changing = false;
+    bool                m_is_water_unsaved = false;
+    Water               m_old_water;                  //!< Before the change
     bool                m_was_mouse_down = false;
     bool                m_is_stroke_held = false;
     bool                m_is_cursor_valid = false;

@@ -25,6 +25,8 @@
 
 #pragma once
 
+#include "GUI_TerrainEditorMapSelector.h"
+
 #include <imgui.h>
 
 namespace RoR {
@@ -40,9 +42,10 @@ public:
     const ImVec2  BUTTON_PADDING        = ImVec2(0.25f, 0.375f); //!< Relative to font size
 
     inline bool   IsVisible() const                { return m_is_visible; }
-    inline void   SetVisible(bool v)               { m_is_visible = v; m_kb_focus_index = -1; }
+    inline void   SetVisible(bool v)               { m_is_visible = v; m_kb_focus_index = -1; m_map_selector.Close(); }
     void          Draw();
     void          CacheUpdatedNotice();
+    TerrainEditorMapSelector& GetMapSelector()     { return m_map_selector; }
 
 private:
 
@@ -52,6 +55,8 @@ private:
     bool             HighlightButton(const std::string &text, ImVec2 btn_size, int index) const;
     void             HandleInputEvents();
     bool             m_is_visible = false;
+    TerrainEditorMapSelector m_map_selector; //!< For the terrain editor, next to the menu
+    float            m_right_edge = 0.f;
     int              m_num_buttons;
     int              m_kb_focus_index = -1; // -1 = no focus; 0+ = button index
     int              m_kb_enter_index = -1; // Focus positon when enter key was pressed.

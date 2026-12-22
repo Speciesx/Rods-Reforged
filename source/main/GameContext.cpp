@@ -1025,6 +1025,10 @@ void GameContext::UpdateGlobalInputEvents()
             {
                 App::GetGuiManager()->RepositorySelector.SetVisible(false);
             }
+            else if (App::GetGuiManager()->GameMainMenu.GetMapSelector().IsOpen())
+            {
+                App::GetGuiManager()->GameMainMenu.GetMapSelector().GoBack();
+            }
             else
             {
                 this->PushMessage(Message(MSG_APP_SHUTDOWN_REQUESTED));
