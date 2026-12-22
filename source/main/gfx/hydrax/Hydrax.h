@@ -770,8 +770,8 @@ namespace Hydrax
 
 		/// Is current frame underwater?
 		bool mCurrentFrameUnderwater;
-		/// Seconds until the camera may switch between the water and the underwater setup again
-		Ogre::Real mUnderwaterSwitchCooldown = 0;
+		/// When the camera may switch between the water and the underwater setup again (ms, timer of Ogre::Root)
+		uint64_t mNextUnderwaterSwitch = 0;
 
         /// Our Hydrax::Mesh pointer
         Mesh *mMesh;

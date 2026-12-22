@@ -650,19 +650,17 @@ namespace Hydrax
 
 		// Switching between the water and the underwater setup rebuilds RTTs, materials and the compositor.
 		// Don't flip back and forth every frame when the camera is at the wave surface.
-		if (mUnderwaterSwitchCooldown > 0)
-		{
-			mUnderwaterSwitchCooldown -= timeSinceLastFrame;
-		}
+		// Real time, not the time of the waves: that one stands still while the camera flies around (terrain editor, pause).
 		if (CameraUnderwater != mCurrentFrameUnderwater)
 		{
-			if (mUnderwaterSwitchCooldown > 0)
+			const uint64_t now = Ogre::Root::getSingleton().getTimer()->getMilliseconds();
+			if (now < mNextUnderwaterSwitch)
 			{
 				CameraUnderwater = mCurrentFrameUnderwater;
 			}
 			else
 			{
-				mUnderwaterSwitchCooldown = 1.0f;
+				mNextUnderwaterSwitch = now + 1000;
 			}
 		}
 
