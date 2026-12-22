@@ -135,6 +135,39 @@ ProceduralJunction::Nearest ProceduralJunction::FindNearest(std::vector<Procedur
     return nearest;
 }
 
+bool ProceduralJunction::IsRing(std::vector<ProceduralBlock> const& blocks)
+{
+    return blocks.size() > 3 && blocks.front().position.positionEquals(blocks.back().position, 0.05f);
+}
+
+bool ProceduralJunction::IsBetweenEnds(std::vector<ProceduralBlock> const& blocks, float along)
+{
+    return IsRing(blocks) || (along > END_CLEARANCE && along < GetLength(blocks) - END_CLEARANCE);
+}
+
+/// The same ring, beginning somewhere else
+static std::vector<ProceduralBlock> RotateRing(std::vector<ProceduralBlock> blocks, float start)
+{
+    const int first = ProceduralJunction::InsertBlocks(blocks, { start })[0];
+    std::vector<ProceduralBlock> rotated(blocks.begin() + first, blocks.end());
+    rotated.insert(rotated.end(), blocks.begin() + 1, blocks.begin() + first + 1); // The first one is the same as the last
+    return rotated;
+}
+
+bool ProceduralMouth::Contains(float along) const
+{
+    if (main_start > main_end)
+        return along > main_start || along < main_end;
+
+    return along > main_start && along < main_end;
+}
+
+bool ProceduralMouth::Overlaps(ProceduralMouth const& other) const
+{
+    return main_side == other.main_side
+        && (main_start == other.main_start || this->Contains(other.main_start) || other.Contains(main_start));
+}
+
 ProceduralJunction::OtherPieces::OtherPieces(std::vector<ProceduralBlock> const& road, bool is_start)
 {
     const int end_piece = is_start ? 1 : road.back().point_index;
@@ -322,18 +355,17 @@ static std::vector<std::array<int, 3>> Triangulate(std::vector<Vector3> const& o
     return triangles;
 }
 
-bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road_blocks, bool is_road_start, ProceduralMouth& mouth)
+/// The main road has two ends here
+static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road_blocks, bool is_road_start, ProceduralMouth& mouth)
 {
-    if (main.size() < 2 || road_blocks.size() < 2)
-        return false;
 
     // Walk along the side road, away from the main road
     std::vector<ProceduralBlock> road = road_blocks;
     if (!is_road_start) { std::reverse(road.begin(), road.end()); }
-    const float road_length = GetLength(road);
-    const float main_length = GetLength(main);
+    const float road_length = ProceduralJunction::GetLength(road);
+    const float main_length = ProceduralJunction::GetLength(main);
 
-    const Nearest center = FindNearest(main, road[0].position);
+    const ProceduralJunction::Nearest center = ProceduralJunction::FindNearest(main, road[0].position);
     const Vector2 main_z = Flat(GetBlockAt(main, center.along).rotation * Vector3::UNIT_Z);
     const float main_width = GetBlockAt(main, center.along).width;
     const float reach = std::min(main_width, road_length);
@@ -397,7 +429,7 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
     // The edges: along the side road, then around the corner
     const ProceduralBlock cut = GetBlockAt(road, mouth.road_cut);
     std::vector<ProceduralBlock> road_end = road; // Only this piece: further away it may pass by here again
-    const int cut_index = InsertBlocks(road_end, { mouth.road_cut })[0];
+    const int cut_index = ProceduralJunction::InsertBlocks(road_end, { mouth.road_cut })[0];
     road_end.resize(std::max(cut_index, 1) + 1);
     float longest = 0.f;
     std::array<std::vector<Vector3>, 2> lines;
@@ -433,7 +465,7 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
 
     const int num_rows = std::max(4, static_cast<int>(std::ceil(longest / ROW_LENGTH))) + 1;
     std::vector<ProceduralBlock> main_blocks = main;
-    const std::vector<int> main_indices = InsertBlocks(main_blocks, { mouth.main_start, mouth.main_end });
+    const std::vector<int> main_indices = ProceduralJunction::InsertBlocks(main_blocks, { mouth.main_start, mouth.main_end });
     for (int i = 0; i < 2; i++)
     {
         ProceduralMouth::Edge& edge = mouth.edges[i];
@@ -455,14 +487,14 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
                 outward = Vector2(-path.y, path.x).normalisedCopy();
                 if (outward.dotProduct(corners[i].center - Flat(edge.points[row])) < 0.f) { outward = -outward; }
             }
-            const float line_width = Ogre::Math::lerp(cut.width, main_block.width, static_cast<float>(row) / (num_rows - 1)) * EDGE_LINE_PART;
+            const float line_width = Ogre::Math::lerp(cut.width, main_block.width, static_cast<float>(row) / (num_rows - 1)) * ProceduralJunction::EDGE_LINE_PART;
             edge.outward.push_back(Vector3(outward.x, 0.f, outward.y));
             edge.inner.push_back(edge.points[row] - edge.outward.back() * line_width);
         }
 
         // Both roads may be banked: at the ends the line begins on their surface
-        const Vector3 cut_inner = GetTarmacEdge(cut, corners[i].road_side, EDGE_LINE_PART);
-        const Vector3 main_inner = GetTarmacEdge(main_block, mouth.main_side, EDGE_LINE_PART);
+        const Vector3 cut_inner = GetTarmacEdge(cut, corners[i].road_side, ProceduralJunction::EDGE_LINE_PART);
+        const Vector3 main_inner = GetTarmacEdge(main_block, mouth.main_side, ProceduralJunction::EDGE_LINE_PART);
         const float cut_rise = cut_inner.y - edge.inner.front().y;
         const float main_rise = main_inner.y - edge.inner.back().y;
         for (int row = 0; row < num_rows; row++)
@@ -486,10 +518,30 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
     mouth.outline = mouth.edges[0].inner;
     for (int i = main_indices[0] + 1; i < main_indices[1]; i++)
     {
-        mouth.outline.push_back(GetTarmacEdge(main_blocks[i], mouth.main_side, EDGE_LINE_PART));
+        mouth.outline.push_back(GetTarmacEdge(main_blocks[i], mouth.main_side, ProceduralJunction::EDGE_LINE_PART));
     }
     mouth.outline.insert(mouth.outline.end(), mouth.edges[1].inner.rbegin(), mouth.edges[1].inner.rend());
     mouth.main_line = { mouth.edges[0].inner.back(), mouth.edges[1].inner.back() };
     mouth.triangles = Triangulate(mouth.outline);
     return !mouth.triangles.empty();
+}
+
+bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth)
+{
+    if (main.size() < 2 || road.size() < 2)
+        return false;
+
+    if (!IsRing(main))
+        return ComputeMouthBetweenEnds(main, road, is_road_start, mouth);
+
+    // Let the ring begin on the opposite side, so that it's one piece at the junction
+    const float length = GetLength(main);
+    const Nearest place = FindNearest(main, (is_road_start ? road.front() : road.back()).position);
+    const float start = std::fmod(place.along + length * 0.5f, length);
+    if (!ComputeMouthBetweenEnds(RotateRing(main, start), road, is_road_start, mouth))
+        return false;
+
+    mouth.main_start = std::fmod(mouth.main_start + start, length);
+    mouth.main_end = std::fmod(mouth.main_end + start, length);
+    return true;
 }

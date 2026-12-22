@@ -38,7 +38,6 @@ static const float END_PICK_PIXELS = 14.f;
 static const float POINT_PICK_PIXELS = 10.f;
 static const float DRAG_PIXELS = 5.f;     //!< Less is just a click
 static const float HANDLE_RANGE = 800.f;  //!< Of the other roads
-static const float END_DISTANCE = 1.f;    //!< See `ProceduralManager::findMainRoad()`
 static const int   MAX_BLOCKS = 850;      //!< See `ProceduralRoad::MAX_VERTEX`, with bridges and pillars
 static const float ROAD_HEIGHT = 0.2f;  //!< Surface above the ground
 static const float BED_DEPTH = 0.25f;    //!< Of the ground under it; deeper than the border, so that this isn't half covered
@@ -471,7 +470,7 @@ TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::GetPlaceOnRoad(Procedural
     const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(blocks, position);
     ProceduralBlock const& block = blocks[nearest.block];
     if (block.type != RoadType::ROAD_BRIDGE && block.type != RoadType::ROAD_MONORAIL
-        && nearest.along > END_DISTANCE && nearest.along < ProceduralJunction::GetLength(blocks) - END_DISTANCE)
+        && ProceduralJunction::IsBetweenEnds(blocks, nearest.along))
     {
         target = { main, nearest.position, block.width * 0.5f + block.bwidth };
     }
@@ -530,8 +529,7 @@ bool TerrainRoadBuilder::CanJoin(ProceduralObjectPtr const& main, ProceduralObje
     for (ProceduralManager::Junction const& junction : App::GetGameContext()->GetTerrain()->getProceduralManager()->findJunctions())
     {
         const bool is_this_one = junction.road == current && junction.is_road_start == is_road_start;
-        if (junction.main == main && !is_this_one && junction.mouth->main_side == mouth.main_side
-            && junction.mouth->main_start < mouth.main_end && mouth.main_start < junction.mouth->main_end)
+        if (junction.main == main && !is_this_one && junction.mouth->Overlaps(mouth))
             return false;
     }
     return true;
@@ -1517,7 +1515,7 @@ void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed
             {
                 const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(old_blocks[i], position);
                 if (changed[i].road != road && nearest.distance < TOLERANCE && nearest.distance < old_place.distance
-                    && nearest.along > END_DISTANCE && nearest.along < ProceduralJunction::GetLength(old_blocks[i]) - END_DISTANCE
+                    && ProceduralJunction::IsBetweenEnds(old_blocks[i], nearest.along)
                     && std::abs(nearest.position.y - position.y) < ROAD_HEIGHT)
                 {
                     main = static_cast<int>(i);

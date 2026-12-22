@@ -480,7 +480,6 @@ ProceduralObjectPtr ProceduralManager::findMainRoad(ProceduralObjectPtr po, bool
 {
     static const float MAX_DISTANCE = 0.3f;
     static const float MAX_HEIGHT = 2.f; // Less than a bridge
-    static const float END_DISTANCE = 1.f; // Other roads may join at the same place from the other side
 
     ProceduralObjectPtr main;
     if (po->getNumPoints() < 2)
@@ -500,7 +499,7 @@ ProceduralObjectPtr ProceduralManager::findMainRoad(ProceduralObjectPtr po, bool
         if (other == po) { blocks = ProceduralJunction::OtherPieces(blocks, is_start).blocks; }
         const ProceduralJunction::Nearest nearest = ProceduralJunction::FindNearest(blocks, position);
         if (nearest.distance < nearest_distance && std::abs(nearest.position.y - position.y) < MAX_HEIGHT
-            && nearest.along > END_DISTANCE && nearest.along < ProceduralJunction::GetLength(blocks) - END_DISTANCE)
+            && ProceduralJunction::IsBetweenEnds(blocks, nearest.along))
         {
             nearest_distance = nearest.distance;
             main = other;
@@ -543,8 +542,7 @@ std::vector<ProceduralManager::Junction> ProceduralManager::findJunctions()
 
             const bool overlaps = std::any_of(junctions.begin(), junctions.end(), [&junction](Junction const& other)
             {
-                return other.main == junction.main && other.mouth->main_side == junction.mouth->main_side
-                    && other.mouth->main_start < junction.mouth->main_end && junction.mouth->main_start < other.mouth->main_end;
+                return other.main == junction.main && other.mouth->Overlaps(*junction.mouth);
             });
             if (!overlaps) { junctions.push_back(junction); }
         }
@@ -664,7 +662,7 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
         for (Junction const& junction : junctions)
         {
             const float middle = (previous + along) * 0.5f;
-            if (junction.main == po && middle > junction.mouth->main_start && middle < junction.mouth->main_end)
+            if (junction.main == po && junction.mouth->Contains(middle))
             {
                 is_open[junction.mouth->main_side > 0 ? 1 : 0] = true;
             }

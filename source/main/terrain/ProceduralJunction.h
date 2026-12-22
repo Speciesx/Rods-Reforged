@@ -45,12 +45,15 @@ struct ProceduralMouth
 
     int                  main_side = 1;     //!< Of the main road: 1 = local +Z, -1 = local -Z
     float                main_start = 0.f;  //!< Meters along the main road
-    float                main_end = 0.f;
+    float                main_end = 0.f;    //!< Less than `main_start` if the first point of a ring is in between
     float                road_cut = 0.f;    //!< Meters from the end of the side road: here its own mesh begins
     std::array<Edge, 2>  edges;
     std::vector<Ogre::Vector3> outline;           //!< Of the surface between the edge lines
     std::vector<std::array<int, 3>> triangles;    //!< Its indices
     std::array<Ogre::Vector3, 2> main_line;       //!< Where edge lines and main road meet, from edge 0 to 1
+
+    bool Contains(float along) const; //!< Meters along the main road
+    bool Overlaps(ProceduralMouth const& other) const; //!< Of the same main road
 };
 
 namespace ProceduralJunction {
@@ -70,6 +73,11 @@ struct Nearest
     Ogre::Vector3 position = Ogre::Vector3::ZERO;
 };
 Nearest FindNearest(std::vector<ProceduralBlock> const& blocks, Ogre::Vector3 const& position);
+
+/// A ring only has a first and last block because the list needs them: nothing ends there
+bool IsRing(std::vector<ProceduralBlock> const& blocks);
+/// Where another road can join; not at the ends, those would rather be connected
+bool IsBetweenEnds(std::vector<ProceduralBlock> const& blocks, float along);
 
 /// A road may join itself further back: all of it but the piece at that end.
 struct OtherPieces
