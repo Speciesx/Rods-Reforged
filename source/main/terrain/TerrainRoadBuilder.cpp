@@ -283,8 +283,10 @@ std::vector<ProceduralObjectPtr> TerrainRoadBuilder::GetRoads() const
     {
         roads.push_back(manager->getObject(i));
     }
-    std::copy_if(m_edited_roads.begin(), m_edited_roads.end(), std::back_inserter(roads),
-        [](ProceduralObjectPtr const& road) { return road->getNumPoints() == 1; });
+    if (m_road && m_road->getNumPoints() == 1)
+    {
+        roads.push_back(m_road);
+    }
     return roads;
 }
 

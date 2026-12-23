@@ -174,7 +174,7 @@ private:
     /// The current road takes over the other one
     void Merge(RoadState const& before, bool at_front, Handle const& other_end, bool is_same_point);
 
-    std::vector<ProceduralObjectPtr> GetRoads() const; //!< Also those with only one point yet
+    std::vector<ProceduralObjectPtr> GetRoads() const; //!< Also the current one if it has only one point yet; left like that it's no road
     void UpdateHandles();
     void UpdateHover(TerrainEditorInput const& input);
     void UpdatePreview(TerrainEditorInput const& input);
