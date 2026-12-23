@@ -1,3 +1,4 @@
+OGRE_NATIVE_GLSL_VERSION_DIRECTIVE
 #include <OgreUnifiedShader.h>
 
 // Vulkan only takes non-opaque uniforms inside a block (empty macros elsewhere)
