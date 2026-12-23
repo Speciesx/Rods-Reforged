@@ -65,6 +65,11 @@ public:
     /// the ground under `others` stays, their slopes are considered. One undo step.
     void FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& changed, std::vector<RoadBed> const& others, FittedGround& fitted);
 
+    struct Change { Ogre::Terrain* page; int x, y; float height; };
+    /// Heights which another tool has computed. Everything until `FinishChanges()` becomes one undo step
+    void ApplyChanges(std::vector<Change> const& changes);
+    void FinishChanges() { this->FinishEdit(); }
+
     typedef std::function<float(float x, float z)> GroundChange; //!< Meters up or down at the world position
     std::function<void(GroundChange const&)> on_brush_finished;  //!< Its undo steps are joined with the brush stroke
 
@@ -88,10 +93,8 @@ private:
 
     struct HeightCommand;
     friend struct HeightCommand;
-    struct Change { Ogre::Terrain* page; int x, y; float height; };
 
     void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
-    void ApplyChanges(std::vector<Change> const& changes);
     void WritePage(PageEdit const& edit, std::vector<float> const& heights);
     static void LiftActorsAboveGround(std::vector<PageEdit> const& edits, bool undone);
     static float GetGroundChange(std::vector<PageEdit> const& edits, bool undone, float world_x, float world_z);

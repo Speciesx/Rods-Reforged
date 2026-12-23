@@ -35,10 +35,12 @@
 #include "TerrainObjectPlacer.h"
 #include "TerrainPainter.h"
 #include "TerrainPicker.h"
+#include "TerrainRiverBuilder.h"
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
 #include "Terrn2FileFormat.h"
+#include "Wavefield.h"
 
 #include <algorithm>
 #include <iterator>
@@ -63,6 +65,25 @@ static bool Slider(const char* label, const char* id, float& value, float min, f
     ImGui::SliderFloat(id, &value, min, max, format, power);
     ImGui::PopItemWidth();
     return ImGui::IsItemDeactivatedAfterEdit();
+}
+
+/// Both ends of a range side by side. Moving one beyond the other takes that along
+static bool RangeSlider(const char* label, RiverRange& range, float min, float max, const char* format)
+{
+    ImGui::PushID(label);
+    ImGui::TextUnformatted(label);
+    const float width = ColumnWidth(2);
+    ImGui::PushItemWidth(width);
+    if (ImGui::SliderFloat("##from", &range.from, min, max, fmt::format("{} {}", _LC("TerrainEditor", "from"), format).c_str()))
+        range.to = std::max(range.from, range.to);
+    bool is_finished = ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SameLine();
+    if (ImGui::SliderFloat("##to", &range.to, min, max, fmt::format("{} {}", _LC("TerrainEditor", "to"), format).c_str()))
+        range.from = std::min(range.from, range.to);
+    is_finished |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::PopItemWidth();
+    ImGui::PopID();
+    return is_finished;
 }
 
 static void PercentSlider(const char* label, const char* id, float& value, float min_percent)
@@ -208,6 +229,7 @@ void TerrainEditorPanel::Draw()
     switch (editor->GetMode())
     {
     case TerrainEditorMode::SHAPE:   this->DrawShapeWindow(); break;
+    case TerrainEditorMode::RIVER:   this->DrawShapeWindow(); this->DrawRiverSection(); break;
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
     case TerrainEditorMode::OBJECTS: this->DrawObjectBrowser(); this->DrawPlacementWindow(); break;
     case TerrainEditorMode::VEHICLES: this->DrawVehicleBrowser(); this->DrawVehicleWindow(); break;
@@ -223,6 +245,7 @@ void TerrainEditorPanel::Draw()
     this->DrawVehicleOutline();
     this->DrawSelectionBox();
     this->DrawRoadHandles();
+    this->DrawRiverHandles();
     this->DrawRotationGizmo();
     if (editor->GetMode() == TerrainEditorMode::SELECT && m_gizmo_axis == -1 && !this->IsDialogOpen() // No handle took the click
         && !ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseClicked(0))
@@ -274,7 +297,8 @@ void TerrainEditorPanel::DrawToolbar()
     const ImVec2 size(em * 10.f, em * 2.f);
     const TerrainEditorMode mode = editor->GetMode();
 
-    if (Toggle(_LC("TerrainEditor", "Shape"), mode == TerrainEditorMode::SHAPE, size))
+    const bool is_shaping = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::RIVER;
+    if (Toggle(_LC("TerrainEditor", "Shape"), is_shaping, size) && !is_shaping)
         editor->SetMode(TerrainEditorMode::SHAPE);
     if (Toggle(_LC("TerrainEditor", "Paint"), mode == TerrainEditorMode::PAINT, size))
         editor->SetMode(TerrainEditorMode::PAINT);
@@ -308,22 +332,40 @@ void TerrainEditorPanel::DrawBrushSettings(const char* strength_label)
 
 void TerrainEditorPanel::DrawShapeWindow()
 {
+    TerrainEditor* editor = GetEditor();
+    const bool is_river = editor->GetMode() == TerrainEditorMode::RIVER;
     TerrainSculptor& sculptor = GetEditor()->GetSculptor();
     TerrainBrush& brush = GetEditor()->GetBrush();
-    if (this->BeginToolWindow(_LC("TerrainEditor", "Brush: shape terrain"), 1.f, 19.f, /*from_right:*/true))
+    const bool is_open = this->BeginToolWindow(_LC("TerrainEditor", "Brush: shape terrain"), 1.f, 19.f, /*from_right:*/true);
+    if (is_open)
     {
         const ImVec2 half(ColumnWidth(2), 0.f);
-        if (Toggle(_LC("TerrainEditor", "Raise"), sculptor.mode == TerrainSculptMode::RAISE, half))
-            sculptor.mode = TerrainSculptMode::RAISE;
+        auto mode_button = [&](const char* label, TerrainSculptMode mode)
+        {
+            if (Toggle(label, !is_river && sculptor.mode == mode, half))
+            {
+                sculptor.mode = mode;
+                editor->SetMode(TerrainEditorMode::SHAPE);
+            }
+        };
+        mode_button(_LC("TerrainEditor", "Raise"), TerrainSculptMode::RAISE);
         ImGui::SameLine();
-        if (Toggle(_LC("TerrainEditor", "Lower"), sculptor.mode == TerrainSculptMode::LOWER, half))
-            sculptor.mode = TerrainSculptMode::LOWER;
-        if (Toggle(_LC("TerrainEditor", "Smooth"), sculptor.mode == TerrainSculptMode::SMOOTH, half))
-            sculptor.mode = TerrainSculptMode::SMOOTH;
+        mode_button(_LC("TerrainEditor", "Lower"), TerrainSculptMode::LOWER);
+        mode_button(_LC("TerrainEditor", "Smooth"), TerrainSculptMode::SMOOTH);
         ImGui::SameLine();
-        if (Toggle(_LC("TerrainEditor", "Flatten"), sculptor.mode == TerrainSculptMode::FLATTEN, half))
-            sculptor.mode = TerrainSculptMode::FLATTEN;
-
+        mode_button(_LC("TerrainEditor", "Flatten"), TerrainSculptMode::FLATTEN);
+        if (Toggle(_LC("TerrainEditor", "River bed"), is_river, ImVec2(-1.f, 0.f)) && !is_river)
+        {
+            editor->SetMode(TerrainEditorMode::RIVER);
+            editor->GetRiverBuilder().ChooseLayers();
+        }
+    }
+    if (is_open && is_river)
+    {
+        this->DrawRiverSettings();
+    }
+    else if (is_open)
+    {
         Slider(_LC("TerrainEditor", "Size"), "##size", brush.radius, TerrainBrush::RADIUS_MIN, TerrainBrush::RADIUS_MAX, "%.0f m", 2.f);
         float speed = brush.strength * TerrainSculptor::GetRaiseSpeed();
         Slider(_LC("TerrainEditor", "Strength"), "##strength", speed,
@@ -344,6 +386,160 @@ void TerrainEditorPanel::DrawShapeWindow()
         ImGui::TextDisabled("%s", _LC("TerrainEditor", "Target height (flatten): from the first click"));
         ImGui::Checkbox(_LC("TerrainEditor", "Move objects with the ground"), &sculptor.move_objects);
     }
+    this->EndWindow();
+}
+
+bool TerrainEditorPanel::DrawLayerCombo(const char* label, int& layer)
+{
+    static const int COLUMNS = 3;
+
+    const std::vector<std::string> layers = GetEditor()->GetPainter().GetLayerNames();
+    if (layer < 0 || layer >= static_cast<int>(layers.size()))
+        return false;
+
+    const float em = ImGui::GetFontSize();
+    auto draw_swatch = [this, em](std::string const& name, ImVec2 const& min, float size)
+    {
+        ImDrawList* drawlist = ImGui::GetWindowDrawList();
+        const ImVec2 max(min.x + size, min.y + size);
+        if (Ogre::TexturePtr texture = m_thumbnails.GetSwatch(name))
+            drawlist->AddImage(reinterpret_cast<ImTextureID>(texture->getHandle()), min, max);
+        drawlist->AddRect(min, max, IM_COL32(120, 120, 120, 255));
+    };
+
+    ImGui::PushID(label);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    if (ImGui::Button("##layer", ImVec2(-1.f, em * 3.2f)))
+        ImGui::OpenPopup("layers");
+    draw_swatch(layers[layer], ImVec2(pos.x + em * 0.3f, pos.y + em * 0.3f), em * 2.6f);
+    ImGui::GetWindowDrawList()->AddText(ImVec2(pos.x + em * 3.6f, pos.y + em * 0.4f), ImGui::GetColorU32(ImGuiCol_Text), label);
+    ImGui::GetWindowDrawList()->AddText(ImVec2(pos.x + em * 3.6f, pos.y + em * 1.6f), ImGui::GetColorU32(ImGuiCol_TextDisabled), LayerName(layers[layer]).c_str());
+
+    bool is_changed = false;
+    if (ImGui::BeginPopup("layers"))
+    {
+        ImGui::TextUnformatted(label);
+        const ImVec2 size(em * 5.6f, em * 6.f);
+        for (int i = 0; i < static_cast<int>(layers.size()); i++)
+        {
+            if (i % COLUMNS != 0)
+                ImGui::SameLine();
+            ImGui::PushID(i);
+            const ImVec2 card = ImGui::GetCursorScreenPos();
+            if (Toggle("##card", i == layer, size))
+            {
+                is_changed = (i != layer);
+                layer = i;
+                ImGui::CloseCurrentPopup();
+            }
+            draw_swatch(layers[i], ImVec2(card.x + em * 0.7f, card.y + em * 0.3f), em * 4.2f);
+            ImGui::GetWindowDrawList()->AddText(ImVec2(card.x + em * 0.4f, card.y + em * 4.7f), ImGui::GetColorU32(ImGuiCol_Text), LayerName(layers[i]).c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    return is_changed;
+}
+
+void TerrainEditorPanel::DrawRiverSettings()
+{
+    TerrainRiverBuilder& builder = GetEditor()->GetRiverBuilder();
+    RiverSettings& settings = builder.settings;
+
+    bool is_changed = RangeSlider(_LC("TerrainEditor", "Width of the bed"), settings.width, 1.f, 60.f, "%.0f m");
+    is_changed |= RangeSlider(_LC("TerrainEditor", "Depth"), settings.depth, 0.5f, 20.f, "%.1f m");
+    is_changed |= RangeSlider(_LC("TerrainEditor", "Angle of the banks"), settings.angle, 10.f, 80.f, "%.0f\xC2\xB0");
+    is_changed |= Slider(_LC("TerrainEditor", "Soft edge at the top"), "##soft_edge", settings.soft_edge, 0.f, 5.f, "%.1f m");
+    if (GetEditor()->GetPainter().GetLayerNames().size() > 1)
+    {
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Textures"));
+        is_changed |= this->DrawLayerCombo(_LC("TerrainEditor", "River bed"), settings.bed_layer);
+        is_changed |= this->DrawLayerCombo(_LC("TerrainEditor", "Banks"), settings.bank_layer);
+    }
+    is_changed |= ImGui::Checkbox(_LC("TerrainEditor", "Runs only downhill"), &settings.only_downhill);
+    if (is_changed)
+    {
+        builder.ApplySettings();
+    }
+    if (builder.IsTooLow())
+    {
+        ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "The ground can't go below 0 m here"));
+    }
+
+    const ImVec2 half(ColumnWidth(2), 0.f);
+    if (ImGui::Button(_LC("TerrainEditor", "Delete point"), half))
+        builder.DeletePoint();
+    ImGui::SameLine();
+    if (Toggle(_LC("TerrainEditor", "Done"), builder.HasRiver(), half))
+        builder.FinishRiver();
+}
+
+void TerrainEditorPanel::DrawRiverSection()
+{
+    TerrainRiverBuilder& builder = GetEditor()->GetRiverBuilder();
+    RiverSection const* section = builder.GetSelectedSection();
+    if (!section)
+        return;
+
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(em * 0.85f, ImGui::GetIO().DisplaySize.y - em * 15.f), ImGuiCond_FirstUseEver);
+    ImGui::Begin(_LC("TerrainEditor", "Cut at the selected point"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+
+    const float depth = std::max(0.f, section->ground - section->position.y);
+    const float width = section->half_width[0] + section->half_width[1];
+    const float left_bank = depth / section->slope[0], right_bank = depth / section->slope[1];
+
+    // To scale
+    const ImVec2 size(em * 19.f, em * 7.f);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(size);
+    ImDrawList* drawlist = ImGui::GetWindowDrawList();
+    const float scale = std::min(size.x * 0.86f / (width + left_bank + right_bank), size.y * 0.6f / std::max(depth, 0.1f));
+    const float top = pos.y + em * 1.2f, bottom = top + depth * scale;
+    const float left_edge = pos.x + (size.x - (width + left_bank + right_bank) * scale) * 0.5f;
+    const float bed_left = left_edge + left_bank * scale, bed_right = bed_left + width * scale, right_edge = bed_right + right_bank * scale;
+    const ImU32 earth = IM_COL32(75, 58, 42, 255), white = IM_COL32(255, 255, 255, 255), yellow = IM_COL32(255, 210, 60, 255);
+    const float floor = pos.y + size.y;
+    drawlist->AddRectFilled(ImVec2(pos.x, bottom), ImVec2(pos.x + size.x, floor), earth);
+    drawlist->AddRectFilled(ImVec2(pos.x, top), ImVec2(left_edge, bottom), earth);
+    drawlist->AddRectFilled(ImVec2(right_edge, top), ImVec2(pos.x + size.x, bottom), earth);
+    drawlist->AddTriangleFilled(ImVec2(left_edge, top), ImVec2(bed_left, bottom), ImVec2(left_edge, bottom), earth);
+    drawlist->AddTriangleFilled(ImVec2(right_edge, top), ImVec2(right_edge, bottom), ImVec2(bed_right, bottom), earth);
+
+    Wavefield* water = App::GetGameContext()->GetTerrain()->getWater();
+    const float water_depth = water ? water->GetStaticWaterHeight() - section->position.y : 0.f;
+    if (water_depth > 0.f)
+    {
+        const float part = std::min(1.f, water_depth / std::max(depth, 0.1f));
+        const ImVec2 corners[4] = {
+            ImVec2(bed_left - left_bank * scale * part, bottom - depth * scale * part), ImVec2(bed_right + right_bank * scale * part, bottom - depth * scale * part),
+            ImVec2(bed_right, bottom), ImVec2(bed_left, bottom) };
+        drawlist->AddConvexPolyFilled(corners, 4, IM_COL32(63, 126, 166, 255));
+    }
+    const ImVec2 outline[6] = { ImVec2(pos.x, top), ImVec2(left_edge, top), ImVec2(bed_left, bottom), ImVec2(bed_right, bottom), ImVec2(right_edge, top), ImVec2(pos.x + size.x, top) };
+    drawlist->AddPolyline(outline, 6, IM_COL32(170, 160, 140, 255), false, 3.f);
+
+    const float middle = (bed_left + bed_right) * 0.5f;
+    drawlist->AddLine(ImVec2(middle, top), ImVec2(middle, bottom), white);
+    drawlist->AddText(ImVec2(middle + em * 0.3f, top), white, fmt::format("{:.1f} m", depth).c_str());
+    auto draw_centered = [&](float x, ImU32 color, std::string const& text)
+    {
+        drawlist->AddText(ImVec2(x - ImGui::CalcTextSize(text.c_str()).x * 0.5f, bottom + em * 0.3f), color, text.c_str());
+    };
+    auto get_angle = [&](int side) { return fmt::format("{:.0f}\xC2\xB0", Ogre::Math::RadiansToDegrees(std::atan(section->slope[side]))); };
+    draw_centered(middle, white, fmt::format("{:.1f} m", width));
+    draw_centered(std::max(pos.x + em, bed_left - em * 2.f), yellow, get_angle(0));
+    draw_centered(std::min(pos.x + size.x - em, bed_right + em * 2.f), yellow, get_angle(1));
+
+    if (!water)
+        ImGui::TextDisabled("%s", _LC("TerrainEditor", "This map has no water"));
+    else if (water_depth > 0.f)
+        ImGui::TextColored(COLOR_GOOD, "%s %.1f m", _LC("TerrainEditor", "Depth of the water here:"), water_depth);
+    else
+        ImGui::TextColored(COLOR_UNSAVED, "%s %.1f m", _LC("TerrainEditor", "Dry, above the water by"), -water_depth);
+    if (RiverShape const* shape = builder.GetShape())
+        ImGui::Text("%s %.0f m, %s %.1f %%", _LC("TerrainEditor", "Length"), shape->GetLength(), _LC("TerrainEditor", "slope"), shape->GetSlope() * 100.f);
     this->EndWindow();
 }
 
@@ -797,6 +993,75 @@ void TerrainEditorPanel::DrawRoadHandles()
         drawlist->AddCircleFilled(center, radius + 2.f, outline, 24);
         drawlist->AddCircleFilled(center, radius, is_hovered ? white : yellow, 24);
         if (builder.IsActiveEnd(handle)) // Building goes on here
+        {
+            drawlist->AddCircle(center, radius + 5.f, yellow, 32, 2.5f);
+        }
+    }
+}
+
+void TerrainEditorPanel::DrawRiverHandles()
+{
+    static const float RANGE = 800.f;
+
+    TerrainEditor* editor = GetEditor();
+    if (editor->GetMode() != TerrainEditorMode::RIVER)
+        return;
+
+    const ImU32 yellow = IM_COL32(255, 210, 60, 255), white = IM_COL32(255, 255, 255, 255);
+    TerrainRiverBuilder& builder = editor->GetRiverBuilder();
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainRiver");
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    const Ogre::Vector3 camera = App::GetCameraManager()->GetCameraNode()->getPosition();
+
+    // Along the river on the ground, `get_offset`: meters to the right of the middle
+    auto draw_line = [&](RiverShape const& shape, ImU32 color, float thickness, bool is_dashed, auto get_offset)
+    {
+        ImVec2 last;
+        bool has_last = false;
+        int index = 0;
+        for (RiverSection const& section : shape.GetSections())
+        {
+            const float offset = get_offset(section);
+            Ogre::Vector3 place(section.position.x - section.direction.y * offset, 0.f, section.position.z + section.direction.x * offset);
+            place.y = terrain->getHeightAt(place.x, place.z);
+            ImVec2 screen;
+            const bool is_visible = place.squaredDistance(camera) < RANGE * RANGE && ProjectToScreen(place, screen);
+            if (is_visible && has_last && !(is_dashed && index % 2 != 0))
+                drawlist->AddLine(last, screen, color, thickness);
+            last = screen;
+            has_last = is_visible;
+            index++;
+        }
+    };
+    auto draw_bed = [&](RiverShape const& shape)
+    {
+        draw_line(shape, IM_COL32(255, 255, 255, 160), 1.5f, true, [](RiverSection const& s) { return -s.half_width[0]; });
+        draw_line(shape, IM_COL32(255, 255, 255, 160), 1.5f, true, [](RiverSection const& s) { return s.half_width[1]; });
+        draw_line(shape, yellow, 2.5f, false, [](RiverSection const&) { return 0.f; });
+    };
+    RiverShape const& preview = builder.GetPreview();
+    if (!preview.GetSections().empty())
+    {
+        draw_bed(preview);
+    }
+    else if (RiverShape const* shape = builder.GetShape())
+    {
+        draw_line(*shape, IM_COL32(255, 255, 255, 215), 2.f, false, [](RiverSection const& s) { return -s.edge[0]; });
+        draw_line(*shape, IM_COL32(255, 255, 255, 215), 2.f, false, [](RiverSection const& s) { return s.edge[1]; });
+        draw_bed(*shape);
+    }
+
+    for (TerrainRiverBuilder::Handle const& handle : builder.GetHandles())
+    {
+        ImVec2 center;
+        const Ogre::Vector3 place(handle.position.x, terrain->getHeightAt(handle.position.x, handle.position.y), handle.position.y);
+        if (place.squaredDistance(camera) > RANGE * RANGE || !ProjectToScreen(place, center))
+            continue;
+
+        const float radius = (handle.is_current ? 8.f : 6.f) + (handle.is_hovered ? 3.f : 0.f);
+        drawlist->AddCircleFilled(center, radius + 2.f, IM_COL32(20, 20, 20, 220), 24);
+        drawlist->AddCircleFilled(center, radius, handle.is_hovered || handle.is_selected ? white : yellow, 24);
+        if (handle.is_selected)
         {
             drawlist->AddCircle(center, radius + 5.f, yellow, 32, 2.5f);
         }
@@ -1448,6 +1713,15 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Shift", _LC("TerrainEditor", "invert"));
         Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
         break;
+    case TerrainEditorMode::RIVER:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "set or pick point"), true);
+        Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "move point"));
+        Hint("Shift + click", _LC("TerrainEditor", "remove point"));
+        if (GetEditor()->GetRiverBuilder().HasRiver())
+        {
+            Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "finish river"));
+        }
+        break;
     case TerrainEditorMode::PAINT:
         Hint(lmb.c_str(), _LC("TerrainEditor", "paint"), true);
         Hint("Shift", _LC("TerrainEditor", "erase"));
@@ -1786,6 +2060,8 @@ void TerrainEditorPanel::DrawCursorOutline()
         || (mode == TerrainEditorMode::RAILS && editor->GetPlacer().IsRailInHand()))
         return;
     if (mode == TerrainEditorMode::ROADS && editor->GetRoadBuilder().IsMouseOnRoad())
+        return;
+    if (mode == TerrainEditorMode::RIVER && editor->GetRiverBuilder().IsMouseOnPoint())
         return;
     const bool uses_brush = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::TREES;
     const float radius = uses_brush ? editor->GetBrush().radius : 2.f;

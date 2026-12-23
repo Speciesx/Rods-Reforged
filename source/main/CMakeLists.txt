@@ -229,6 +229,7 @@ set(SOURCE_FILES
         terrain/ProceduralManager.{h,cpp}
         terrain/ProceduralRoad.{h,cpp}
         terrain/RailTrack.{h,cpp}
+        terrain/RiverShape.{h,cpp}
         terrain/RoadFootprint.{h,cpp}
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}
@@ -241,6 +242,8 @@ set(SOURCE_FILES
         terrain/TerrainExporter.{h,cpp}
         terrain/TerrainPicker.{h,cpp}
         terrain/TerrainTreePainter.{h,cpp}
+        terrain/TerrainPageGrid.h
+        terrain/TerrainRiverBuilder.{h,cpp}
         terrain/TerrainRoadBuilder.{h,cpp}
         terrain/TerrainGeometryManager.{h,cpp}
         terrain/Terrain.{h,cpp}

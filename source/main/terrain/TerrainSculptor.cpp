@@ -24,6 +24,7 @@
 #include "Terrain.h"
 #include "TerrainGeometryManager.h"
 #include "TerrainObjectManager.h"
+#include "TerrainPageGrid.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,26 +37,6 @@ static const float  RAISE_SPEED = 15.f;       //!< m/s at full strength
 static const float  BLEND_SPEED = 10.f;       //!< Smooth/flatten: share of the difference applied per second at full strength
 static const float  ROAD_SLOPE = 0.5f;        //!< Of the ground beside roads, height per length
 static const float  ROAD_SLOPE_LENGTH = 40.f; //!< At most, then it gets steeper
-
-/// Position of a page's vertex grid in the world (`Ogre::Terrain::ALIGN_X_Z`: rows run towards -Z)
-struct PageGrid
-{
-    explicit PageGrid(Ogre::Terrain* page):
-        size(page->getSize()),
-        spacing(page->getWorldSize() / (page->getSize() - 1)),
-        left(page->getPosition().x - page->getWorldSize() * 0.5f),
-        bottom(page->getPosition().z + page->getWorldSize() * 0.5f)
-    {}
-
-    float WorldX(int i) const { return left + i * spacing; }
-    float WorldZ(int j) const { return bottom - j * spacing; }
-    float VertexX(float world_x) const { return (world_x - left) / spacing; }
-    float VertexY(float world_z) const { return (bottom - world_z) / spacing; }
-    bool  Contains(float vx, float vy) const { return vx >= 0.f && vy >= 0.f && vx <= size - 1 && vy <= size - 1; }
-
-    int   size;
-    float spacing, left, bottom;
-};
 
 struct TerrainSculptor::HeightCommand: public TerrainEditCommand
 {

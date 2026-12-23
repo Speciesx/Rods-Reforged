@@ -36,6 +36,7 @@ namespace RoR {
 class TerrainEditHistory;
 class TerrainObjectPlacer;
 class TerrainPainter;
+class TerrainRiverBuilder;
 class TerrainRoadBuilder;
 class TerrainSculptor;
 class TerrainTool;
@@ -46,7 +47,7 @@ struct TerrainExportRequest;
 struct TerrainPackage;
 struct TObjTreeInstance;
 
-enum class TerrainEditorMode { SELECT, SHAPE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS };
+enum class TerrainEditorMode { SELECT, SHAPE, RIVER, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS };
 
 /// For `TerrainEditor::CreateFlatMap()`
 struct NewMapRequest
@@ -165,6 +166,7 @@ public:
     TerrainObjectPlacer& GetPlacer() { return *m_placer; }
     TerrainTreePainter& GetTreePainter() { return *m_tree_painter; }
     TerrainRoadBuilder& GetRoadBuilder() { return *m_road_builder; }
+    TerrainRiverBuilder& GetRiverBuilder() { return *m_river_builder; }
     bool GetCursor(Ogre::Vector3& out_position) const; //!< Terrain point under the mouse
     /// Camera movement is left to the right mouse button while a tool is out. Returns true to consume the event.
     bool HandleMouseMoved(OIS::MouseState const& mouse);
@@ -215,6 +217,7 @@ private:
     std::unique_ptr<TerrainObjectPlacer> m_placer;
     std::unique_ptr<TerrainTreePainter>  m_tree_painter;
     std::unique_ptr<TerrainRoadBuilder>  m_road_builder;
+    std::unique_ptr<TerrainRiverBuilder> m_river_builder;
 
     TerrainEditorMode   m_mode = TerrainEditorMode::SHAPE;
     bool                m_is_select_requested = false;

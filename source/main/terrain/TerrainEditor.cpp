@@ -42,6 +42,7 @@
 #include "TerrainObjectPlacer.h"
 #include "TerrainPainter.h"
 #include "TerrainPicker.h"
+#include "TerrainRiverBuilder.h"
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
@@ -68,6 +69,7 @@ TerrainEditor::TerrainEditor():
     m_placer = std::make_unique<TerrainObjectPlacer>(*m_history, *m_brush);
     m_tree_painter = std::make_unique<TerrainTreePainter>(*m_history, *m_brush);
     m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
+    m_river_builder = std::make_unique<TerrainRiverBuilder>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_tree_painter);
     m_sculptor->on_brush_finished = [this](TerrainSculptor::GroundChange const& get_change) { m_road_builder->FollowGround(get_change); };
 }
 
@@ -286,6 +288,7 @@ TerrainTool* TerrainEditor::GetActiveTool() const
     switch (this->GetMode())
     {
     case TerrainEditorMode::SHAPE:   return m_sculptor.get();
+    case TerrainEditorMode::RIVER:   return m_river_builder.get();
     case TerrainEditorMode::PAINT:   return m_painter.get();
     case TerrainEditorMode::OBJECTS:
     case TerrainEditorMode::VEHICLES:
@@ -372,6 +375,8 @@ void TerrainEditor::UpdateToolMode(float dt)
             m_placer->DeleteNearest(input.cursor);
         else if (this->GetActiveTool() == m_road_builder.get())
             m_road_builder->DeleteSelectedPiece();
+        else if (this->GetActiveTool() == m_river_builder.get())
+            m_river_builder->DeletePoint();
     }
 }
 
@@ -426,6 +431,7 @@ void TerrainEditor::HandleRequests()
         if (m_is_revert_requested)
             m_history->RevertToSaved();
         m_road_builder->OnHistoryChanged();
+        m_river_builder->OnHistoryChanged();
         if (!this->IsTreeSelected())
             m_selected_tree_id = -1; // Undone
         this->TrackTransform();

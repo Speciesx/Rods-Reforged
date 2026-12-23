@@ -45,11 +45,11 @@ struct TerrainPainter::PaintCommand: public TerrainEditCommand
 
     void Undo() override
     {
-        for (MapEdit const& edit : maps) { owner.WriteMap(edit, edit.before); }
+        owner.WriteMaps(maps, &MapEdit::before);
     }
     void Redo() override
     {
-        for (MapEdit const& edit : maps) { owner.WriteMap(edit, edit.after); }
+        owner.WriteMaps(maps, &MapEdit::after);
     }
 
     TerrainPainter&      owner;
@@ -212,21 +212,72 @@ void TerrainPainter::EndStroke()
     }
 }
 
-void TerrainPainter::WriteMap(MapEdit const& edit, std::vector<float> const& values)
+void TerrainPainter::ApplyChanges(Changes const& changes)
 {
-    Ogre::Terrain* page = edit.key.first;
-    Ogre::TerrainLayerBlendMap* map = page->getLayerBlendMap(static_cast<Ogre::uint8>(edit.key.second));
-    const int size = page->getLayerBlendMapSize();
-    auto source = values.begin();
-    for (int y = edit.rect.top; y < edit.rect.bottom; y++)
+    static const int TILE_SIZE = 64; // Long and thin changes would need huge rectangles
+
+    this->EndStroke();
+    std::vector<MapEdit> edits;
+    for (auto const& pair : changes)
     {
-        const auto row_end = source + (edit.rect.right - edit.rect.left);
-        std::copy(source, row_end, map->getBlendPointer() + static_cast<size_t>(y) * size + edit.rect.left);
-        source = row_end;
+        Ogre::Terrain* page = pair.first.first;
+        const int size = page->getLayerBlendMapSize();
+        float const* current = page->getLayerBlendMap(static_cast<Ogre::uint8>(pair.first.second))->getBlendPointer();
+        std::map<std::pair<int, int>, MapEdit> tiles;
+        for (Pixel const& pixel : pair.second)
+        {
+            if (current[pixel.index] == pixel.value)
+                continue;
+
+            const int x = pixel.index % size, y = pixel.index / size;
+            const int tile_x = x / TILE_SIZE, tile_y = y / TILE_SIZE;
+            MapEdit& edit = tiles[{ tile_y, tile_x }];
+            if (edit.before.empty())
+            {
+                edit.key = pair.first;
+                edit.rect = Ogre::Rect(tile_x * TILE_SIZE, tile_y * TILE_SIZE,
+                    std::min((tile_x + 1) * TILE_SIZE, size), std::min((tile_y + 1) * TILE_SIZE, size));
+                for (int row = edit.rect.top; row < edit.rect.bottom; row++)
+                {
+                    float const* values = current + static_cast<size_t>(row) * size;
+                    edit.before.insert(edit.before.end(), values + edit.rect.left, values + edit.rect.right);
+                }
+                edit.after = edit.before;
+            }
+            edit.after[static_cast<size_t>(y - edit.rect.top) * edit.rect.width() + (x - edit.rect.left)] = pixel.value;
+        }
+        for (auto& tile : tiles) { edits.push_back(std::move(tile.second)); }
     }
-    map->dirty();
-    map->update();
-    m_unsaved.insert(edit.key);
+    if (edits.empty())
+        return;
+
+    this->WriteMaps(edits, &MapEdit::after);
+    m_history.Push(std::make_unique<PaintCommand>(*this, std::move(edits)));
+}
+
+void TerrainPainter::WriteMaps(std::vector<MapEdit> const& edits, std::vector<float> MapEdit::* values)
+{
+    std::set<Ogre::TerrainLayerBlendMap*> maps;
+    for (MapEdit const& edit : edits)
+    {
+        Ogre::Terrain* page = edit.key.first;
+        Ogre::TerrainLayerBlendMap* map = page->getLayerBlendMap(static_cast<Ogre::uint8>(edit.key.second));
+        const int size = page->getLayerBlendMapSize();
+        auto source = (edit.*values).begin();
+        for (int y = edit.rect.top; y < edit.rect.bottom; y++)
+        {
+            const auto row_end = source + (edit.rect.right - edit.rect.left);
+            std::copy(source, row_end, map->getBlendPointer() + static_cast<size_t>(y) * size + edit.rect.left);
+            source = row_end;
+        }
+        m_unsaved.insert(edit.key);
+        maps.insert(map);
+    }
+    for (Ogre::TerrainLayerBlendMap* map : maps) // Uploads all of it
+    {
+        map->dirty();
+        map->update();
+    }
 }
 
 void TerrainPainter::PickLayer(Ogre::Vector3 const& position)

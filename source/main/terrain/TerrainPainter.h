@@ -54,6 +54,10 @@ public:
     std::set<MapKey> const& GetUnsavedMaps() const { return m_unsaved; }
     void MarkSaved() { m_unsaved.clear(); }
 
+    struct Pixel { int index; float value; }; //!< Of a blend map, row by row
+    typedef std::map<MapKey, std::vector<Pixel>> Changes; //!< Sorted by index
+    void ApplyChanges(Changes const& changes); //!< Computed by another tool. One undo step
+
 private:
     struct MapEdit
     {
@@ -66,7 +70,7 @@ private:
 
     void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
     void PickLayer(Ogre::Vector3 const& position);
-    void WriteMap(MapEdit const& edit, std::vector<float> const& values);
+    void WriteMaps(std::vector<MapEdit> const& edits, std::vector<float> MapEdit::* values);
 
     std::map<MapKey, std::vector<float>> m_stroke_maps; //!< Blend maps as they were when the stroke began
     std::map<MapKey, Ogre::Rect>         m_stroke_rects; //!< What the stroke changed
