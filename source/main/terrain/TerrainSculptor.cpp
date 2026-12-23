@@ -416,12 +416,12 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
             const float reach = area.half_width + margin + ROAD_SLOPE_LENGTH;
             auto find_near = [&area, reach, margin](std::vector<RoadBed> const& beds, bool is_bridge)
             {
-                std::vector<RoadBed const*> near;
+                std::vector<RoadBed const*> found;
                 for (RoadBed const& bed : beds)
                 {
-                    if (bed.is_bridge == is_bridge && AreNear(bed, area, reach + bed.half_width + margin + ROAD_SLOPE_LENGTH)) { near.push_back(&bed); }
+                    if (bed.is_bridge == is_bridge && AreNear(bed, area, reach + bed.half_width + margin + ROAD_SLOPE_LENGTH)) { found.push_back(&bed); }
                 }
-                return near;
+                return found;
             };
             const std::vector<RoadBed const*> near_road = find_near(road, false), near_bridges = find_near(road, true);
             const std::vector<RoadBed const*> near_old_road = find_near(old_road, false), near_old_bridges = find_near(old_road, true);
