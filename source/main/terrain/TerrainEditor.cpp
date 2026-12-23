@@ -246,6 +246,12 @@ void TerrainEditor::Leave()
         objects->ReloadVegetation();
     }
     objects->RefreshMovedObjects();
+
+    if (m_history->GetStateId() != m_survey_map_state)
+    {
+        App::GetGuiManager()->SurveyMap.RefreshTerrainTextures();
+        m_survey_map_state = m_history->GetStateId();
+    }
 }
 
 TerrainEditorMode TerrainEditor::GetMode() const

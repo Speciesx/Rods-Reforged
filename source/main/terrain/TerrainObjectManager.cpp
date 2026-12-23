@@ -657,6 +657,9 @@ void TerrainObjectManager::RemoveObjectCollisions(TerrainEditorObjectPtr const& 
 
 void TerrainObjectManager::RefreshMovedObjects()
 {
+    this->RefreshRailTracks();
+    m_procedural_manager->updateJunctions();
+
     for (TerrainEditorObjectPtr& object : m_editor_objects)
     {
         if (!object->moved_in_editor)

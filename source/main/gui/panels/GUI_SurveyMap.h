@@ -53,6 +53,7 @@ public:
     const float WINDOW_ROUNDING = 0.125f; //!< Relative to font size
 
     void CreateTerrainTextures();
+    void RefreshTerrainTextures(); //!< The terrain was changed; the map stays as it's shown
     void Draw();
     void Close();
     bool IsVisible() const { return mMapMode != SurveyMapMode::NONE; }

@@ -41,6 +41,7 @@ protected:
     void preRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void postRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void createHydraxStandIn();
+    void hideMovingObjects(Ogre::SceneNode* node); //!< Whatever isn't part of the terrain, below this node
     void applyMapLighting();
     void restoreSceneLighting();
 
@@ -55,6 +56,8 @@ protected:
     Ogre::ManualObject* mWaterPlane = nullptr;
     Ogre::MaterialPtr mWaterPlaneMat;
     bool mHydraxWasVisible = false;
+
+    std::vector<Ogre::MovableObject*> mHiddenObjects; //!< While the map is rendered: vehicles, characters, particles...
 
     // The map is lit the same at every time of day (see applyMapLighting()): the scene's lights, ambient light
     // and fog are swapped for a neutral daylight while the map renders.

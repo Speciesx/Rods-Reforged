@@ -450,6 +450,15 @@ void SurveyMap::Draw()
     ImGui::PopStyleVar(2); // WindowPadding, WindowRounding
 }
 
+void SurveyMap::RefreshTerrainTextures()
+{
+    const float zoom = mMapZoom;
+    const SurveyMapMode mode = mMapMode;
+    this->CreateTerrainTextures();
+    mMapZoom = zoom;
+    mMapMode = mode;
+}
+
 void SurveyMap::CreateTerrainTextures()
 {
     mMapCenterOffset     = Ogre::Vector2::ZERO; // Reset, maybe new terrain was loaded

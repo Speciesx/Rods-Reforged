@@ -221,8 +221,32 @@ void SurveyMapTextureCreator::update(Vector2 center, Vector2 size)
     mRttTex->update();
 }
 
+void SurveyMapTextureCreator::hideMovingObjects(SceneNode* node)
+{
+    if (node == App::GetGameContext()->GetTerrain()->getObjectManager()->GetMapSceneNode()
+        || node->getName() == "WaterPlane" || node->getName() == "BottomWaterPlane") // See `GfxWater`
+        return;
+
+    for (MovableObject* object : node->getAttachedObjects())
+    {
+        String const& type = object->getMovableType();
+        const bool is_terrain = type == "OgreTerrainNodeMovable" || type == MOT_STATIC_GEOMETRY;
+        const bool draws_nothing = type == MOT_LIGHT || type == MOT_CAMERA; // The lights see `applyMapLighting()`
+        if (!is_terrain && !draws_nothing && object->getVisible())
+        {
+            object->setVisible(false);
+            mHiddenObjects.push_back(object);
+        }
+    }
+    for (Node* child : node->getChildren())
+    {
+        this->hideMovingObjects(static_cast<SceneNode*>(child));
+    }
+}
+
 void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt)
 {
+    this->hideMovingObjects(App::GetGfxScene()->GetSceneManager()->getRootSceneNode());
     this->applyMapLighting();
 
     // Trees/grass (PagedGeometry) face the camera - seen from straight above they are stretched into long streaks
@@ -257,6 +281,11 @@ void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt
 void SurveyMapTextureCreator::postRenderTargetUpdate(const RenderTargetEvent &evt)
 {
     this->restoreSceneLighting();
+    for (MovableObject* object : mHiddenObjects)
+    {
+        object->setVisible(true);
+    }
+    mHiddenObjects.clear();
 
     if (App::GetGameContext()->GetTerrain()->getObjectManager())
         App::GetGameContext()->GetTerrain()->getObjectManager()->SetPagedGeometryAttached(true);

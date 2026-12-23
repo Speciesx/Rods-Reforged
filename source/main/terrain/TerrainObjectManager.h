@@ -129,6 +129,7 @@ public:
 
     ProceduralManagerPtr& getProceduralManager() { return m_procedural_manager; }
     Ogre::SceneNode* getGroupingSceneNode();
+    Ogre::SceneNode* GetMapSceneNode() { return m_terrn2_grouping_node; } //!< All objects and roads are below it
 
     /// Roads and objects, without vegetation. For cameras which should see nothing else.
     void QueueStaticObjects(Ogre::Camera* camera, Ogre::RenderQueue* queue);

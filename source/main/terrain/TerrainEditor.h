@@ -209,6 +209,7 @@ private:
 
     std::unique_ptr<TerrainBrush>        m_brush;
     std::unique_ptr<TerrainEditHistory>  m_history;
+    int                 m_survey_map_state = 0; //!< Of the history, when the survey map was made
     std::unique_ptr<TerrainSculptor>     m_sculptor;
     std::unique_ptr<TerrainPainter>      m_painter;
     std::unique_ptr<TerrainObjectPlacer> m_placer;

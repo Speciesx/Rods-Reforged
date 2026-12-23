@@ -95,11 +95,11 @@ public:
     bool CanRedo() const { return !m_redo.empty(); }
     bool HasUnsavedChanges() const { return this->GetStateId() != m_saved_id; }
     void MarkSaved() { m_saved_id = this->GetStateId(); }
+    int GetStateId() const { return m_undo.empty() ? m_base_id : m_undo.back()->id; } //!< The same again after undoing all newer changes
     int GetUnsavedCount() const; //!< Undo steps between now and the saved state
 
 private:
     struct GroupCommand;
-    int GetStateId() const { return m_undo.empty() ? m_base_id : m_undo.back()->id; }
 
     std::vector<std::unique_ptr<TerrainEditCommand>> m_undo;
     std::vector<std::unique_ptr<TerrainEditCommand>> m_redo;
