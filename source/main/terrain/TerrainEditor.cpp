@@ -66,8 +66,8 @@ TerrainEditor::TerrainEditor():
 {
     m_sculptor = std::make_unique<TerrainSculptor>(*m_history, *m_brush);
     m_painter = std::make_unique<TerrainPainter>(*m_history, *m_brush);
-    m_placer = std::make_unique<TerrainObjectPlacer>(*m_history, *m_brush);
     m_tree_painter = std::make_unique<TerrainTreePainter>(*m_history, *m_brush);
+    m_placer = std::make_unique<TerrainObjectPlacer>(*m_history, *m_brush, *m_tree_painter);
     m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
     m_river_builder = std::make_unique<TerrainRiverBuilder>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_tree_painter);
     m_sculptor->on_brush_finished = [this](TerrainSculptor::GroundChange const& get_change) { m_road_builder->FollowGround(get_change); };
@@ -1058,6 +1058,7 @@ bool TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
                     strncpy(dst.instance_name, src->instance_name.c_str(), TObj::STR_LEN);
                     strncpy(dst.type, src->type.c_str(), TObj::STR_LEN);
                     dst.rendering_distance = src->rendering_distance;
+                    dst.clears_vegetation = src->clears_vegetation;
                     dst.position = src->position;
                     dst.rotation = src->rotation;
                     dst.comments = src->tobj_comments;

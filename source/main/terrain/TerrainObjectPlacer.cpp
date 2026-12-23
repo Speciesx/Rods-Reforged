@@ -24,8 +24,11 @@
 #include "GfxScene.h"
 #include "ODefFileFormat.h"
 #include "RailTrack.h"
+#include "RoadFootprint.h"
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
+#include "TerrainRoadBuilder.h"
+#include "TerrainTreePainter.h"
 #include "PlatformUtils.h"
 #include "Utils.h"
 
@@ -384,6 +387,110 @@ bool TerrainObjectPlacer::SnapToTrack(Vector3 const& cursor, Placement& placemen
     return true;
 }
 
+bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement) const
+{
+    static const float ROAD_HEIGHT = 0.2f;     // Surface above the ground
+    static const float REACH = 6.f;            // From where it would stand to the mouse
+    static const float MAX_OVERSHOOT = 3.f;    // Behind the end of a road
+    static const float TOLERANCE = 0.02f;
+    static const int   MAX_ATTEMPTS = 4, NUM_SAMPLES = 9;
+
+    if (m_ghost_entity == nullptr || m_ghost_name != placement.odef) // Its size isn't known
+        return false;
+
+    // The object as it stands without any rotation
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    ODefDocument* odef = terrain->getObjectManager()->FetchODef(placement.odef);
+    Ogre::AxisAlignedBox box = m_ghost_entity->getMesh()->getBounds();
+    box.scale(odef->header.scale);
+    Ogre::AxisAlignedBox ground;
+    for (Vector3 const& corner : TerrainObjectManager::GetGroundCorners(box, odef->mode_standard, Vector3::ZERO, Vector3::ZERO)) { ground.merge(corner); }
+    const Vector3 low = ground.getMinimum(), high = ground.getMaximum(), size = ground.getSize(), center = ground.getCenter();
+    const auto known_side = m_road_sides.find(placement.odef);
+    const int side = (known_side != m_road_sides.end()) ? known_side->second : 0;
+    const float front = std::array<float, 4>{ high.z, high.x, -low.z, -low.x }[side];
+    const float depth = (side % 2 == 0) ? size.z : size.x, width = (side % 2 == 0) ? size.x : size.z;
+
+    std::vector<TerrainRoadBuilder::Segment> segments; // Which it could touch
+    const float range = depth * 0.5f + REACH;
+    float nearest = range;
+    TerrainRoadBuilder::Segment const* road = nullptr;
+    ProceduralManagerPtr manager = terrain->getProceduralManager();
+    for (int i = 0; i < manager->getNumObjects(); i++)
+    {
+        for (TerrainRoadBuilder::Segment const& segment : TerrainRoadBuilder::GetSegments(manager->getObject(i)))
+        {
+            if (segment.is_on_ground && !segment.is_railway && !segment.IsRamp() && segment.GetDistance(cursor.x, cursor.z) < range + depth + width)
+            {
+                segments.push_back(segment);
+            }
+        }
+    }
+    for (TerrainRoadBuilder::Segment const& segment : segments)
+    {
+        const float distance = segment.GetDistance(cursor.x, cursor.z);
+        if (distance < 0.f) // Pointing at the road itself puts it there
+            return false;
+        if (distance < nearest)
+        {
+            nearest = distance;
+            road = &segment;
+        }
+    }
+    if (road == nullptr)
+        return false;
+
+    const Vector3 path(road->end.x - road->start.x, 0.f, road->end.z - road->start.z);
+    const float length = path.length();
+    if (length < 0.01f)
+        return false;
+    const Vector3 along = path / length;
+    const Vector3 to_cursor(cursor.x - road->start.x, 0.f, cursor.z - road->start.z);
+    const float place = to_cursor.dotProduct(along);
+    if (place < -MAX_OVERSHOOT || place > length + MAX_OVERSHOOT)
+        return false;
+
+    Vector3 outwards(-along.z, 0.f, along.x);
+    if (outwards.dotProduct(to_cursor) < 0.f) { outwards = -outwards; }
+    const float part = Ogre::Math::Clamp(place / length, 0.f, 1.f);
+    Vector3 edge = road->start + (road->end - road->start) * part;
+    edge += along * (place - part * length) + outwards * road->half_width;
+
+    // In a bend its ends would stand on the road
+    for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++)
+    {
+        float gap = 0.f;
+        for (int i = 0; i < NUM_SAMPLES; i++)
+        {
+            const Vector3 point = edge + along * (width * (static_cast<float>(i) / (NUM_SAMPLES - 1) - 0.5f));
+            for (TerrainRoadBuilder::Segment const& segment : segments) { gap = std::min(gap, segment.GetDistance(point.x, point.z)); }
+        }
+        if (gap > -TOLERANCE)
+            break;
+        edge -= outwards * gap;
+    }
+
+    const float snapped_yaw = Ogre::Math::RadiansToDegrees(std::atan2(-outwards.x, -outwards.z)) - 90.f * side;
+    const float shift = (YawRotation(snapped_yaw) * center).dotProduct(along); // Its middle is where the mouse is
+    const float height = placement.position.y;
+    placement.position = edge + outwards * front - along * shift;
+    placement.position.y = keep_on_ground ? edge.y - ROAD_HEIGHT + height_offset : height;
+    placement.rotation = Vector3(0.f, snapped_yaw, 0.f);
+    placement.is_snapped = true;
+    return true;
+}
+
+void TerrainObjectPlacer::Rotate(float degrees)
+{
+    if (m_is_road_snapped)
+    {
+        int& side = m_road_sides[object_name];
+        side = (side + (degrees > 0.f ? 3 : 1)) % 4;
+        return;
+    }
+    yaw = std::fmod(yaw + degrees + 360.f, 360.f);
+}
+
 void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
@@ -393,7 +500,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     {
         this->FinishTrack();
     }
-    m_is_rail_snapped = false;
+    m_is_rail_snapped = m_is_road_snapped = false;
     if (input.cursor_valid && input.shift)
     {
         this->DestroyGhost();
@@ -454,7 +561,12 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
             placement.rotation = Vector3(rx.valueDegrees(), ry.valueDegrees(), rz.valueDegrees());
         }
     }
-    if (!rails && !vehicles && IsTrainSpawner(name)) { this->SnapToTrack(input.cursor, placement); }
+    if (!rails && !vehicles)
+    {
+        placement.clears_vegetation = clear_vegetation;
+        const bool is_on_track = IsTrainSpawner(name) && this->SnapToTrack(input.cursor, placement);
+        m_is_road_snapped = !is_on_track && snap_to_roads && this->SnapToRoad(input.cursor, placement);
+    }
     if (!vehicles) // Their meshes aren't known before spawning; the panel draws an outline
     {
         this->UpdateGhost(placement);
@@ -502,6 +614,14 @@ void TerrainObjectPlacer::PlaceUndoable(Placement placement)
 
     m_history.BeginGroup();
     m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
+    const TerrainEditorObjectPtr object = objects->GetEditorObjects().back();
+    if (placement.clears_vegetation && !object->mesh_box.isNull())
+    {
+        RoadFootprint footprint;
+        TerrainObjectManager::AddObjectFootprint(footprint,
+            TerrainObjectManager::GetGroundCorners(object->mesh_box, object->mode_standard, object->position, object->rotation));
+        m_tree_painter.DeleteTreesWhere([&footprint](float x, float z) { return footprint.CoversTree(x, z); });
+    }
     const std::string switch_name = (placement.special_type == TObjSpecialObject::NONE) ? GetSwitchName(placement.odef) : "";
     if (!switch_name.empty())
     {
@@ -548,6 +668,7 @@ void TerrainObjectPlacer::DeleteAlone(TerrainEditorObjectID_t id)
     placement.position = object->position;
     placement.rotation = object->rotation;
     placement.rendering_distance = object->rendering_distance;
+    placement.clears_vegetation = object->clears_vegetation;
     placement.tobj_cache_id = object->tobj_cache_id;
     placement.special_type = object->special_object_type;
 
@@ -566,7 +687,11 @@ void TerrainObjectPlacer::Place(Placement const& p)
         objects->SpawnSinglePredefinedActor(vehicle);
         return;
     }
-    objects->RestoreEditorObject(p.tobj_cache_id, p.odef, p.position, p.rotation, p.instance_name, p.type, p.comments, p.rendering_distance);
+    if (objects->RestoreEditorObject(p.tobj_cache_id, p.odef, p.position, p.rotation, p.instance_name, p.type, p.comments, p.rendering_distance)
+        && p.clears_vegetation)
+    {
+        objects->SetClearsVegetation(objects->GetEditorObjects().back());
+    }
 }
 
 TerrainObjectPlacer::Placement TerrainObjectPlacer::SnapRail(Vector3 const& cursor) const

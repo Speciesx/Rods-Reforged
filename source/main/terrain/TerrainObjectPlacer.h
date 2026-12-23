@@ -24,6 +24,7 @@
 #include "Application.h"
 #include "TerrainEditorTool.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -33,10 +34,12 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
+class TerrainTreePainter;
+
 class TerrainObjectPlacer: public TerrainTool
 {
 public:
-    TerrainObjectPlacer(TerrainEditHistory& history, TerrainBrush& brush): TerrainTool(history, brush) {}
+    TerrainObjectPlacer(TerrainEditHistory& history, TerrainBrush& brush, TerrainTreePainter& tree_painter): TerrainTool(history, brush), m_tree_painter(tree_painter) {}
 
     bool        rails = false;      //!< Rail pieces which snap to open rail ends
     bool        vehicles = false;   //!< Vehicles which spawn with the terrain
@@ -49,6 +52,8 @@ public:
     bool        keep_on_ground = true; //!< Else new objects stay at the height of the previous one
     bool        tilt_to_slope = false;
     float       height_offset = 0.f;   //!< Meters above the ground
+    bool        snap_to_roads = true;  //!< Objects beside a road stand along its edge
+    bool        clear_vegetation = true; //!< No trees and grass where the object stands
 
     void Update(TerrainEditorInput const& input, float dt) override;
     void Deactivate() override;
@@ -58,7 +63,8 @@ public:
         if (rails && m_is_rail_snapped) { rail_end += (direction > 0) ? 1 : 2; rail_end %= 3; } // The track decides about the direction
         else { this->Rotate(direction > 0 ? 15.f : -15.f); }
     }
-    void Rotate(float degrees) { yaw = std::fmod(yaw + degrees + 360.f, 360.f); }
+    void Rotate(float degrees); //!< Beside a road: another side faces it
+    bool IsRoadSnapped() const { return m_is_road_snapped; }
     void MirrorRail();   //!< Left turnout <-> right turnout, curves attach with the other end
     void FinishTrack();  //!< Puts the piece away; the next click takes it up again for a new track. Also with the middle mouse button
     void TakeRail() { m_is_rail_in_hand = true; }
@@ -99,6 +105,7 @@ private:
         Ogre::Vector3 rotation;
         float         rendering_distance = 0.f;
         int           tobj_cache_id = -1;
+        bool          clears_vegetation = false;
         bool          is_snapped = false; //!< Rails: to the end of a track
         TObjSpecialObject special_type = TObjSpecialObject::NONE; //!< Else a preloaded vehicle
     };
@@ -108,9 +115,13 @@ private:
     void DeleteAlone(TerrainEditorObjectID_t id);
     Placement SnapRail(Ogre::Vector3 const& cursor) const;
     bool SnapToTrack(Ogre::Vector3 const& cursor, Placement& placement) const; //!< Train spawners: trains appear on the rails
+    bool SnapToRoad(Ogre::Vector3 const& cursor, Placement& placement) const;
     void UpdateGhost(Placement const& placement);
     void DestroyGhost();
 
+    TerrainTreePainter&      m_tree_painter;
+    std::map<std::string, int> m_road_sides; //!< Which side of an object faces the road: 0 = local +Z, then +X, -Z, -X
+    bool                     m_is_road_snapped = false;
     std::vector<std::string> m_object_names;
     int                      m_object_list_id = 0;
     std::set<std::string>    m_own_objects;

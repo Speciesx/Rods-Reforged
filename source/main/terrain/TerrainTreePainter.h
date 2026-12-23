@@ -27,6 +27,7 @@
 
 #include <string>
 #include <utility>
+#include <functional>
 #include <vector>
 
 namespace RoR {
@@ -68,6 +69,7 @@ public:
     void FinishMove(int id, TObjTreeInstance const& before); //!< Brings the collision back; makes an undo step if the tree was moved
     void DeleteTree(int id); //!< Undoable
     void DeleteTreesOnRoad(std::vector<TerrainRoadBuilder::Segment> const& road); //!< Undoable
+    void DeleteTreesWhere(std::function<bool(float x, float z)> const& is_wanted); //!< Undoable
     std::string GetTreeName(std::string const& mesh); //!< As in the species list
     /// @}
 

@@ -81,6 +81,8 @@ public:
     std::vector<int> static_collision_tris;
     bool enable_collisions = true;
     float rendering_distance = 0.f; //!< As given in the .tobj file
+    Ogre::AxisAlignedBox mesh_box; //!< With the scale of the .odef; null without a mesh
+    bool clears_vegetation = false; //!< See `TObjEntry`
     EvHandlerFuncID_t script_handler = EVHANDLERFUNCID_INVALID;
     bool mode_standard = false;    //!< The mesh is Y-up ('standard' in the .odef file)
     bool moved_in_editor = false;  //!< Collisions are updated when the editor is left

@@ -123,6 +123,7 @@ struct TObjEntry
     char                 instance_name[TObj::STR_LEN] = {};
     char                 odef_name[TObj::STR_LEN]     = {};
     float                rendering_distance           = 0.f; // 0 means 'always rendered', see https://ogrecave.github.io/ogre/api/1.11/class_ogre_1_1_movable_object.html#afe1f2a1009e3f14f36e1bcc9b1b9557e
+    bool                 clears_vegetation            = false; //!< No trees and grass of the .tobj files where it stands
     std::string          comments; //!< Comment line(s) preceding the object-line in the .TOBJ file.
 };
 
@@ -192,6 +193,7 @@ private:
     const char*                m_cur_line;
     const char*                m_cur_line_trimmed;
     float                      m_default_rendering_distance;
+    bool                       m_clears_vegetation;
     std::string                m_preceding_line_comments;
 
     // Procedural roads

@@ -782,6 +782,8 @@ void TerrainEditorPanel::DrawPlacementWindow()
             placer.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
         ImGui::Checkbox(_LC("TerrainEditor", "Keep on the ground"), &placer.keep_on_ground);
         ImGui::Checkbox(_LC("TerrainEditor", "Tilt with the slope"), &placer.tilt_to_slope);
+        ImGui::Checkbox(_LC("TerrainEditor", "Snap to roads"), &placer.snap_to_roads);
+        ImGui::Checkbox(_LC("TerrainEditor", "Remove trees and grass there"), &placer.clear_vegetation);
         ImGui::Text("%s: %.2f m", _LC("TerrainEditor", "Height offset"), placer.height_offset);
     }
     this->EndWindow();
@@ -2000,7 +2002,8 @@ void TerrainEditorPanel::DrawHintBar()
         break;
     case TerrainEditorMode::OBJECTS:
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
-        Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
+        Hint(_LC("TerrainEditor", "Wheel"), GetEditor()->GetPlacer().IsRoadSnapped()
+            ? _LC("TerrainEditor", "other side to the road") : _LC("TerrainEditor", "rotate"));
         Hint("Ctrl + wheel", _LC("TerrainEditor", "height"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;

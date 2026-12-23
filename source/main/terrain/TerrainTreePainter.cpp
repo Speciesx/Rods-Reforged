@@ -337,11 +337,16 @@ void TerrainTreePainter::DeleteTree(int id)
 
 void TerrainTreePainter::DeleteTreesOnRoad(std::vector<TerrainRoadBuilder::Segment> const& road)
 {
+    this->DeleteTreesWhere([&road](float x, float z) { return IsOnRoad(x, z, road); });
+}
+
+void TerrainTreePainter::DeleteTreesWhere(std::function<bool(float x, float z)> const& is_wanted)
+{
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     TreeList found;
     for (auto const& tree : objects->GetPaintedTrees())
     {
-        if (IsOnRoad(tree.second.def.x, tree.second.def.z, road))
+        if (is_wanted(tree.second.def.x, tree.second.def.z))
         {
             found.push_back({tree.first, tree.second.def});
         }

@@ -64,6 +64,7 @@ void TObjParser::Prepare()
     m_cur_procedural_obj_start_line = -1;
     m_road2_num_blocks   = 0;
     m_default_rendering_distance = 0.f;
+    m_clears_vegetation  = false;
     m_rot_yxz            = false;
     
     m_def = TObjDocumentPtr(new TObjDocument());
@@ -140,6 +141,16 @@ bool TObjParser::ProcessCurrentLine()
         {
             LOG(fmt::format("too few parameters on line: '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
         }
+        return true;
+    }
+    if (strncmp(m_cur_line, "set_clears_vegetation", 21) == 0) // For the objects below
+    {
+        int value = 0;
+        if (sscanf(m_cur_line, "set_clears_vegetation %d", &value) != 1)
+        {
+            LOG(fmt::format("too few parameters on line: '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
+        }
+        m_clears_vegetation = value != 0;
         return true;
     }
     if (strncmp(m_cur_line, "rot_yxz", 7) == 0)
@@ -553,6 +564,7 @@ bool TObjParser::ParseObjectLine(TObjEntry& object)
 
     object = TObjEntry(pos, rot, odef.ToCStr(), special, type, instance_name);
     object.rendering_distance = m_default_rendering_distance;
+    object.clears_vegetation = m_clears_vegetation;
 
     // Attach comments
     object.comments = m_preceding_line_comments;
@@ -762,8 +774,15 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
     // static objects
     WriteTObjDelimiter(stream, "static objects", doc->objects.size());
     float rendering_distance = 0.f;
+    bool clears_vegetation = false;
     for (TObjEntry& entry : doc->objects)
     {
+        if (entry.clears_vegetation != clears_vegetation)
+        {
+            clears_vegetation = entry.clears_vegetation;
+            const std::string line = fmt::format("set_clears_vegetation {}\n", clears_vegetation ? 1 : 0);
+            stream->write(line.c_str(), line.length());
+        }
         if (entry.rendering_distance != rendering_distance)
         {
             rendering_distance = entry.rendering_distance;

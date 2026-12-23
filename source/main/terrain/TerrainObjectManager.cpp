@@ -292,6 +292,10 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
             {
                 tobj->unavailable_objects.push_back(entry); // Saving the terrain must not drop the line
             }
+            else if (entry.clears_vegetation)
+            {
+                this->SetClearsVegetation(m_editor_objects.back());
+            }
         }
         catch (...)
         {
@@ -604,6 +608,7 @@ void TerrainObjectManager::destroyObject(const String& instancename)
             m_rails.erase(rail);
             m_are_rails_changed = true;
         }
+        m_clearing_objects.erase(std::remove(m_clearing_objects.begin(), m_clearing_objects.end(), object), m_clearing_objects.end());
 
 #ifdef USE_OPENAL
         for (auto& pair : m_object_sounds)
@@ -884,6 +889,11 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
     object->mode_standard = odef->mode_standard;
     object->enable_collisions = enable_collisions;
     object->rendering_distance = rendering_distance;
+    if (entity != nullptr)
+    {
+        object->mesh_box = entity->getMesh()->getBounds();
+        object->mesh_box.scale(odef->header.scale);
+    }
     object->script_handler = scripthandler;
     object->tobj_cache_id = m_tobj_cache_active_id;
     // Batchable: plain mesh placed by a .tobj line; scripts address objects by instance name, so those stay separate
@@ -1340,12 +1350,46 @@ RoadFootprint TerrainObjectManager::BuildRoadFootprint()
             footprint.AddTriangle(outline[triangle[0]], outline[triangle[1]], outline[triangle[2]], joined_end->bwidth, TerrainRoadBuilder::TREE_CLEARANCE);
         }
     }
+    for (TerrainEditorObjectPtr const& object : m_clearing_objects)
+    {
+        const std::array<Vector3, 4> corners = GetGroundCorners(object->mesh_box, object->mode_standard, object->position, object->rotation);
+        const Vector3 center = (corners[0] + corners[2]) * 0.5f;
+        if (center.y - terrainManager->getHeightAt(center.x, center.z) < MAX_HEIGHT) { AddObjectFootprint(footprint, corners); }
+    }
     return footprint;
+}
+
+std::array<Vector3, 4> TerrainObjectManager::GetGroundCorners(AxisAlignedBox const& mesh_box, bool mode_standard, Vector3 const& position, Vector3 const& rotation)
+{
+    const Vector3 low = mesh_box.getMinimum(), high = mesh_box.getMaximum();
+    std::array<Vector3, 4> corners = { low, Vector3(high.x, low.y, low.z),
+        mode_standard ? Vector3(high.x, low.y, high.z) : Vector3(high.x, high.y, low.z),
+        mode_standard ? Vector3(low.x, low.y, high.z) : Vector3(low.x, high.y, low.z) };
+    const Quaternion orientation = CalcObjectOrientation(rotation, mode_standard);
+    for (Vector3& corner : corners) { corner = position + orientation * corner; }
+    return corners;
+}
+
+void TerrainObjectManager::AddObjectFootprint(RoadFootprint& footprint, std::array<Vector3, 4> const& corners)
+{
+    static const float MARGIN = 0.2f;            // Of the grass
+    static const float MAX_TREE_CLEARANCE = 4.f; // The branches must not grow into a house
+
+    const float clearance = std::min({ MAX_TREE_CLEARANCE, corners[0].distance(corners[1]) * 0.5f, corners[1].distance(corners[2]) * 0.5f });
+    footprint.AddTriangle(corners[0], corners[1], corners[2], MARGIN, clearance);
+    footprint.AddTriangle(corners[0], corners[2], corners[3], MARGIN, clearance);
+}
+
+void TerrainObjectManager::SetClearsVegetation(TerrainEditorObjectPtr const& object)
+{
+    object->clears_vegetation = true;
+    if (!object->mesh_box.isNull()) { m_clearing_objects.push_back(object); }
 }
 
 void TerrainObjectManager::ClearRoads()
 {
     m_road_footprint_revision = m_procedural_manager->getRevision();
+    m_footprint_places = GetPlaces(m_clearing_objects);
     if (m_map_vegetation.empty())
         return;
 
@@ -1382,10 +1426,10 @@ void TerrainObjectManager::ClearRoads()
     }
 }
 
-std::vector<std::pair<Vector3, Vector3>> TerrainObjectManager::GetRailPlaces() const
+TerrainObjectManager::ObjectPlaces TerrainObjectManager::GetPlaces(std::vector<TerrainEditorObjectPtr> const& objects)
 {
-    std::vector<std::pair<Vector3, Vector3>> places;
-    for (TerrainEditorObjectPtr const& rail : m_rails) { places.push_back({ rail->position, rail->rotation }); }
+    ObjectPlaces places;
+    for (TerrainEditorObjectPtr const& object : objects) { places.push_back({ object->position, object->rotation }); }
     return places;
 }
 
@@ -1406,7 +1450,7 @@ void TerrainObjectManager::RefreshRailTracks()
         m_procedural_manager->enableLevelCrossings(new_tracks);
     }
     m_procedural_manager->setRailTracks(tracks);
-    m_rail_places = this->GetRailPlaces();
+    m_rail_places = GetPlaces(m_rails);
     m_are_rails_changed = false;
 }
 
@@ -1414,7 +1458,7 @@ void TerrainObjectManager::UpdateRailTracks(float dt)
 {
     const float DELAY = 0.1f; // Not while a piece is being moved
 
-    const std::vector<std::pair<Vector3, Vector3>> places = this->GetRailPlaces();
+    const ObjectPlaces places = GetPlaces(m_rails);
     if (places != m_rail_places)
     {
         m_rail_places = places;
@@ -1433,12 +1477,14 @@ void TerrainObjectManager::UpdateRailTracks(float dt)
 
 void TerrainObjectManager::UpdateRoads(float dt)
 {
-    const float DELAY = 0.3f; // Vegetation is slow to build, so not while a road is being dragged
+    const float DELAY = 0.3f; // Vegetation is slow to build, so not while a road or building is being dragged
 
     const int revision = m_procedural_manager->getRevision();
-    m_road_unchanged_time = (revision == m_road_revision) ? m_road_unchanged_time + dt : 0.f;
+    const ObjectPlaces places = GetPlaces(m_clearing_objects);
+    m_road_unchanged_time = (revision == m_road_revision && places == m_clearing_places) ? m_road_unchanged_time + dt : 0.f;
     m_road_revision = revision;
-    if (revision != m_road_footprint_revision && m_road_unchanged_time >= DELAY)
+    m_clearing_places = places;
+    if ((revision != m_road_footprint_revision || places != m_footprint_places) && m_road_unchanged_time >= DELAY)
     {
         this->ClearRoads();
     }

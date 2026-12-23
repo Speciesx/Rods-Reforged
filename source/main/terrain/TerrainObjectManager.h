@@ -89,6 +89,10 @@ public:
     /// Returns false if the object isn't available (reported)
     bool           RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
                        const std::string& instancename, const std::string& type, const std::string& comments, float rendering_distance);
+    void           SetClearsVegetation(TerrainEditorObjectPtr const& object); //!< Grass and trees of the .tobj files aren't shown where it stands
+    /// The base of an object's bounding box, in order around it
+    static std::array<Ogre::Vector3, 4> GetGroundCorners(Ogre::AxisAlignedBox const& mesh_box, bool mode_standard, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation);
+    static void    AddObjectFootprint(RoadFootprint& footprint, std::array<Ogre::Vector3, 4> const& corners); //!< Trees keep a distance which suits its size
     RoR::ODefDocument* FetchODef(std::string const & odef_name);
     int            AddPaintedTree(TObjTreeInstance const& tree, int id = -1); //!< Returns the ID; pass it to restore a removed tree
     void           RemovePaintedTree(int id);
@@ -104,7 +108,7 @@ public:
     bool           UpdateTerrainObjects(float dt);
     float          GetViewDistance() const { return m_view_distance; }
     void           RefreshRailTracks();  //!< Tells the roads where they run across rails; call `ProceduralManager::updateJunctions()` afterwards
-    void           ClearRoads();         //!< Leaves out grass and trees of the .tobj files where procedural roads are
+    void           ClearRoads();         //!< Leaves out grass and trees of the .tobj files where procedural roads and buildings are
     void           BakeStaticObjects();                     //!< Batches the plain .tobj meshes into StaticGeometry (gfx_static_objects)
     void           UnbakeObject(TerrainEditorObject* obj);  //!< Takes an object out of its batch (it is being moved/destroyed)
 
@@ -235,9 +239,14 @@ protected:
     int            m_road_footprint_revision = 0; //!< ... when the footprint was made
     float          m_road_unchanged_time = 0.f;
 
-    std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> GetRailPlaces() const; //!< Position, rotation
+    typedef std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> ObjectPlaces; //!< Position, rotation
+    static ObjectPlaces GetPlaces(std::vector<TerrainEditorObjectPtr> const& objects);
+    std::vector<TerrainEditorObjectPtr> m_clearing_objects; //!< With `clears_vegetation`, also in `m_editor_objects`
+    ObjectPlaces   m_clearing_places;            //!< When they were last looked at
+    ObjectPlaces   m_footprint_places;           //!< ... when the footprint was made
+
     std::vector<TerrainEditorObjectPtr> m_rails; //!< Plain track, also in `m_editor_objects`
-    std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> m_rail_places; //!< When they were last looked at
+    ObjectPlaces   m_rail_places; //!< When they were last looked at
     bool           m_are_rails_changed = false;
     float          m_rails_unchanged_time = 0.f;
 
