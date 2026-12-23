@@ -32,7 +32,11 @@
 #include <Terrain/OgreTerrainLayerBlendMap.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <iterator>
+#include <sstream>
+#include <type_traits>
 
 using namespace RoR;
 using Ogre::Math;
@@ -278,6 +282,252 @@ void TerrainRiverBuilder::UpdatePreview(TerrainEditorInput const& input)
     if (points.size() > 1)
     {
         m_preview = RiverShape(points, state.settings, state.seed, marks, nullptr);
+    }
+}
+
+// ------------------------------------
+// File
+
+static const char* const RIVER_FILE = "editor_rivers.dat";
+static const uint32_t RIVER_FILE_MAGIC = 0x52565231; // Last digit: version
+
+template <class T>
+static void WriteValue(std::ostream& stream, T const& value)
+{
+    static_assert(std::is_trivially_copyable<T>::value, "Is written as it is in the memory");
+    stream.write(reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+template <class T>
+static bool ReadValue(std::istream& stream, T& value)
+{
+    return stream.read(reinterpret_cast<char*>(&value), sizeof(value)).good();
+}
+
+struct PageRef { Ogre::Terrain* page; int32_t x, y; };
+
+static std::vector<PageRef> GetPageRefs()
+{
+    std::vector<PageRef> pages;
+    Ogre::TerrainGroup::TerrainIterator itor = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup()->getTerrainIterator();
+    while (itor.hasMoreElements())
+    {
+        const Ogre::TerrainGroup::TerrainSlot* slot = itor.getNext();
+        if (slot->instance && slot->instance->isLoaded()) { pages.push_back({ slot->instance, static_cast<int32_t>(slot->x), static_cast<int32_t>(slot->y) }); }
+    }
+    return pages;
+}
+
+static uint8_t ToByte(float value) { return static_cast<uint8_t>(Math::Clamp(value, 0.f, 1.f) * 255.f + 0.5f); } // Like in the saved blend maps
+
+void TerrainRiverBuilder::WriteGround(std::ostream& stream, CarvedGround const& ground)
+{
+    const std::vector<PageRef> pages = GetPageRefs();
+    auto write_page = [&](Ogre::Terrain* page, int size, int layer, size_t count)
+    {
+        const auto ref = std::find_if(pages.begin(), pages.end(), [page](PageRef const& other) { return other.page == page; });
+        WriteValue(stream, ref != pages.end() ? ref->x : 0);
+        WriteValue(stream, ref != pages.end() ? ref->y : 0);
+        WriteValue(stream, static_cast<int32_t>(size));
+        WriteValue(stream, static_cast<int32_t>(layer));
+        WriteValue(stream, static_cast<uint32_t>(count));
+    };
+    WriteValue(stream, static_cast<uint32_t>(ground.heights.size()));
+    for (auto const& pair : ground.heights)
+    {
+        write_page(pair.first, pair.first->getSize(), 0, pair.second.size());
+        for (Carved const& vertex : pair.second) { WriteValue(stream, vertex); }
+    }
+    WriteValue(stream, static_cast<uint32_t>(ground.maps.size()));
+    for (auto const& pair : ground.maps)
+    {
+        write_page(pair.first.first, pair.first.first->getLayerBlendMapSize(), pair.first.second, pair.second.size());
+        for (Carved const& pixel : pair.second)
+        {
+            WriteValue(stream, static_cast<int32_t>(pixel.index));
+            WriteValue(stream, std::array<uint8_t, 4>{ ToByte(pixel.original), ToByte(pixel.carved), static_cast<uint8_t>(pixel.edit != 0.f), 0 });
+        }
+    }
+}
+
+bool TerrainRiverBuilder::ReadGround(std::istream& stream, CarvedGround& ground)
+{
+    const std::vector<PageRef> pages = GetPageRefs();
+    // The heights were rounded when they were saved. That's no change by hand
+    const float height_step = App::GetGameContext()->GetTerrain()->getGeometryManager()->getSpec()->world_size_y / 65535.f + 0.0005f;
+
+    for (bool is_height : {true, false})
+    {
+        uint32_t num_pages = 0;
+        if (!ReadValue(stream, num_pages))
+            return false;
+
+        for (uint32_t p = 0; p < num_pages; p++)
+        {
+            int32_t x = 0, y = 0, size = 0, layer = 0;
+            uint32_t count = 0;
+            if (!ReadValue(stream, x) || !ReadValue(stream, y) || !ReadValue(stream, size) || !ReadValue(stream, layer) || !ReadValue(stream, count))
+                return false;
+
+            const auto ref = std::find_if(pages.begin(), pages.end(), [x, y](PageRef const& other) { return other.x == x && other.y == y; });
+            if (ref == pages.end())
+                return false;
+            Ogre::Terrain* page = ref->page;
+            if (is_height ? size != page->getSize() : (size != page->getLayerBlendMapSize() || layer < 1 || layer >= page->getLayerCount()))
+                return false; // Not the same terrain any more
+
+            const uint32_t max_count = static_cast<uint32_t>(size) * static_cast<uint32_t>(size);
+            if (count > max_count)
+                return false;
+            std::vector<Carved>& list = is_height ? ground.heights[page] : ground.maps[{ page, layer }];
+            list.resize(count);
+            float const* blend = is_height ? nullptr : page->getLayerBlendMap(static_cast<Ogre::uint8>(layer))->getBlendPointer();
+            for (Carved& carved : list)
+            {
+                if (is_height)
+                {
+                    if (!ReadValue(stream, carved))
+                        return false;
+                }
+                else
+                {
+                    int32_t index = 0;
+                    std::array<uint8_t, 4> values = {};
+                    if (!ReadValue(stream, index) || !ReadValue(stream, values))
+                        return false;
+                    carved = { index, values[0] / 255.f, values[1] / 255.f, values[2] != 0 ? 1.f : 0.f };
+                }
+                if (carved.index < 0 || static_cast<uint32_t>(carved.index) >= max_count)
+                    return false;
+
+                if (is_height)
+                {
+                    const float height = page->getHeightAtPoint(carved.index % size, carved.index / size);
+                    if (std::abs(height - carved.carved) < height_step) { carved.carved = height; }
+                }
+                else if (ToByte(blend[carved.index]) == ToByte(carved.carved))
+                {
+                    carved.carved = blend[carved.index];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool TerrainRiverBuilder::Save(std::string const& resource_group) const
+{
+    std::vector<RiverPtr> rivers;
+    std::copy_if(m_rivers.begin(), m_rivers.end(), std::back_inserter(rivers),
+        [](RiverPtr const& river) { return river->state.shape && river->state.ground; });
+    Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+    try
+    {
+        if (rivers.empty() && !resources.resourceExists(resource_group, RIVER_FILE))
+            return true;
+
+        std::ostringstream stream(std::ios::binary);
+        WriteValue(stream, RIVER_FILE_MAGIC);
+        WriteValue(stream, m_next_seed);
+        WriteValue(stream, static_cast<uint32_t>(rivers.size()));
+        for (RiverPtr const& river : rivers)
+        {
+            State const& state = river->state;
+            RiverSettings const& s = state.settings;
+            WriteValue(stream, std::array<float, 7>{ s.width.from, s.width.to, s.depth.from, s.depth.to, s.angle.from, s.angle.to, s.soft_edge });
+            WriteValue(stream, std::array<int32_t, 3>{ s.only_downhill, s.bed_layer, s.bank_layer });
+            WriteValue(stream, state.seed);
+            WriteValue(stream, static_cast<uint32_t>(state.points.size()));
+            for (size_t i = 0; i < state.points.size(); i++) { WriteValue(stream, std::array<float, 3>{ state.points[i].x, state.points[i].y, state.marks[i] }); }
+            state.shape->Write(stream);
+            WriteGround(stream, *state.ground);
+        }
+        const std::string data = stream.str();
+        Ogre::DataStreamPtr file = resources.createResource(RIVER_FILE, resource_group, /*overwrite:*/true);
+        if (file->write(data.data(), data.size()) == data.size())
+            return true;
+
+        OGRE_EXCEPT(Ogre::Exception::ERR_CANNOT_WRITE_TO_FILE, std::string("Incomplete write of ") + RIVER_FILE, "TerrainRiverBuilder::Save");
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Saving the rivers", HANDLEGENERICEXCEPTION_CONSOLE);
+        return false;
+    }
+}
+
+void TerrainRiverBuilder::Load(std::string const& resource_group)
+{
+    static const uint32_t MAX_POINTS = 10000;
+
+    if (m_is_loaded)
+        return;
+
+    m_is_loaded = true;
+    Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+    if (!resources.resourceExists(resource_group, RIVER_FILE))
+        return;
+
+    std::vector<RiverPtr> rivers;
+    uint32_t next_seed = 1;
+    auto read = [&]
+    {
+        std::istringstream stream(resources.openResource(RIVER_FILE, resource_group)->getAsString(), std::ios::binary);
+        uint32_t magic = 0, count = 0;
+        if (!ReadValue(stream, magic) || magic != RIVER_FILE_MAGIC || !ReadValue(stream, next_seed) || !ReadValue(stream, count))
+            return false;
+
+        for (uint32_t r = 0; r < count; r++)
+        {
+            RiverPtr river = std::make_shared<River>();
+            State& state = river->state;
+            std::array<float, 7> values = {};
+            std::array<int32_t, 3> choices = {};
+            uint32_t num_points = 0;
+            if (!ReadValue(stream, values) || !ReadValue(stream, choices) || !ReadValue(stream, state.seed) || !ReadValue(stream, num_points)
+                || num_points < 2 || num_points > MAX_POINTS)
+                return false;
+
+            state.settings.width = { values[0], values[1] };
+            state.settings.depth = { values[2], values[3] };
+            state.settings.angle = { values[4], values[5] };
+            state.settings.soft_edge = values[6];
+            state.settings.only_downhill = choices[0] != 0;
+            state.settings.bed_layer = choices[1];
+            state.settings.bank_layer = choices[2];
+            for (uint32_t i = 0; i < num_points; i++)
+            {
+                std::array<float, 3> point = {};
+                if (!ReadValue(stream, point))
+                    return false;
+                state.points.push_back(Vector2(point[0], point[1]));
+                state.marks.push_back(point[2]);
+            }
+            auto shape = std::make_shared<RiverShape>();
+            auto ground = std::make_shared<CarvedGround>();
+            if (!shape->Read(stream) || shape->GetNumPoints() != static_cast<int>(num_points) || !ReadGround(stream, *ground))
+                return false;
+            state.shape = shape;
+            state.ground = ground;
+            rivers.push_back(river);
+        }
+        return true;
+    };
+    try
+    {
+        if (read())
+        {
+            m_rivers = rivers; // They depend on each other, so all or none
+            m_next_seed = next_seed;
+        }
+        else
+        {
+            LOG(fmt::format("[RoR|TerrainEditor] '{}' doesn't fit this terrain, its rivers can't be changed any more", RIVER_FILE));
+        }
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Loading the rivers");
     }
 }
 

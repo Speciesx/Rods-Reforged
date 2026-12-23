@@ -1057,7 +1057,7 @@ void TerrainEditorPanel::DrawRoadHandles()
 
 void TerrainEditorPanel::DrawRiverHandles()
 {
-    static const float RANGE = 800.f;
+    static const float MIN_PIXELS = 3.f; // Far away, the sections are closer together than that
 
     TerrainEditor* editor = GetEditor();
     if (editor->GetMode() != TerrainEditorMode::RIVER)
@@ -1067,7 +1067,6 @@ void TerrainEditorPanel::DrawRiverHandles()
     TerrainRiverBuilder& builder = editor->GetRiverBuilder();
     ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainRiver");
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
-    const Ogre::Vector3 camera = App::GetCameraManager()->GetCameraNode()->getPosition();
 
     // Along the river on the ground, `get_offset`: meters to the right of the middle
     auto draw_line = [&](RiverShape const& shape, ImU32 color, float thickness, bool is_dashed, auto get_offset)
@@ -1081,7 +1080,10 @@ void TerrainEditorPanel::DrawRiverHandles()
             Ogre::Vector3 place(section.position.x - section.direction.y * offset, 0.f, section.position.z + section.direction.x * offset);
             place.y = terrain->getHeightAt(place.x, place.z);
             ImVec2 screen;
-            const bool is_visible = place.squaredDistance(camera) < RANGE * RANGE && ProjectToScreen(place, screen);
+            const bool is_visible = ProjectToScreen(place, screen);
+            const bool is_last_section = &section == &shape.GetSections().back();
+            if (is_visible && has_last && !is_last_section && Ogre::Vector2(screen.x - last.x, screen.y - last.y).squaredLength() < MIN_PIXELS * MIN_PIXELS)
+                continue;
             if (is_visible && has_last && !(is_dashed && index % 2 != 0))
                 drawlist->AddLine(last, screen, color, thickness);
             last = screen;
@@ -1111,7 +1113,7 @@ void TerrainEditorPanel::DrawRiverHandles()
     {
         ImVec2 center;
         const Ogre::Vector3 place(handle.position.x, terrain->getHeightAt(handle.position.x, handle.position.y), handle.position.y);
-        if (place.squaredDistance(camera) > RANGE * RANGE || !ProjectToScreen(place, center))
+        if (!ProjectToScreen(place, center))
             continue;
 
         const float radius = (handle.is_current ? 8.f : 6.f) + (handle.is_hovered ? 3.f : 0.f);
@@ -1522,7 +1524,7 @@ void TerrainEditorPanel::DrawTreeWindow()
         ImGui::PopItemWidth();
         Slider(_LC("TerrainEditor", "Only up to a slope of"), "##slope", painter.max_slope, 5.f, 80.f, "%.0f");
         ImGui::Checkbox(_LC("TerrainEditor", "Rotate randomly"), &painter.random_yaw);
-        ImGui::Checkbox(_LC("TerrainEditor", "Not on roads"), &painter.avoid_roads);
+        ImGui::Checkbox(_LC("TerrainEditor", "Not on roads and buildings"), &painter.avoid_roads);
         ImGui::Checkbox(_LC("TerrainEditor", "Not under water"), &painter.avoid_water);
         ImGui::Checkbox(_LC("TerrainEditor", "Trunk collision (where the map has it)"), &painter.trunk_collision);
         ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Height always follows the ground"));
@@ -1991,7 +1993,7 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Shift + click", _LC("TerrainEditor", "remove point"));
         if (GetEditor()->GetRiverBuilder().HasRiver())
         {
-            Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "finish river"));
+            Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "finish or deselect river"));
         }
         break;
     case TerrainEditorMode::PAINT:
@@ -2004,12 +2006,14 @@ void TerrainEditorPanel::DrawHintBar()
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
         Hint(_LC("TerrainEditor", "Wheel"), GetEditor()->GetPlacer().IsRoadSnapped()
             ? _LC("TerrainEditor", "other side to the road") : _LC("TerrainEditor", "rotate"));
+        Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "put away"));
         Hint("Ctrl + wheel", _LC("TerrainEditor", "height"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::VEHICLES:
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
         Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
+        Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "put away"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::RAILS:

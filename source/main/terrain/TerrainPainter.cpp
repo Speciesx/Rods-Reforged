@@ -31,7 +31,7 @@
 
 using namespace RoR;
 
-static const float PAINT_SPEED = 6.f; //!< Share of the remaining coverage applied per second at full strength
+static const float PAINT_SPEED = 12.f; //!< Share of the remaining coverage applied per second at full strength
 
 static size_t GetMapPixels(Ogre::Terrain* page)
 {

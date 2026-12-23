@@ -92,7 +92,8 @@ public:
     void           SetClearsVegetation(TerrainEditorObjectPtr const& object); //!< Grass and trees of the .tobj files aren't shown where it stands
     /// The base of an object's bounding box, in order around it
     static std::array<Ogre::Vector3, 4> GetGroundCorners(Ogre::AxisAlignedBox const& mesh_box, bool mode_standard, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation);
-    static void    AddObjectFootprint(RoadFootprint& footprint, std::array<Ogre::Vector3, 4> const& corners); //!< Trees keep a distance which suits its size
+    /// Trees keep a distance which suits its size. False if it has no mesh or is well above the ground
+    bool           AddObjectFootprint(RoadFootprint& footprint, TerrainEditorObjectPtr const& object) const;
     RoR::ODefDocument* FetchODef(std::string const & odef_name);
     int            AddPaintedTree(TObjTreeInstance const& tree, int id = -1); //!< Returns the ID; pass it to restore a removed tree
     void           RemovePaintedTree(int id);

@@ -22,6 +22,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <istream>
+#include <ostream>
+#include <type_traits>
 
 using namespace RoR;
 using Ogre::Math;
@@ -206,6 +209,46 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
         m_open_ends[1] |= other->Locate(points.back()).hit.beside < 0.f;
     }
     this->ComputeEdges(settings, surroundings->get_ground);
+}
+
+template <class T>
+static void WriteList(std::ostream& stream, std::vector<T> const& list)
+{
+    static_assert(std::is_trivially_copyable<T>::value, "Is written as it is in the memory");
+    const uint32_t count = static_cast<uint32_t>(list.size());
+    stream.write(reinterpret_cast<const char*>(&count), sizeof(count));
+    stream.write(reinterpret_cast<const char*>(list.data()), static_cast<std::streamsize>(count * sizeof(T)));
+}
+
+template <class T>
+static bool ReadList(std::istream& stream, std::vector<T>& list)
+{
+    static const uint32_t MAX_COUNT = 1000000;
+    uint32_t count = 0;
+    if (!stream.read(reinterpret_cast<char*>(&count), sizeof(count)) || count > MAX_COUNT)
+        return false;
+    list.resize(count);
+    return count == 0 || stream.read(reinterpret_cast<char*>(list.data()), static_cast<std::streamsize>(count * sizeof(T))).good();
+}
+
+void RiverShape::Write(std::ostream& stream) const
+{
+    WriteList(stream, m_sections);
+    WriteList(stream, m_point_sections);
+    const std::array<int32_t, 3> rest = { m_open_ends[0], m_open_ends[1], m_flow };
+    stream.write(reinterpret_cast<const char*>(rest.data()), sizeof(rest));
+}
+
+bool RiverShape::Read(std::istream& stream)
+{
+    std::array<int32_t, 3> rest = {};
+    if (!ReadList(stream, m_sections) || !ReadList(stream, m_point_sections) || !stream.read(reinterpret_cast<char*>(rest.data()), sizeof(rest)))
+        return false;
+
+    m_open_ends = { rest[0] != 0, rest[1] != 0 };
+    m_flow = rest[2];
+    const int count = static_cast<int>(m_sections.size());
+    return count > 1 && std::all_of(m_point_sections.begin(), m_point_sections.end(), [count](int section) { return section >= 0 && section < count; });
 }
 
 void RiverShape::ComputeBanks(RiverSettings const& settings, float spacing, uint32_t seed)

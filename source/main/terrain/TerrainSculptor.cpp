@@ -33,8 +33,8 @@
 using namespace RoR;
 using namespace Ogre;
 
-static const float  RAISE_SPEED = 15.f;       //!< m/s at full strength
-static const float  BLEND_SPEED = 10.f;       //!< Smooth/flatten: share of the difference applied per second at full strength
+static const float  RAISE_SPEED = 30.f;       //!< m/s at full strength
+static const float  BLEND_SPEED = 20.f;       //!< Smooth/flatten: share of the difference applied per second at full strength
 static const float  ROAD_SLOPE = 0.5f;        //!< Of the ground beside roads, height per length
 static const float  ROAD_SLOPE_LENGTH = 40.f; //!< At most, then it gets steeper
 static const float  BRIDGE_CLEARANCE = 1.5f;  //!< Ground which sticks out more than this isn't cut away

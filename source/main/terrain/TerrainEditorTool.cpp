@@ -25,7 +25,7 @@
 using namespace RoR;
 
 const float TerrainBrush::RADIUS_MIN = 2.f;
-const float TerrainBrush::RADIUS_MAX = 200.f;
+const float TerrainBrush::RADIUS_MAX = 400.f;
 
 static const size_t UNDO_STEPS_MAX = 200;
 

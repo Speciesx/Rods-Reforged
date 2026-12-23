@@ -1323,10 +1323,11 @@ void TerrainObjectManager::LoadPredefinedActors()
     }
 }
 
+static const float MAX_HEIGHT = 2.f; // From the ground; vegetation under a flyover or above a tunnel stays
+
 RoadFootprint TerrainObjectManager::BuildRoadFootprint()
 {
-    const float MAX_HEIGHT = 2.f; // From the ground; vegetation under a flyover or above a tunnel stays
-    auto is_on_ground = [this, MAX_HEIGHT](Vector3 const& position)
+    auto is_on_ground = [this](Vector3 const& position)
     {
         return std::abs(position.y - terrainManager->getHeightAt(position.x, position.z)) < MAX_HEIGHT;
     };
@@ -1351,12 +1352,7 @@ RoadFootprint TerrainObjectManager::BuildRoadFootprint()
             footprint.AddTriangle(outline[triangle[0]], outline[triangle[1]], outline[triangle[2]], joined_end->bwidth, TerrainRoadBuilder::TREE_CLEARANCE);
         }
     }
-    for (TerrainEditorObjectPtr const& object : m_clearing_objects)
-    {
-        const std::array<Vector3, 4> corners = GetGroundCorners(object->mesh_box, object->mode_standard, object->position, object->rotation);
-        const Vector3 center = (corners[0] + corners[2]) * 0.5f;
-        if (center.y - terrainManager->getHeightAt(center.x, center.z) < MAX_HEIGHT) { AddObjectFootprint(footprint, corners); }
-    }
+    for (TerrainEditorObjectPtr const& object : m_clearing_objects) { this->AddObjectFootprint(footprint, object); }
     return footprint;
 }
 
@@ -1371,14 +1367,23 @@ std::array<Vector3, 4> TerrainObjectManager::GetGroundCorners(AxisAlignedBox con
     return corners;
 }
 
-void TerrainObjectManager::AddObjectFootprint(RoadFootprint& footprint, std::array<Vector3, 4> const& corners)
+bool TerrainObjectManager::AddObjectFootprint(RoadFootprint& footprint, TerrainEditorObjectPtr const& object) const
 {
     static const float MARGIN = 0.2f;            // Of the grass
     static const float MAX_TREE_CLEARANCE = 4.f; // The branches must not grow into a house
 
+    if (!object->mesh_box.isFinite())
+        return false;
+
+    const std::array<Vector3, 4> corners = GetGroundCorners(object->mesh_box, object->mode_standard, object->position, object->rotation);
+    const Vector3 center = (corners[0] + corners[2]) * 0.5f;
+    if (center.y - terrainManager->getHeightAt(center.x, center.z) > MAX_HEIGHT)
+        return false;
+
     const float clearance = std::min({ MAX_TREE_CLEARANCE, corners[0].distance(corners[1]) * 0.5f, corners[1].distance(corners[2]) * 0.5f });
     footprint.AddTriangle(corners[0], corners[1], corners[2], MARGIN, clearance);
     footprint.AddTriangle(corners[0], corners[2], corners[3], MARGIN, clearance);
+    return true;
 }
 
 void TerrainObjectManager::SetClearsVegetation(TerrainEditorObjectPtr const& object)

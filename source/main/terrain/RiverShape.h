@@ -26,6 +26,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <iosfwd>
 #include <limits>
 #include <vector>
 
@@ -132,8 +133,12 @@ public:
 
     std::vector<RiverSection> const& GetSections() const { return m_sections; }
     RiverSection const& GetSectionAt(int point) const { return m_sections[m_point_sections[point]]; }
+    int   GetNumPoints() const { return static_cast<int>(m_point_sections.size()); }
     float GetLength() const { return m_sections.empty() ? 0.f : m_sections.back().along; }
     float GetSlope() const; //!< Of the bed, height per length
+
+    void Write(std::ostream& stream) const;
+    bool Read(std::istream& stream); //!< False if the data is damaged
 
     void GetArea(Ogre::Vector2& min, Ogre::Vector2& max) const; //!< X, Z
     Place Locate(Ogre::Vector2 const& position) const;

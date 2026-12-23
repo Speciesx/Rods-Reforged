@@ -37,6 +37,7 @@ using namespace RoR;
 using Ogre::Vector3;
 
 static const int ATTEMPTS_PER_FRAME = 24;
+static const float MAX_BUILDING_SIZE = 200.f; //!< Meters, diagonal
 
 struct TerrainTreePainter::TreeCommand: public TerrainEditCommand
 {
@@ -227,6 +228,7 @@ void TerrainTreePainter::Plant(Vector3 const& center)
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     const float spacing = std::sqrt(100.f / density);
     std::vector<TerrainRoadBuilder::Segment> roads;
+    RoadFootprint buildings;
     if (avoid_roads)
     {
         ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
@@ -235,12 +237,26 @@ void TerrainTreePainter::Plant(Vector3 const& center)
             const std::vector<TerrainRoadBuilder::Segment> segments = TerrainRoadBuilder::GetSegments(manager->getObject(i));
             roads.insert(roads.end(), segments.begin(), segments.end());
         }
+        for (TerrainEditorObjectPtr const& object : objects->GetEditorObjects())
+        {
+            if (object->special_object_type != TObjSpecialObject::NONE || !object->mesh_box.isFinite())
+                continue;
+
+            // Models of whole towns or landscapes have room for trees
+            const float reach = object->mesh_box.getSize().length();
+            const Vector3 distance = object->position - center;
+            const float max_distance = m_brush.radius * 1.5f + reach + RoadFootprint::MAX_CLEARANCE; // Also in the corners of a square
+            if ((reach < MAX_BUILDING_SIZE || object->clears_vegetation) && Ogre::Vector2(distance.x, distance.z).squaredLength() < max_distance * max_distance)
+            {
+                objects->AddObjectFootprint(buildings, object);
+            }
+        }
     }
     for (int i = 0; i < ATTEMPTS_PER_FRAME; i++)
     {
         const float x = center.x + Ogre::Math::RangeRandom(-m_brush.radius, m_brush.radius);
         const float z = center.z + Ogre::Math::RangeRandom(-m_brush.radius, m_brush.radius);
-        if (m_brush.GetWeight(center, x, z) <= Ogre::Math::UnitRandom() * 0.99f || !this->CanGrowAt(x, z, roads))
+        if (m_brush.GetWeight(center, x, z) <= Ogre::Math::UnitRandom() * 0.99f || !this->CanGrowAt(x, z, roads) || buildings.CoversTree(x, z))
             continue;
 
         const bool crowded = std::any_of(objects->GetPaintedTrees().begin(), objects->GetPaintedTrees().end(),

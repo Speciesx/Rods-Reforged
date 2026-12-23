@@ -40,7 +40,7 @@ struct TerrainBrush
 
     TerrainBrushShape shape = TerrainBrushShape::CIRCLE;
     float             radius = 15.f;    //!< meters
-    float             strength = 0.4f;  //!< 0 - 1
+    float             strength = 0.2f;  //!< 0 - 1
     float             softness = 0.6f;  //!< 0 - 1, part of the radius which fades out
 
     /// How strongly the brush acts at the world position, 0 - 1

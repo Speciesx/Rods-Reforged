@@ -32,6 +32,7 @@
 #include "GUIManager.h"
 #include "InputEngine.h"
 #include "OgreImGui.h"
+#include "RailTrack.h"
 #include "Terrain.h"
 #include "ProceduralManager.h"
 #include "TerrainEditorTool.h"
@@ -178,14 +179,36 @@ void TerrainEditor::CommitTransform()
     if (object->position == m_tracked_position && object->rotation == m_tracked_rotation)
         return;
 
-    App::GetGameContext()->GetTerrain()->getObjectManager()->EnsureUniqueInstanceName(object);
-    auto command = std::make_unique<TransformCommand>();
-    command->instance_name = object->instance_name;
-    command->old_position = m_tracked_position;
-    command->old_rotation = m_tracked_rotation;
-    command->new_position = object->position;
-    command->new_rotation = object->rotation;
-    m_history->Push(std::move(command));
+    static const float SAME_PLACE = 0.05f;
+
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    auto push_command = [&](TerrainEditorObjectPtr const& moved, Vector3 const& old_position, Vector3 const& old_rotation)
+    {
+        objects->EnsureUniqueInstanceName(moved);
+        auto command = std::make_unique<TransformCommand>();
+        command->instance_name = moved->instance_name;
+        command->old_position = old_position;
+        command->old_rotation = old_rotation;
+        command->new_position = moved->position;
+        command->new_rotation = moved->rotation;
+        m_history->Push(std::move(command));
+    };
+    m_history->BeginGroup();
+    push_command(object, m_tracked_position, m_tracked_rotation);
+    const std::string switch_name = GetSwitchName(object->name); // A turnout takes its switch along
+    for (TerrainEditorObjectPtr const& other : objects->GetEditorObjects())
+    {
+        if (!switch_name.empty() && other->name == switch_name && other->position.positionEquals(m_tracked_position, SAME_PLACE))
+        {
+            const Vector3 old_position = other->position, old_rotation = other->rotation;
+            other->setPosition(object->position);
+            other->setRotation(object->rotation);
+            push_command(other, old_position, old_rotation);
+            break;
+        }
+    }
+    m_placer->ClearTreesUnder(object);
+    m_history->EndGroup();
     this->TrackTransform();
 }
 
@@ -237,6 +260,7 @@ void TerrainEditor::Enter()
 {
     m_placer->LoadNewContent();
     m_placer->GetObjectNames(); // Takes a moment, better now than on the first use
+    m_river_builder->Load(App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup());
     m_is_camera_switched = App::GetCameraManager()->StartFreeCamera();
     RememberRecentTerrain(this->GetSavedEntry());
 }
@@ -502,6 +526,10 @@ void TerrainEditor::UpdateInputEvents(float dt)
         }
         else
             this->SetSelectedObjectByID(pick.object_id); // Nothing there: deselect
+    }
+    if (ImGui::IsMouseClicked(2) && !ImGui::GetIO().WantCaptureMouse)
+    {
+        this->ClearSelectedObject();
     }
     if (m_selected_object_id != -1)
     {
@@ -905,7 +933,7 @@ bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std
         m_is_water_unsaved = false;
     }
 
-    if (!this->WriteEditsToTobjFiles(resource_group))
+    if (!this->WriteEditsToTobjFiles(resource_group) || !m_river_builder->Save(resource_group))
         return false;
 
     // The .tobj file for new content must be listed in the .terrn2

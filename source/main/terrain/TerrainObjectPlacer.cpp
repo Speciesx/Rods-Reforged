@@ -501,6 +501,10 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     {
         this->FinishTrack();
     }
+    if (!rails && input.finish)
+    {
+        (vehicles ? vehicle_name : object_name).clear();
+    }
     m_is_rail_snapped = m_is_road_snapped = false;
     if (input.cursor_valid && input.shift)
     {
@@ -616,13 +620,7 @@ void TerrainObjectPlacer::PlaceUndoable(Placement placement)
     m_history.BeginGroup();
     m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
     const TerrainEditorObjectPtr object = objects->GetEditorObjects().back();
-    if (placement.clears_vegetation && !object->mesh_box.isNull())
-    {
-        RoadFootprint footprint;
-        TerrainObjectManager::AddObjectFootprint(footprint,
-            TerrainObjectManager::GetGroundCorners(object->mesh_box, object->mode_standard, object->position, object->rotation));
-        m_tree_painter.DeleteTreesWhere([&footprint](float x, float z) { return footprint.CoversTree(x, z); });
-    }
+    this->ClearTreesUnder(object);
     const std::string switch_name = (placement.special_type == TObjSpecialObject::NONE) ? GetSwitchName(placement.odef) : "";
     if (!switch_name.empty())
     {
@@ -633,6 +631,15 @@ void TerrainObjectPlacer::PlaceUndoable(Placement placement)
         m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
     }
     m_history.EndGroup();
+}
+
+void TerrainObjectPlacer::ClearTreesUnder(TerrainEditorObjectPtr const& object)
+{
+    RoadFootprint footprint;
+    if (object->clears_vegetation && App::GetGameContext()->GetTerrain()->getObjectManager()->AddObjectFootprint(footprint, object))
+    {
+        m_tree_painter.DeleteTreesWhere([&footprint](float x, float z) { return footprint.CoversTree(x, z); });
+    }
 }
 
 void TerrainObjectPlacer::Delete(TerrainEditorObjectID_t id)

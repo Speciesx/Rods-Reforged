@@ -25,6 +25,7 @@
 #include "TerrainEditorTool.h"
 #include "TerrainPainter.h"
 
+#include <iosfwd>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -38,7 +39,7 @@ namespace RoR {
 class TerrainSculptor;
 class TerrainTreePainter;
 
-/// Saved are only the ground and its textures: a river can be changed until the terrain is loaded again.
+/// With the terrain a file is saved which has the ground as it was before the rivers, so they can also be changed after loading it again.
 /// Rivers which meet are stacked: the first one is there as if it was alone, the later ones take on its height and are dug into its ground.
 /// What the user shapes or paints by hand in a river stays when the river is dug again.
 class TerrainRiverBuilder: public TerrainTool
@@ -63,6 +64,8 @@ public:
     void DeletePoint();   //!< The selected one
     void FinishRiver();   //!< The next click starts a new one. Also with the middle mouse button
     void OnHistoryChanged(); //!< After undo or redo
+    bool Save(std::string const& resource_group) const; //!< False if the file couldn't be written
+    void Load(std::string const& resource_group); //!< Once, before anything is changed
     bool HasRiver() const { return m_river != nullptr; }
     bool IsBuilding() const { return m_is_building; } //!< A click on the terrain adds a point to the current river
 
@@ -103,6 +106,8 @@ private:
     struct River { State state; };
     typedef std::shared_ptr<River> RiverPtr;
     struct RiverCommand;
+    static void WriteGround(std::ostream& stream, CarvedGround const& ground);
+    static bool ReadGround(std::istream& stream, CarvedGround& ground);
 
     struct PointRef
     {
@@ -146,6 +151,7 @@ private:
     RiverPtr              m_dug_river;               //!< See `GetNaturalGround()`
     uint32_t              m_next_seed = 1;
     bool                  m_are_layers_chosen = false;
+    bool                  m_is_loaded = false;
 
     RiverPtr              m_river;                   //!< The current one
     int                   m_selected_point = -1;
