@@ -37,6 +37,7 @@ static const float  RAISE_SPEED = 15.f;       //!< m/s at full strength
 static const float  BLEND_SPEED = 10.f;       //!< Smooth/flatten: share of the difference applied per second at full strength
 static const float  ROAD_SLOPE = 0.5f;        //!< Of the ground beside roads, height per length
 static const float  ROAD_SLOPE_LENGTH = 40.f; //!< At most, then it gets steeper
+static const float  BRIDGE_CLEARANCE = 1.5f;  //!< Ground which sticks out more than this isn't cut away
 
 struct TerrainSculptor::HeightCommand: public TerrainEditCommand
 {
@@ -286,10 +287,10 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
         for (RoadBed const& area : changed)
         {
             const float reach = area.half_width + margin + ROAD_SLOPE_LENGTH;
-            std::vector<RoadBed const*> near_road, near_others;
+            std::vector<RoadBed const*> near_road, near_bridges, near_others;
             for (RoadBed const& bed : road)
             {
-                if (AreNear(bed, area, reach + bed.half_width + margin + ROAD_SLOPE_LENGTH)) { near_road.push_back(&bed); }
+                if (AreNear(bed, area, reach + bed.half_width + margin + ROAD_SLOPE_LENGTH)) { (bed.is_bridge ? near_bridges : near_road).push_back(&bed); }
             }
             for (RoadBed const& bed : others)
             {
@@ -383,6 +384,11 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                         result = (lowest + highest) * 0.5f;
                     else
                         result = Ogre::Math::Clamp(original, lowest, highest);
+                    for (RoadBed const* bridge : near_bridges)
+                    {
+                        const BedHit hit = MeasureBed(*bridge, wx, wz);
+                        if (hit.distance <= margin && result < hit.height + BRIDGE_CLEARANCE) { result = std::min(result, hit.height); }
+                    }
                     result = std::max(0.f, result);
 
                     if (result != original)

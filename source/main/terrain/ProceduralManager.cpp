@@ -22,9 +22,11 @@
 #include "ProceduralManager.h"
 
 #include "Application.h"
+#include "GameContext.h"
 #include "LevelCrossing.h"
 #include "ProceduralJunction.h"
 #include "ProceduralRoad.h"
+#include "Terrain.h"
 
 #include <algorithm>
 #include <cmath>
@@ -197,7 +199,7 @@ std::vector<ProceduralCorner> ProceduralManager::ComputeCorners(ProceduralObject
     return corners;
 }
 
-/// Corners become arcs, changes of the slope vertical curves. Between those the road is straight and needs no blocks.
+/// Corners become arcs, changes of the slope vertical curves. Between those the road is straight and only needs blocks for pillars.
 static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
 {
     static const float ARC_STEP = Degree(6.f).valueRadians();
@@ -205,6 +207,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     static const float VERTICAL_RADIUS = 150.f;  // Neither a jump nor a bump at usual speeds
     static const float MIN_BLOCK_LENGTH = 0.3f;
     static const float PILLAR_DISTANCE = 10.f;
+    static const float MONORAIL_STEP = 4.f;      // Only every fifth block has a pillar
 
     const int count = po->getNumPoints();
     const int num_pieces = count - 1;
@@ -372,10 +375,17 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
                 }
             }
         }
-        std::sort(stations.begin(), stations.end());
-
         ProceduralPointPtr a = po->points[i];
         ProceduralPointPtr b = po->points[i + 1];
+        float pillar_distance = PILLAR_DISTANCE;
+        if (b->pillartype > 0 && (b->type == RoadType::ROAD_BRIDGE || b->type == RoadType::ROAD_MONORAIL))
+        {
+            const int steps = std::max(1, static_cast<int>(std::round(length / (b->type == RoadType::ROAD_BRIDGE ? PILLAR_DISTANCE : MONORAIL_STEP))));
+            pillar_distance = length / steps - MIN_BLOCK_LENGTH;
+            for (int step = 1; step < steps; step++) { stations.push_back(length * step / steps); }
+        }
+        std::sort(stations.begin(), stations.end());
+
         float previous = 0.f;
         for (float station : stations)
         {
@@ -394,7 +404,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             block.point_index = i + 1;
             block.distance = (piece_start + station) * texture_scale;
             since_pillar += station - previous;
-            if (b->type == RoadType::ROAD_MONORAIL || since_pillar >= PILLAR_DISTANCE)
+            if (b->type == RoadType::ROAD_MONORAIL || since_pillar >= pillar_distance)
             {
                 block.pillartype = b->pillartype;
                 since_pillar = 0.f;
@@ -611,6 +621,16 @@ std::vector<float> ProceduralManager::DescribeJunctions(ProceduralObjectPtr po, 
 {
     std::vector<float> description;
     LevelCrossings::Describe(crossings, description);
+
+    // Walls and pillars reach down to the ground
+    for (ProceduralBlock const& block : ComputeResolvedBlocks(po))
+    {
+        for (float side : {-1.f, 0.f, 1.f})
+        {
+            const Vector3 edge = block.position + block.rotation * Vector3(0.f, 0.f, side * (block.width * 0.5f + block.bwidth));
+            description.push_back(App::GetGameContext()->GetTerrain()->getHeightAt(edge.x, edge.z));
+        }
+    }
     for (Junction const& junction : junctions)
     {
         if (junction.main != po && junction.road != po)

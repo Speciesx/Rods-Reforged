@@ -56,6 +56,7 @@ public:
         float         half_width;
         bool          has_slopes = false; //!< Of another road: the ground beside it was fitted, too
         int           rank = 0;           //!< Where roads meet, the lowest one decides about the height
+        bool          is_bridge = false;  //!< The ground may be below, but not stick out of it
     };
     /// Ground at its height before this road was built, and as the road left it: moving the road again starts from the old ground
     struct FittedVertex { float original, fitted; };

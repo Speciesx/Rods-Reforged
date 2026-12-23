@@ -227,10 +227,11 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
 
             bool builtpillars = true;
 
+            const bool is_curved_road = m_distance >= 0.f; // Older roads keep their pillars
             float sidefactor = 0.5; // 0.5 = middle
             // only re-position short pillars! (< 10 meters)
             // so big bridge pillars do not get repositioned
-            if (pos.y - heightmiddle < 10)
+            if (pos.y - heightmiddle < 10 && !is_curved_road)
             {
                 if (heightleft >= heightright)
                     sidefactor = 0.8;
@@ -268,6 +269,9 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
 
             if (width2 >= 0.2 && builtpillars)
             {
+                if (is_curved_road && pillartype != 2)
+                    width2 = std::max(width2, 0.5f);
+
                 m_is_adding_pillar = true;
                 //sides
                 addQuad(middle + Vector3(-width2, -len, -width2),

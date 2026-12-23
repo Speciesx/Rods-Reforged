@@ -1577,11 +1577,11 @@ void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed
 void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments)
 {
     const Vector3 depth(0.f, BED_DEPTH, 0.f);
-    auto add_beds = [&depth](std::vector<Segment> const& segments, std::vector<TerrainSculptor::RoadBed>& beds, bool has_slopes, int rank)
+    auto add_beds = [&depth](std::vector<Segment> const& segments, std::vector<TerrainSculptor::RoadBed>& beds, bool has_slopes, int rank, bool with_bridges = true)
     {
         for (Segment const& s : segments)
         {
-            if (s.is_on_ground) { beds.push_back({ s.start - depth, s.end - depth, s.half_width, has_slopes, rank }); }
+            if (s.is_on_ground || with_bridges) { beds.push_back({ s.start - depth, s.end - depth, s.half_width, has_slopes, rank, !s.is_on_ground }); }
         }
     };
     auto contains = [](std::vector<ProceduralObjectPtr> const& roads, ProceduralObjectPtr const& road)
@@ -1682,7 +1682,7 @@ void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std
     }
     for (ProceduralObjectPtr const& road : listed_roads)
     {
-        if (!contains(group, road)) { add_beds(GetSegments(road), others, contains(m_fitted_roads, road), 0); }
+        if (!contains(group, road)) { add_beds(GetSegments(road), others, contains(m_fitted_roads, road), 0, /*with_bridges:*/false); }
     }
     for (ProceduralObjectPtr const& road : changed_roads)
     {

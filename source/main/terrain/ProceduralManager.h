@@ -97,7 +97,7 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     std::string name;
     std::vector<ProceduralPointPtr> points;
     ProceduralRoadPtr road;
-    std::vector<float> built_junctions; //!< Shape of the junctions and level crossings in the current mesh
+    std::vector<float> built_junctions; //!< Shape of the junctions and level crossings in the current mesh, and the ground below it
     int smoothing_num_splits = 0; // 0=off
     bool collision_enabled = true; //!< Generate collision triangles?
     std::string custom_material; //!< If empty, the default material is used.
@@ -178,7 +178,7 @@ public:
     };
     std::vector<Junction> findJunctions();
 
-    /// Rebuilds the meshes of roads whose junctions or level crossings changed; to be called after all changes
+    /// Rebuilds the meshes of roads whose junctions, level crossings or ground changed; to be called after all changes
     void updateJunctions();
 
     /// The rails on the terrain; call `updateJunctions()` afterwards

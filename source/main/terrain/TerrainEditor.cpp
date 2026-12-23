@@ -455,6 +455,7 @@ void TerrainEditor::UpdateInputEvents(float dt)
     // Rebuilding the vegetation is too slow to do while the ground is being shaped
     if (!m_is_stroke_held && m_sculptor->TakeGroundChange())
     {
+        App::GetGameContext()->GetTerrain()->getProceduralManager()->updateJunctions();
         App::GetGameContext()->GetTerrain()->getObjectManager()->ReloadVegetation();
     }
 
