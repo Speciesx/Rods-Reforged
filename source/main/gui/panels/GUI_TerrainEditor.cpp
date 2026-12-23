@@ -211,8 +211,8 @@ void TerrainEditorPanel::Draw()
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
     case TerrainEditorMode::OBJECTS: this->DrawObjectBrowser(); this->DrawPlacementWindow(); break;
     case TerrainEditorMode::VEHICLES: this->DrawVehicleBrowser(); this->DrawVehicleWindow(); break;
-    case TerrainEditorMode::RAILS:
-    case TerrainEditorMode::ROADS:   this->DrawRoadWindow(); this->DrawRailWindow(); break;
+    case TerrainEditorMode::ROADS:   this->DrawRoadWindow(); break;
+    case TerrainEditorMode::RAILS:   this->DrawRailWindow(); break;
     case TerrainEditorMode::TREES:   this->DrawTreeWindow(); break;
     default:                         this->DrawSelectWindow(); break;
     }
@@ -282,9 +282,10 @@ void TerrainEditorPanel::DrawToolbar()
         editor->SetMode(TerrainEditorMode::OBJECTS);
     if (Toggle(_LC("TerrainEditor", "Vehicles"), mode == TerrainEditorMode::VEHICLES, size))
         editor->SetMode(TerrainEditorMode::VEHICLES);
-    const bool roads_or_rails = mode == TerrainEditorMode::ROADS || mode == TerrainEditorMode::RAILS;
-    if (Toggle(_LC("TerrainEditor", "Roads & rails"), roads_or_rails, size) && !roads_or_rails)
+    if (Toggle(_LC("TerrainEditor", "Roads"), mode == TerrainEditorMode::ROADS, size))
         editor->SetMode(TerrainEditorMode::ROADS);
+    if (Toggle(_LC("TerrainEditor", "Rails"), mode == TerrainEditorMode::RAILS, size))
+        editor->SetMode(TerrainEditorMode::RAILS);
     if (Toggle(_LC("TerrainEditor", "Trees"), mode == TerrainEditorMode::TREES, size))
         editor->SetMode(TerrainEditorMode::TREES);
     if (Toggle(_LC("TerrainEditor", "Select"), mode == TerrainEditorMode::SELECT, size))
@@ -809,12 +810,6 @@ void TerrainEditorPanel::DrawRoadWindow()
     if (this->BeginToolWindow(_LC("TerrainEditor", "Road building"), 12.6f, 19.f, /*from_right:*/false))
     {
         const ImVec2 half(ColumnWidth(2), 0.f);
-        if (Toggle(_LC("TerrainEditor", "Road"), editor->GetMode() == TerrainEditorMode::ROADS, half))
-            editor->SetMode(TerrainEditorMode::ROADS);
-        ImGui::SameLine();
-        if (Toggle(_LC("TerrainEditor", "Rail"), editor->GetMode() == TerrainEditorMode::RAILS, half))
-            editor->SetMode(TerrainEditorMode::RAILS);
-
         ProceduralObjectPtr road = builder.GetCurrentRoad();
         ImGui::Text("%s (%s %d)", _LC("TerrainEditor", "Type"), _LC("TerrainEditor", "points:"), road ? road->getNumPoints() : 0);
         TerrainRoadBuilder::Settings& settings = builder.settings;
@@ -886,8 +881,7 @@ void TerrainEditorPanel::DrawRoadWindow()
 
 void TerrainEditorPanel::DrawRailWindow()
 {
-    TerrainEditor* editor = GetEditor();
-    TerrainObjectPlacer& placer = editor->GetPlacer();
+    TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
     const float em = ImGui::GetFontSize();
     if (this->BeginToolWindow(_LC("TerrainEditor", "Rail kit"), 1.f, 20.f, /*from_right:*/true))
     {
@@ -909,7 +903,6 @@ void TerrainEditorPanel::DrawRailWindow()
 
         ImGui::BeginChild("pieces", ImVec2(0.f, em * 18.f));
         const float width = ColumnWidth(2);
-        const bool rails_active = editor->GetMode() == TerrainEditorMode::RAILS;
         for (Group const& group : groups)
         {
             ImGui::TextDisabled("%s", group.title.c_str());
@@ -921,10 +914,9 @@ void TerrainEditorPanel::DrawRailWindow()
                 Ogre::TexturePtr preview;
                 if (ImGui::IsRectVisible(ImVec2(width, em * 6.f)))
                     preview = m_thumbnails.Get(name);
-                if (this->Card(name, group.pieces[i].label, preview, rails_active && placer.rail_name == name, width, em * 4.5f))
+                if (this->Card(name, group.pieces[i].label, preview, placer.rail_name == name, width, em * 4.5f))
                 {
                     placer.rail_name = name;
-                    editor->SetMode(TerrainEditorMode::RAILS);
                 }
             }
             ImGui::Spacing();
