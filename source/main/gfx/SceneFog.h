@@ -89,12 +89,65 @@ public:
         params->addSharedParameters(SHARED_PARAMS_NAME);
     }
 
+    /// For Cg fragment programs, see CgSceneFog.h. What the pass adds to the picture has to fade away in the fog, not to add the fog again.
+    static void AttachToMaterials(const Ogre::String& resource_group)
+    {
+        for (auto& resource : Ogre::MaterialManager::getSingleton().getResourceIterator())
+        {
+            Ogre::Material* material = static_cast<Ogre::Material*>(resource.second.get());
+            if (material->getGroup() != resource_group)
+            {
+                continue;
+            }
+            for (Ogre::Technique* technique : material->getTechniques())
+            {
+                for (Ogre::Pass* pass : technique->getPasses())
+                {
+                    Ogre::Vector4 blend;
+                    // Without a depth check it's not a part of the scene, but something in front of the screen
+                    if (pass->hasFragmentProgram() && pass->getDepthCheckEnabled() && GetBlend(pass, blend))
+                    {
+                        const Ogre::GpuProgramParametersSharedPtr& params = pass->getFragmentProgramParameters();
+                        if (params && params->_findNamedConstantDefinition("fogBlend") != nullptr)
+                        {
+                            params->setNamedConstant("fogBlend", blend);
+                            Attach(params);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     void preFindVisibleObjects(Ogre::SceneManager* source, Ogre::SceneManager::IlluminationRenderStage irs, Ogre::Viewport* v) override
     {
         this->Update(source);
     }
 
 private:
+    /// The colour in dense fog is: fog colour * x + y
+    static bool GetBlend(const Ogre::Pass* pass, Ogre::Vector4& blend)
+    {
+        const Ogre::SceneBlendFactor source = pass->getSourceBlendFactor();
+        const Ogre::SceneBlendFactor dest = pass->getDestBlendFactor();
+        if ((dest == Ogre::SBF_ZERO && source == Ogre::SBF_ONE) || (dest == Ogre::SBF_ONE_MINUS_SOURCE_ALPHA && source == Ogre::SBF_SOURCE_ALPHA))
+        {
+            blend = Ogre::Vector4(1.f, 0.f, 0.f, 0.f);
+            return true;
+        }
+        if (dest == Ogre::SBF_ONE) // Adds
+        {
+            blend = Ogre::Vector4(0.f, 0.f, 0.f, 0.f);
+            return true;
+        }
+        if ((dest == Ogre::SBF_ZERO && source == Ogre::SBF_DEST_COLOUR) || (dest == Ogre::SBF_SOURCE_COLOUR && source == Ogre::SBF_ZERO)) // Multiplies
+        {
+            blend = Ogre::Vector4(0.f, 1.f, 0.f, 0.f);
+            return true;
+        }
+        return false;
+    }
+
     void Update(Ogre::SceneManager* scene_manager)
     {
         const float mode = float(scene_manager->getFogMode());

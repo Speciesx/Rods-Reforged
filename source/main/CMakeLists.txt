@@ -29,6 +29,7 @@ set(SOURCE_FILES
         gameplay/VehicleAI.{h,cpp}
         gfx/AdvancedScreen.h
         gfx/CaelumSkyXConverter.{h,cpp}
+        gfx/CgSceneFog.h
         gfx/D3D11ShaderFix.h
         gfx/FfpFragmentFix.h
         gfx/DrawCallBreakdown.{h,cpp}

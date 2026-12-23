@@ -73,7 +73,6 @@ vertex_program diffuse_vs cg
 	{
 		param_named_auto wMat world_matrix
 		param_named_auto wvpMat worldviewproj_matrix
-		param_named_auto fogParams fog_params
 	}
 }
  
@@ -91,7 +90,6 @@ fragment_program diffuse_ps cg
 		param_named_auto  matDif  surface_diffuse_colour
 		param_named_auto  matSpec  surface_specular_colour
 		param_named_auto  matShininess  surface_shininess
-		param_named_auto  fogColor fog_colour
 		
 		param_named_auto  camPos  camera_position
 		param_named_auto  lightPos0  light_position 0
@@ -119,7 +117,6 @@ fragment_program diffuse_ps_env cg
 		param_named_auto  matDif  surface_diffuse_colour
 		param_named_auto  matSpec  surface_specular_colour
 		param_named_auto  matShininess  surface_shininess
-		param_named_auto  fogColor fog_colour
 		
 		param_named_auto  camPos  camera_position
 		param_named_auto  lightPos0  light_position 0
@@ -140,7 +137,6 @@ vertex_program diffuse_sh_vs cg
 	{
 		param_named_auto wMat world_matrix
 		param_named_auto wvpMat worldviewproj_matrix
-		param_named_auto fogParams fog_params
 
 		param_named_auto texWVPMat0  texture_worldviewproj_matrix 0
 		param_named_auto texWVPMat1  texture_worldviewproj_matrix 1
@@ -162,7 +158,6 @@ fragment_program diffuse_sh_ps cg
 		param_named_auto  matDif  surface_diffuse_colour
 		param_named_auto  matSpec  surface_specular_colour
 		param_named_auto  matShininess  surface_shininess
-		param_named_auto  fogColor fog_colour 
 		
 		param_named_auto  camPos  camera_position
 		param_named_auto  lightPos0  light_position 0
@@ -189,7 +184,6 @@ fragment_program diffuse_sh_a_ps cg
 		param_named_auto  matDif  surface_diffuse_colour
 		param_named_auto  matSpec  surface_specular_colour
 		param_named_auto  matShininess  surface_shininess
-		param_named_auto  fogColor fog_colour 
 		
 		param_named_auto  camPos  camera_position
 		param_named_auto  lightPos0  light_position 0

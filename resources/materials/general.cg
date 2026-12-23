@@ -84,15 +84,13 @@ float4 render_gr_ps(PIn IN): COLOR0
 ///-------------------------------------------------  ppx  vs
 ///-----------------------------------------------------------------------------------------------------------------
 VOut diffuse_vs(VIn IN,
-	uniform float4x4 wMat,  uniform float4x4 wvpMat,
-	uniform float4 fogParams)
+	uniform float4x4 wMat,  uniform float4x4 wvpMat)
 {
 	VOut OUT;  OUT.uv = IN.uv;
 	OUT.wp = mul(wMat, IN.p);
 	OUT.p = mul(wvpMat, IN.p);
 	OUT.n = IN.n;  OUT.t = IN.t;  OUT.b = cross(IN.t, IN.n);
 	OUT.c = IN.c;  //clr
-	OUT.wp.w = saturate(fogParams.x * (OUT.p.z - fogParams.y) * fogParams.w);
 	return OUT;
 }
 
@@ -100,7 +98,6 @@ VOut diffuse_vs(VIn IN,
 float4 diffuse_ps(PIn IN,
 	uniform float3 ambient,  uniform float3 lightDif0,  uniform float3 lightSpec0,
 	uniform float4 matDif,   uniform float4 matSpec,	uniform float matShininess,
-	uniform float3 fogColor,
 	uniform float4 lightPos0,  uniform float3 camPos,
 	uniform float4 invSMSize,  uniform float4x4 iTWMat,
 
@@ -126,7 +123,6 @@ float4 diffuse_ps(PIn IN,
 	float3 specC = specular * lightSpec0 * matSpec.rgb;
 	float3 clrSUM = diffuseTex.rgb * ambient + diffC + specC;
  
-	clrSUM = lerp(clrSUM, fogColor, /*IN.fogVal*/IN.wp.w);
 	//return float4(normal, 1);  // test
 	//return IN.c;  // test
 	return float4(clrSUM, diffuseTex.a /* matDif.a*/);
@@ -138,7 +134,6 @@ float4 diffuse_ps_env(PIn IN,
 	uniform float4 envPars,
 	uniform float3 ambient,  uniform float3 lightDif0,  uniform float3 lightSpec0,
 	uniform float4 matDif,   uniform float4 matSpec,	uniform float matShininess,
-	uniform float3 fogColor,
 	uniform float4 lightPos0,  uniform float3 camPos,
 	uniform float4 invSMSize,  uniform float4x4 iTWMat,
 
@@ -166,7 +161,6 @@ float4 diffuse_ps_env(PIn IN,
 	float3 clrSUM = diffuseTex.rgb * ambient + diffC + specC;
  
 	float3 clrE = envPars.x * clrSUM + envPars.y * envTex.rgb;
-	clrE = lerp(clrE, fogColor, /*IN.fogVal*/IN.wp.w);
 	//return float4(normal, 1);  // test
 	return float4(clrE, diffuseTex.a);
 }
@@ -177,7 +171,6 @@ float4 diffuse_ps_env(PIn IN,
 ///-----------------------------------------------------------------------------------------------------------------
 VOut diffuse_sh_vs(VIn IN,
 	uniform float4x4 wMat,  uniform float4x4 wvpMat,
-	uniform float4 fogParams,
 		out float4 oLightPosition0	: TEXCOORD5,
 		out float4 oLightPosition1	: TEXCOORD6,
 		out float4 oLightPosition2	: TEXCOORD7,
@@ -190,7 +183,6 @@ VOut diffuse_sh_vs(VIn IN,
 	OUT.p = mul(wvpMat, IN.p);	OUT.uv.z = OUT.p.z;
 	OUT.n = IN.n;  OUT.t = IN.t;  OUT.b = cross(IN.t, IN.n);
 	OUT.c = IN.c;  //clr
-	OUT.wp.w = saturate(fogParams.x * (OUT.p.z - fogParams.y) * fogParams.w);
 
 	oLightPosition0 = mul(texWVPMat0, IN.p);  // pos in light space
 	oLightPosition1 = mul(texWVPMat1, IN.p);
@@ -223,7 +215,6 @@ float4 diffuse_sh_ps(PIn IN,
 
 	uniform float3 ambient,  uniform float3 lightDif0,  uniform float3 lightSpec0,
 	uniform float4 matDif,   uniform float4 matSpec,	uniform float matShininess,
-	uniform float3 fogColor,
 	uniform float4 lightPos0,  uniform float3 camPos,
 	uniform float4 invSMSize,  uniform float4x4 iTWMat,
 
@@ -279,7 +270,6 @@ float4 diffuse_sh_ps(PIn IN,
 	float3 clrSUM = diffuseTex.rgb * ambient + diffC * (0.25f + 0.75f * shadowing) + specC * shadowing;
 	//return float4(/*normalTex.xyz*/normal, 1);  // test
 	
-	clrSUM = lerp(clrSUM, fogColor, /*IN.fogVal*/IN.wp.w);
 	//return float4(normal, 1);  // test
 	//return IN.c;  // test
 	return float4(clrSUM, diffuseTex.a);
@@ -293,7 +283,6 @@ float4 diffuse_sh_a_ps(PIn IN,
 
 	uniform float3 ambient,  uniform float3 lightDif0,  uniform float3 lightSpec0,
 	uniform float4 matDif,   uniform float4 matSpec,	uniform float matShininess,
-	uniform float3 fogColor,
 	uniform float4 lightPos0,  uniform float3 camPos,
 	uniform float4 invSMSize,  uniform float4x4 iTWMat,
 
@@ -350,7 +339,6 @@ float4 diffuse_sh_a_ps(PIn IN,
 	float3 clrSUM = diffuseTex.rgb * ambient + diffC * (0.25f + 0.75f * shadowing) + specC * shadowing;
 	//return float4(/*normalTex.xyz*/normal, 1);  // test
 	
-	clrSUM = lerp(clrSUM, fogColor, /*IN.fogVal*/IN.wp.w);
 	//return float4(normal, 1);  // test
 	//return IN.c;  // test
 	return float4(clrSUM, diffuseTex.a);

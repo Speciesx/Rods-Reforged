@@ -55,9 +55,11 @@
 #include <OgreFileSystem.h>
 #include <OgreHighLevelGpuProgramManager.h>
 #include <OgreScriptCompiler.h>
+#include "CgSceneFog.h"
 #include "CgToGlsl.h"
 #include "D3D11ShaderFix.h"
 #include "FfpFragmentFix.h"
+#include "SceneFog.h"
 #include <cstring>
 #include <regex>
 #include <map>
@@ -456,6 +458,8 @@ void ContentManager::resourceGroupScriptingEnded(const Ogre::String& groupName)
             return true;
         },
         GetCgViaGlslVersion());
+
+    SceneFog::AttachToMaterials(groupName);
 }
 
 /// In the order in which they must be parsed
@@ -576,7 +580,7 @@ static void ConvertCgProgramsForGL(Ogre::ConcreteNodeList& nodes, const Ogre::St
         {
             Ogre::DataStreamPtr stream = Ogre::ResourceGroupManager::getSingleton().openResource(source, group);
             const Ogre::String cgSource = stream->getAsString();
-            res = RoR::CgToGlsl::Translate(cgSource, entry, fp, glslVersion);
+            res = RoR::CgToGlsl::Translate(fp ? RoR::CgSceneFog::AddTo(cgSource, RoR::CgSceneFog::DEPTH_GLSL) : cgSource, entry, fp, glslVersion);
             if (res.ok && vp)
             {
                 g_cg_original_sources[progName] = std::make_pair(cgSource, entry);
@@ -870,7 +874,13 @@ bool ContentManager::handleEvent(ScriptCompiler *compiler, ScriptCompilerEvent *
                     DataStreamPtr stream = ResourceGroupManager::getSingleton().openResource(progEvent->mSource, progEvent->mResourceGroup);
                     Ogre::String text = stream->getAsString();
                     if (isCg)
+                    {
+                        if (progEvent->mProgramType == GPT_FRAGMENT_PROGRAM)
+                        {
+                            text = RoR::CgSceneFog::AddTo(text, RoR::CgSceneFog::DEPTH_HLSL);
+                        }
                         text = RoR::D3D11ShaderFix::CgToHlsl(text);
+                    }
                     prog->setSource(RoR::D3D11ShaderFix::FixSignatures(text));
                 }
                 catch (Ogre::Exception&)

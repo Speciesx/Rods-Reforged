@@ -52,6 +52,7 @@ void main_fp(
 		uniform sampler2D refractMap
 		)
 {
+	// RoR: No fog here (see CgSceneFog.h), the reflection and refraction already lie in it
 	// Randomly chosen offset for y noise sample
 	float3 yoffset = float3(0.31, 0.58, 0.23);
 	float2 distort;
@@ -86,6 +87,7 @@ void main_simplerfp(
 		uniform sampler2D reflectMap
 		)
 {
+	// RoR: No fog here (see CgSceneFog.h), the reflection and refraction already lie in it
 	// Randomly chosen offset for y noise sample
 	float3 yoffset = float3(0.31, 0.58, 0.23);
 	float2 distort;
