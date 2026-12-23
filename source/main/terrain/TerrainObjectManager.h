@@ -102,6 +102,7 @@ public:
     void           LoadPredefinedActors();
     bool           HasPredefinedActors() { return m_has_predefined_actors; };
     bool           UpdateTerrainObjects(float dt);
+    float          GetViewDistance() const { return m_view_distance; }
     void           RefreshRailTracks();  //!< Tells the roads where they run across rails; call `ProceduralManager::updateJunctions()` afterwards
     void           ClearRoads();         //!< Leaves out grass and trees of the .tobj files where procedural roads are
     void           BakeStaticObjects();                     //!< Batches the plain .tobj meshes into StaticGeometry (gfx_static_objects)
@@ -204,9 +205,15 @@ protected:
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
     std::vector<Forests::PagedGeometry*> m_map_vegetation; //!< Also in `m_paged_geometry`: grass and trees spread by density maps
 
-    void           AddTreeRange(Forests::PagedGeometry* geom); //!< Once it has all its detail levels
+    struct TreeRanges
+    {
+        Forests::PagedGeometry* geom;
+        std::vector<float>      ranges; //!< How far each detail level reaches in the game, meters
+    };
+    void           AddTreeRanges(Forests::PagedGeometry* geom); //!< Once it has all its detail levels
+    static void    ScaleTreeRanges(TreeRanges const& tree, float factor);
     void           SetViewDistance(float factor);
-    std::vector<std::pair<Forests::PagedGeometry*, float>> m_tree_ranges; //!< How far trees are visible in the game, meters
+    std::vector<TreeRanges>              m_tree_ranges;
     float                                m_view_distance = 1.f; //!< See `sim_editor_view_distance`
 
     struct MapTree //!< One with a collision mesh

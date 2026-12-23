@@ -358,7 +358,7 @@ void TerrainObjectManager::ProcessTree(
     {
         geom->addDetailLevel<ImpostorPage>(max, max / 10);
     }
-    this->AddTreeRange(geom);
+    this->AddTreeRanges(geom);
 
     TreeLoader2D *treeLoader = new TreeLoader2D(geom, TBounds(0, 0, mapsizex, mapsizez));
     treeLoader->setMinimumScale(scalefrom);
@@ -1430,11 +1430,24 @@ void TerrainObjectManager::UpdateRoads(float dt)
     }
 }
 
-void TerrainObjectManager::AddTreeRange(Forests::PagedGeometry* geom)
+void TerrainObjectManager::AddTreeRanges(Forests::PagedGeometry* geom)
 {
-    Forests::GeometryPageManager* farthest = geom->getDetailLevels().back();
-    m_tree_ranges.push_back({ geom, farthest->getFarRange() });
-    farthest->setFarRange(farthest->getFarRange() * m_view_distance);
+    TreeRanges tree = { geom, {} };
+    for (Forests::GeometryPageManager* level : geom->getDetailLevels()) { tree.ranges.push_back(level->getFarRange()); }
+    m_tree_ranges.push_back(tree);
+    ScaleTreeRanges(tree, m_view_distance);
+}
+
+void TerrainObjectManager::ScaleTreeRanges(TreeRanges const& tree, float factor)
+{
+    size_t i = 0;
+    float near_range = 0.f;
+    for (Forests::GeometryPageManager* level : tree.geom->getDetailLevels())
+    {
+        level->setNearRange(near_range);
+        near_range = tree.ranges[i++] * factor;
+        level->setFarRange(near_range);
+    }
 }
 
 void TerrainObjectManager::SetViewDistance(float factor)
@@ -1443,11 +1456,8 @@ void TerrainObjectManager::SetViewDistance(float factor)
         return;
 
     m_view_distance = factor;
-    for (auto const& tree_range : m_tree_ranges)
-    {
-        tree_range.first->getDetailLevels().back()->setFarRange(tree_range.second * factor);
-    }
-    // Objects may be limited by the map or by their definition
+    for (TreeRanges const& tree : m_tree_ranges) { ScaleTreeRanges(tree, factor); }
+    // Objects may be limited by the map or by their definition. Their LODs: see `GfxScene::UpdateScene()`
     App::GetCameraManager()->GetCamera()->setUseRenderingDistance(factor <= 1.f);
 }
 
@@ -1829,7 +1839,7 @@ void TerrainObjectManager::CreatePaintedVegetation()
     m_painted_vegetation->setBounds(bounds);
     m_painted_vegetation->addDetailLevel<BatchPage>(batch_range, 50.f);
     m_painted_vegetation->addDetailLevel<ImpostorPage>(impostor_range, 50.f);
-    this->AddTreeRange(m_painted_vegetation);
+    this->AddTreeRanges(m_painted_vegetation);
 
     m_painted_tree_loader = new TreeLoader2D(m_painted_vegetation, bounds);
     m_painted_tree_loader->setMinimumScale(MIN_TREE_SCALE); // Range of the stored scale

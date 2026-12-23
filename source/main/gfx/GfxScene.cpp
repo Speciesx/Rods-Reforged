@@ -247,8 +247,9 @@ void GfxScene::UpdateScene(float dt)
         || App::GetGameContext()->GetActorManager()->IsSimulationPaused();
     Ogre::ControllerManager::getSingleton().setTimeFactor(paused ? 0.f : 1.f);
 
-    // LOD range factor: mesh and material LOD distances (gfx_lod_range)
-    App::GetCameraManager()->GetCamera()->setLodBias(Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f));
+    // LOD range factor: mesh and material LOD distances (gfx_lod_range). OGRE compares squared distances
+    const float view_distance = App::GetGameContext()->GetTerrain()->getObjectManager()->GetViewDistance();
+    App::GetCameraManager()->GetCamera()->setLodBias(Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f) * view_distance * view_distance);
 
     this->UpdateHeatHaze();
 

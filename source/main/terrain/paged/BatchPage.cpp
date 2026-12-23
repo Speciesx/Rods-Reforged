@@ -184,7 +184,7 @@ void BatchPage::setFade(bool enabled, Real visibleDist, Real invisibleDist)
 		return;
 
 	//If fade status has changed...
-	if (m_bFadeEnabled != enabled)
+	if (m_bFadeEnabled != enabled || (enabled && (m_fVisibleDist != visibleDist || m_fInvisibleDist != invisibleDist)))
 	{
 		m_bFadeEnabled = enabled;
 
