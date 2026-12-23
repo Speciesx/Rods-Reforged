@@ -48,6 +48,7 @@ static const int           SPLINECAM_DRAW_RESOLUTION = 200;
 static const int           DEFAULT_INTERNAL_CAM_PITCH = -15;
 static const float         TRANS_SPEED = 50.f;
 static const float         ROTATE_SPEED = 100.f;
+static const float         MAX_GLIDE_DISTANCE = 100.f; //!< In meters
 
 bool intersectsTerrain(Vector3 a, Vector3 b) // internal helper
 {
@@ -943,9 +944,16 @@ void CameraManager::CameraBehaviorOrbitUpdate()
         desiredPosition.y = std::max(h, desiredPosition.y);
     }
 
-    if (m_cam_look_at_last == Vector3::ZERO)
+    if (m_cam_look_at_last == Vector3::ZERO) // There's something new to look at
     {
         m_cam_look_at_last = m_cam_look_at;
+
+        // Glide to things nearby, but don't fly across the map
+        if (this->GetCameraNode()->getPosition().squaredDistance(desiredPosition) > MAX_GLIDE_DISTANCE * MAX_GLIDE_DISTANCE)
+        {
+            this->GetCameraNode()->setPosition(desiredPosition);
+            m_cam_look_at_smooth_last = m_cam_look_at;
+        }
     }
     if (m_cam_look_at_smooth == Vector3::ZERO)
     {
@@ -954,14 +962,6 @@ void CameraManager::CameraBehaviorOrbitUpdate()
     if (m_cam_look_at_smooth_last == Vector3::ZERO)
     {
         m_cam_look_at_smooth_last = m_cam_look_at_smooth;
-    }
-
-    if (m_cam_is_jump_requested)
-    {
-        m_cam_is_jump_requested = false;
-        m_cam_look_at_last = m_cam_look_at;
-        m_cam_look_at_smooth_last = m_cam_look_at;
-        this->GetCameraNode()->setPosition(desiredPosition);
     }
 
     Vector3 camDisplacement = m_cam_look_at - m_cam_look_at_last;
