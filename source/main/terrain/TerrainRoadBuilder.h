@@ -66,7 +66,7 @@ public:
     TerrainRoadBuilder(TerrainEditHistory& history, TerrainBrush& brush, TerrainSculptor& sculptor, TerrainTreePainter& tree_painter):
         TerrainTool(history, brush), m_sculptor(sculptor), m_tree_painter(tree_painter) { this->SetRailMode(true); this->SetRailClass(m_rail_class); this->SetRailMode(false); }
 
-    /// Of new points. Selecting a road loads its own
+    /// Of new points. A selected road shows its own, new roads get those from before
     struct Settings
     {
         static constexpr float RAIL_HALF_WIDTH = 2.f; //!< Of the ballast on the ground
@@ -305,6 +305,7 @@ private:
     Handle FindRailwayEnd(Ogre::Vector3 const& position) const;
     void JoinWithTurnout(); //!< The current track ends in the side of `m_join_road`
     void UpdateRailPreview(TerrainEditorInput const& input);
+    Settings GetNewRoadSettings() const;
     ProceduralObjectPtr MakeNewRoad() const; //!< Without points, with the settings
     bool CanBranchOff(TerrainEditorInput const& input) const { return !m_is_building && m_road && m_selected_piece > 0 && !input.shift && input.cursor_valid && !this->IsMouseOnRoad(); }
     ProceduralObjectPtr MakeBranch(Ogre::Vector3 const& cursor) const; //!< Road from `m_branch_start`
@@ -388,6 +389,8 @@ private:
     Turnout             m_branch_turnout;             //!< Railways
 
     Settings            m_applied_settings;           //!< Of `m_road`
+    Settings            m_new_road_settings;          //!< While `settings` are those of a selected road
+    bool                m_has_loaded_settings = false;
     bool                m_builds_at_front = false;
     bool                m_is_building = false;        //!< A click on the terrain adds a point to `m_road`
     int                 m_selected_piece = -1;        //!< Of `m_road`; the point it leads to

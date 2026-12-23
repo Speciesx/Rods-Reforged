@@ -972,14 +972,20 @@ std::vector<TerrainRoadBuilder::Segment> TerrainRoadBuilder::GetMouthSegments(Pr
 void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
 {
     m_preview = Preview();
+    if (this->CanBranchOff(input))
+    {
+        const Settings shown_settings = settings;
+        settings = this->GetNewRoadSettings();
+        if (m_is_rail_mode)
+            this->UpdateRailPreview(input);
+        else
+            this->UpdateBranchPreview(input);
+        settings = shown_settings;
+        return;
+    }
     if (m_is_rail_mode)
     {
         this->UpdateRailPreview(input);
-        return;
-    }
-    if (this->CanBranchOff(input))
-    {
-        this->UpdateBranchPreview(input);
         return;
     }
     const bool is_on_terrain = input.cursor_valid && !this->IsMouseOnRoad();
@@ -1057,6 +1063,20 @@ void TerrainRoadBuilder::ShowMouth(ProceduralObjectPtr const& main, ProceduralOb
     const std::vector<Segment> surface = GetMouthSegments(mouth);
     m_preview.segments = CutSegments(m_preview.segments, is_road_start ? mouth.road_cut : 0.f, is_road_start ? 0.f : mouth.road_cut);
     m_preview.segments.insert(m_preview.segments.end(), surface.begin(), surface.end());
+}
+
+TerrainRoadBuilder::Settings TerrainRoadBuilder::GetNewRoadSettings() const
+{
+    if (!m_has_loaded_settings)
+        return settings;
+
+    Settings result = m_new_road_settings;
+    if (m_is_rail_mode) // Never those of the selected track
+    {
+        result.curve_radius = settings.curve_radius;
+        result.has_transitions = settings.has_transitions;
+    }
+    return result;
 }
 
 ProceduralObjectPtr TerrainRoadBuilder::MakeNewRoad() const
@@ -1243,6 +1263,7 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
     {
         if (!m_is_building)
         {
+            this->FinishRoad(); // The last one
             m_road = this->MakeNewRoad();
             m_builds_at_front = false;
             m_is_building = true;
@@ -1365,11 +1386,19 @@ void TerrainRoadBuilder::SelectRoad(ProceduralObjectPtr road, int point)
     m_is_building = false;
     m_builds_at_front = false;
     m_selected_piece = -1;
+    if (!m_has_loaded_settings)
+    {
+        m_new_road_settings = settings;
+        m_has_loaded_settings = true;
+    }
 
     // The first point has no piece leading to it
     ProceduralPointPtr source = road->points[Ogre::Math::Clamp(point, std::min(1, road->getNumPoints() - 1), road->getNumPoints() - 1)];
     settings.type = source->type;
-    settings.pillars = source->pillartype != 0;
+    // Without any bridge the road doesn't say whether it should have pillars
+    const bool can_have_pillars = !IsOnGround(source->type) || source->type == RoadType::ROAD_AUTOMATIC || source->bridge_height > 0.f;
+    settings.pillars = can_have_pillars ? source->pillartype != 0 : m_new_road_settings.pillars;
+    settings.pillars |= m_is_rail_mode; // Has no such option
     settings.auto_bridges = source->bridge_height > 0.f;
     if (settings.auto_bridges) { settings.bridge_height = source->bridge_height; }
     settings.collision = road->collision_enabled;
@@ -1381,11 +1410,10 @@ void TerrainRoadBuilder::SelectRoad(ProceduralObjectPtr road, int point)
         settings.border_width = source->bwidth;
         settings.border_height = source->bheight;
     }
-    if (source->curve_radius > 0.f) // Else it's from a map; what is added to it becomes round
+    if (source->curve_radius > 0.f && !m_is_rail_mode) // Else it's from a map; what is added to it becomes round
     {
         settings.curve_radius = source->curve_radius;
     }
-    if (m_is_rail_mode) { settings.has_transitions = source->has_transitions; }
     m_applied_settings = settings;
 }
 
@@ -1749,6 +1777,8 @@ void TerrainRoadBuilder::DeleteRoad()
 void TerrainRoadBuilder::FinishRoad()
 {
     this->EndStroke();
+    settings = this->GetNewRoadSettings();
+    m_has_loaded_settings = false;
     m_road = ProceduralObjectPtr();
     m_start = TrackEnd();
     m_is_building = false;
@@ -2857,7 +2887,10 @@ bool TerrainRoadBuilder::PressRail(TerrainEditorInput const& input, bool is_dese
     if (!m_is_building)
     {
         if (has_end)
+        {
+            this->FinishRoad();
             this->StartRailway(m_track_end);
+        }
         else if (m_hovered_object)
         {
             const TerrainEditorObjectPtr object = m_hovered_object;
@@ -2865,7 +2898,10 @@ bool TerrainRoadBuilder::PressRail(TerrainEditorInput const& input, bool is_dese
             m_selected_object = object;
         }
         else if (!m_hovered_point.road && !m_hovered_piece.road && !is_deselected)
+        {
+            this->FinishRoad();
             this->StartRailway({ input.cursor + Vector3(0.f, RAIL_HEIGHT, 0.f), Vector3::ZERO });
+        }
         else
             return m_hovered_point.road == nullptr && m_hovered_piece.road == nullptr;
         return true;
