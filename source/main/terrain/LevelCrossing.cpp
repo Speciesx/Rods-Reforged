@@ -78,14 +78,49 @@ static float GetLineDistance(Vector2 const& a, Vector2 const& a_end, Vector2 con
     return std::min({ GetPointDistance(a, b, b_end), GetPointDistance(a_end, b, b_end), GetPointDistance(b, a, a_end), GetPointDistance(b_end, a, a_end) });
 }
 
-static bool IsOnGround(ProceduralBlock const& block)
-{
-    return block.type != RoadType::ROAD_BRIDGE && block.type != RoadType::ROAD_MONORAIL;
-}
-
 static float GetHalfWidth(ProceduralBlock const& block)
 {
     return block.width * 0.5f + block.bwidth;
+}
+
+/// The parts of a track near the crossing which lie in the same plane
+static void AddPartsInPlane(RailTrack const& track, LevelCrossing const& crossing, std::vector<RailTrack>& parts)
+{
+    static const float STEP = 5.f;
+
+    RailTrack part;
+    auto finish = [&]()
+    {
+        if (part.size() > 1) { parts.push_back(part); }
+        part.clear();
+    };
+    auto is_in_plane = [&crossing](Vector3 const& point)
+    {
+        return Flat(point).distance(crossing.center) < MAX_LENGTH + STEP && std::abs(point.y - crossing.GetHeight(Flat(point))) < MAX_TRACK_DIFFERENCE;
+    };
+    for (size_t i = 1; i < track.size(); i++)
+    {
+        const Vector3 a = track[i - 1], b = track[i];
+        if (GetPointDistance(crossing.center, Flat(a), Flat(b)) > MAX_LENGTH)
+        {
+            finish();
+            continue;
+        }
+        const int steps = std::max(1, static_cast<int>(std::ceil(a.distance(b) / STEP)));
+        for (int k = 0; k < steps; k++)
+        {
+            const Vector3 start = a + (b - a) * (static_cast<float>(k) / steps), end = a + (b - a) * (static_cast<float>(k + 1) / steps);
+            if (!is_in_plane(start) || !is_in_plane(end))
+            {
+                finish();
+                continue;
+            }
+            if (part.empty()) { part.push_back(start); }
+            else if (k > 0) { part.pop_back(); } // Still the same straight piece
+            part.push_back(end);
+        }
+    }
+    finish();
 }
 
 /// Tracks near the crossing, at the same height
@@ -181,7 +216,12 @@ public:
                     const float sine = std::abs((b - a).crossProduct(d - c)) / (length * c.distance(d));
                     if (sine > MIN_ANGLE_SINE)
                     {
-                        m_places.push_back({ along + length * part, Ogre::Math::lerp(track[k - 1].y, track[k].y, track_part) });
+                        Place place;
+                        place.along = along + length * part;
+                        place.height = Ogre::Math::lerp(track[k - 1].y, track[k].y, track_part);
+                        place.position = c + (d - c) * track_part;
+                        place.slope = (d - c) * ((track[k].y - track[k - 1].y) / (d - c).squaredLength());
+                        m_places.push_back(place);
                     }
                 }
             }
@@ -203,7 +243,11 @@ public:
     }
 
 private:
-    struct Place { float along, height; };
+    struct Place
+    {
+        float   along, height;
+        Vector2 position, slope; //!< See `LevelCrossing`
+    };
 
     float GetHeight(float along) const
     {
@@ -218,15 +262,12 @@ private:
         if (raise > MAX_RAISE || raise < -MAX_LOWERING)
             return false;
 
-        std::vector<RailTrack> tracks;
-        for (RailTrack const& track : m_tracks)
-        {
-            const bool has_same_height = std::all_of(track.begin(), track.end(),
-                [&place](Vector3 const& point) { return std::abs(point.y - place.height) < MAX_TRACK_DIFFERENCE; });
-            if (has_same_height) { tracks.push_back(track); }
-        }
-
         crossing.height = place.height;
+        crossing.center = place.position;
+        crossing.slope = place.slope;
+        std::vector<RailTrack> tracks;
+        for (RailTrack const& track : m_tracks) { AddPartsInPlane(track, crossing, tracks); }
+
         crossing.start = crossing.end = place.along;
         while (IsNearTrack(ProceduralJunction::GetBlockAt(m_road, crossing.start), tracks))
         {
@@ -252,15 +293,20 @@ private:
         {
             const float start = along;
             along += Flat(m_road[i].position).distance(Flat(m_road[i - 1].position));
-            if (start < crossing.end && along > crossing.start && !(IsOnGround(m_road[i - 1]) && IsOnGround(m_road[i])))
+            if (start < crossing.end && along > crossing.start && !(IsOnGround(m_road[i - 1].type) && IsOnGround(m_road[i].type)))
                 return false;
         }
 
         if (tracks.empty())
             return false;
 
-        crossing.start_offset = place.height - this->GetHeight(crossing.start);
-        crossing.end_offset = place.height - this->GetHeight(crossing.end);
+        auto get_offset = [&](float along)
+        {
+            const Vector3 position = ProceduralJunction::GetBlockAt(m_road, along).position;
+            return crossing.GetHeight(Flat(position)) - position.y;
+        };
+        crossing.start_offset = get_offset(crossing.start);
+        crossing.end_offset = get_offset(crossing.end);
 
         const Vector2 center = Flat(ProceduralJunction::GetBlockAt(m_road, (crossing.start + crossing.end) * 0.5f).position);
         const float radius = (crossing.end - crossing.start) * 0.5f + GetHalfWidth(ProceduralJunction::GetBlockAt(m_road, place.along));
@@ -318,7 +364,7 @@ private:
             direction.normalise();
             const Vector3 right = direction.crossProduct(Vector3::UNIT_Y);
             Vector3 position = block.position + right * (block.width * 0.5f + SIGN_SIDE);
-            position.y = crossing.height;
+            position.y = crossing.GetHeight(Flat(position));
             crossing.signs.push_back({ position, direction });
         }
     }
@@ -370,18 +416,21 @@ void LevelCrossings::Apply(std::vector<LevelCrossing> const& crossings, std::vec
 
         float offset = 0.f;
         float level = 0.f; // 1 = like the rails, 0 = as the road was built
+        Vector2 slope = Vector2::ZERO;
         for (size_t i = 0; i < crossings.size(); i++)
         {
             LevelCrossing const& c = crossings[i];
+            slope = c.slope;
             if (along >= c.start - TOLERANCE && along <= c.end + TOLERANCE)
             {
-                offset = c.height - block.position.y;
+                offset = c.GetHeight(Flat(block.position)) - block.position.y;
                 level = 1.f;
             }
             else if (along > c.end && i + 1 < crossings.size() && crossings[i + 1].ramp_start <= c.end && along < crossings[i + 1].start)
             {
                 const float part = Smooth((along - c.end) / (crossings[i + 1].start - c.end));
                 offset = Ogre::Math::lerp(c.end_offset, crossings[i + 1].start_offset, part);
+                slope = Ogre::Math::lerp(c.slope, crossings[i + 1].slope, part);
                 level = 1.f;
             }
             else if (along > c.ramp_start && along < c.start && !(i > 0 && c.ramp_start <= crossings[i - 1].end))
@@ -403,8 +452,11 @@ void LevelCrossings::Apply(std::vector<LevelCrossing> const& crossings, std::vec
         block.position.y += offset;
         Vector3 across = block.rotation * Vector3::UNIT_Z;
         across.y = 0.f;
-        const Ogre::Quaternion upright = Vector3::UNIT_Z.getRotationTo(across.normalisedCopy(), Vector3::UNIT_Y);
-        block.rotation = Ogre::Quaternion::nlerp(level, block.rotation, upright, /*shortestPath:*/true);
+        across.normalise();
+        const Ogre::Quaternion upright = Vector3::UNIT_Z.getRotationTo(across, Vector3::UNIT_Y);
+        across.y = slope.dotProduct(Flat(across)); // As the rails run up or down
+        const Ogre::Quaternion tilted = (upright * Vector3::UNIT_Z).getRotationTo(across.normalisedCopy()) * upright;
+        block.rotation = Ogre::Quaternion::nlerp(level, block.rotation, tilted, /*shortestPath:*/true);
         if (block.type != RoadType::ROAD_FLAT)
         {
             block.bheight *= 1.f - level; // A kerb would be in the way of the trains
@@ -416,7 +468,7 @@ void LevelCrossings::Describe(std::vector<LevelCrossing> const& crossings, std::
 {
     for (LevelCrossing const& c : crossings)
     {
-        description.insert(description.end(), { c.start, c.end, c.ramp_start, c.ramp_end, c.height, c.start_offset, c.end_offset });
+        description.insert(description.end(), { c.start, c.end, c.ramp_start, c.ramp_end, c.height, c.center.x, c.center.y, c.slope.x, c.slope.y, c.start_offset, c.end_offset });
         for (RailGroove const& groove : c.grooves)
         {
             for (Vector2 const& corner : groove.corners) { description.insert(description.end(), { corner.x, corner.y }); }

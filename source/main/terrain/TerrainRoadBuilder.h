@@ -24,8 +24,11 @@
 #include "TerrainEditorTool.h"
 #include "ProceduralJunction.h"
 #include "ProceduralManager.h"
+#include "RailFinder.h"
+#include "RailTrack.h"
 #include "TerrainSculptor.h"
 
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -48,6 +51,7 @@ public:
         int           point_index;  //!< The point it leads to
         Ogre::Vector3 start_side, end_side; //!< From the centre line to the edge; not parallel in a bend
         bool          is_automatic_bridge = false;
+        bool          is_railway = false;
 
         float GetDistance(float x, float z) const; //!< From the edge of the road, negative on it
     };
@@ -56,17 +60,20 @@ public:
     static constexpr float TREE_CLEARANCE = 1.f; //!< Between the edge of a road and a trunk
 
     TerrainRoadBuilder(TerrainEditHistory& history, TerrainBrush& brush, TerrainSculptor& sculptor, TerrainTreePainter& tree_painter):
-        TerrainTool(history, brush), m_sculptor(sculptor), m_tree_painter(tree_painter) {}
+        TerrainTool(history, brush), m_sculptor(sculptor), m_tree_painter(tree_painter) { this->SetRailMode(true); this->SetRailClass(m_rail_class); this->SetRailMode(false); }
 
     /// Of new points. Selecting a road loads its own
     struct Settings
     {
+        static constexpr float RAIL_HALF_WIDTH = 2.f; //!< Of the ballast on the ground
+
         RoadType type = RoadType::ROAD_FLAT;
         bool     pillars = true;          //!< Bridges and monorails
         float    width = 10.f;
         float    border_width = 1.4f;
         float    border_height = 0.2f;
-        float    curve_radius = 15.f;     //!< Of all bends, also over hills
+        float    curve_radius = 15.f;     //!< Of all bends, also over hills. Railways: of the next pieces
+        bool     has_transitions = true;  //!< Railways, of the next pieces
 
         /// Else the inner edge of the road would fold
         float GetMinRadius() const { return width * 0.5f + border_width; }
@@ -78,6 +85,20 @@ public:
     bool     limit_slope = false;     //!< New and moved points get a height at which the road isn't steeper than this, cutting into hills or on a bank
     float    max_slope = 0.12f;
     bool     fit_ground = true;       //!< Raise or cut the ground so that roads neither float nor run through it
+
+    /// Railways are laid like roads, but each piece goes on smoothly from the end of the last one
+    enum class RailClass { MAIN, BRANCH, INDUSTRIAL };
+    struct RailLimits { float min_radius, max_slope; };
+    static RailLimits GetRailLimits(RailClass rail_class);
+    RailClass GetRailClass() const { return m_rail_class; }
+    void SetRailClass(RailClass rail_class); //!< The settings start at its limits
+    void SetRailMode(bool is_rail_mode); //!< Has its own settings; the tool only sees roads or only railways
+    bool IsRailMode() const { return m_is_rail_mode; }
+
+    /// In the selected piece of a railway, if there's a straight part which is long enough. Then building starts at its third end
+    bool CanPlaceTurnout() const { return m_is_rail_mode && m_road && m_selected_piece > 0; }
+    bool PlaceTurnout(bool to_left, bool is_reversed);
+    std::function<void(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation)> place_object; //!< Undoable
 
     /// Left click on an end: build on from there; on the terrain: next point; on the road: select the piece between two points.
     /// Dragging moves a point, Shift+click removes it, a double click on the road inserts one.
@@ -142,8 +163,19 @@ public:
         bool                 is_too_steep = false;
         float                slope = 0.f; //!< Of the new piece
         bool                 snaps = false; //!< Connects to the end or side of another road
+        std::vector<Ogre::Vector3> refused; //!< Railways: the way to the mouse, if it needs a tighter curve than allowed
+        float                refused_radius = 0.f;
     };
     Preview const& GetPreview() const { return m_preview; }
+
+    /// Of a rail piece or of rails in a building, which a railway can connect to
+    struct TrackEnd
+    {
+        Ogre::Vector3 position = Ogre::Vector3::ZERO;
+        Ogre::Vector3 direction = Ogre::Vector3::ZERO; //!< Outwards, zero if there's none
+    };
+    std::vector<TrackEnd> const& GetTrackEnds() const { return m_track_ends; } //!< Which are free
+    TrackEnd const& GetHoveredTrackEnd() const { return m_track_end; }
 
 private:
     struct RoadState
@@ -194,6 +226,8 @@ private:
     /// The current road takes over the other one
     void Merge(RoadState const& before, bool at_front, Handle const& other_end, bool is_same_point);
 
+    std::vector<ProceduralObjectPtr> GetVisibleRoads() const; //!< Roads or railways
+    float GetHeightAboveGround() const;
     std::vector<ProceduralObjectPtr> GetRoads() const; //!< Also the current one if it has only one point yet; left like that it's no road
     void UpdateHandles();
     void UpdateHover(TerrainEditorInput const& input);
@@ -209,6 +243,20 @@ private:
         Ogre::Vector3       position = Ogre::Vector3::ZERO; //!< On the centre line
         float               half_width = 0.f;
     };
+    void UpdateTrackEnds();
+    std::vector<WorldRailEnd> FindEndsInObject(TerrainEditorObjectPtr const& object);
+    TrackEnd FindTrackEnd(TerrainEditorInput const& input) const;
+    Ogre::Vector2 GetTrackHeading(ProceduralObjectPtr const& road, bool at_front) const; //!< Zero if any is possible
+    struct Extension
+    {
+        bool             is_possible = false;
+        bool             is_wanted_target = false;
+        std::vector<int> points; //!< The new ones
+    };
+    Extension ExtendRailway(ProceduralObjectPtr road, bool at_front, Ogre::Vector3 const& target, Ogre::Vector3 const& target_heading = Ogre::Vector3::ZERO) const;
+    void UpdateRailPreview(TerrainEditorInput const& input);
+    bool PressRail(TerrainEditorInput const& input, bool is_deselected);
+    void StartRailway(TrackEnd const& start);
     JunctionTarget FindJunctionTarget(TerrainEditorInput const& input) const;
     /// `main` is empty if there can't be a junction. `ignored_piece`: the one which would join, if it's the same road
     static JunctionTarget GetPlaceOnRoad(ProceduralObjectPtr const& main, Ogre::Vector3 const& position, int ignored_piece = -1);
@@ -257,6 +305,22 @@ private:
     std::vector<ProceduralObjectPtr> m_edited_roads;
 
     ProceduralObjectPtr m_road;
+    RailClass           m_rail_class = RailClass::MAIN;
+    bool                m_is_rail_mode = false;
+    struct ModeSettings
+    {
+        Settings settings;
+        bool     limit_slope = false;
+        float    max_slope = 0.12f;
+    };
+    ModeSettings        m_other_settings;             //!< Of the other mode
+    TrackEnd            m_start;                      //!< Where `m_road` began, if it goes on from another track
+    std::vector<TrackEnd> m_track_ends;
+    std::map<std::string, std::vector<FoundRailEnd>> m_ends_in_meshes; //!< By name and size
+    Ogre::Vector3       m_mouse_position = Ogre::Vector3::ZERO;
+    TrackEnd            m_track_end;                  //!< Under the mouse
+    Ogre::Vector3       m_selected_place = Ogre::Vector3::ZERO; //!< Where the selected piece was clicked
+
     Settings            m_applied_settings;           //!< Of `m_road`
     bool                m_builds_at_front = false;
     bool                m_is_building = false;        //!< A click on the terrain adds a point to `m_road`

@@ -48,16 +48,19 @@ struct LevelCrossing
         Ogre::Vector3 direction; //!< In which those drive who should see it, horizontal
     };
 
-    float start = 0.f;        //!< Meters along the road; level from here
+    float start = 0.f;        //!< Meters along the road; like the rails from here
     float end = 0.f;          //!< ... to here
     float ramp_start = 0.f;   //!< Here the road leaves its own height; may be before its first point
     float ramp_end = 0.f;     //!< Here it's back
-    float height = 0.f;       //!< Top of the rails
+    float height = 0.f;       //!< Top of the rails at `center`
+    Ogre::Vector2 center = Ogre::Vector2::ZERO; //!< X, Z
+    Ogre::Vector2 slope = Ogre::Vector2::ZERO;  //!< Of the rails: height per meter along X and Z
     float start_offset = 0.f; //!< From the road's own height
     float end_offset = 0.f;
     std::vector<RailGroove> grooves;
     std::vector<Sign>       signs;
 
+    float GetHeight(Ogre::Vector2 const& place) const { return height + slope.dotProduct(place - center); }
     bool Contains(float along) const { return along > start && along < end; }
 };
 

@@ -337,6 +337,8 @@ void TObjParser::ProcessProceduralLine()
     else if (obj_name == "monorail"         ) { point.type = RoadType::ROAD_MONORAIL;  point.pillartype = 2; }
     else if (obj_name == "monorail2"        ) { point.type = RoadType::ROAD_MONORAIL;  point.pillartype = 0; }
     else if (obj_name == "bridge_no_pillars") { point.type = RoadType::ROAD_BRIDGE;    point.pillartype = 0; }
+    else if (obj_name == "rail"             ) { point.type = RoadType::ROAD_RAIL; }
+    else if (obj_name == "rail_transitions" ) { point.type = RoadType::ROAD_RAIL; point.has_transitions = true; }
     else                                      { point.type = RoadType::ROAD_AUTOMATIC; point.pillartype = 1; }
 
     // Optional; versions without them ignore them
@@ -694,6 +696,8 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
             case RoadType::ROAD_BOTH: type_str = "both"; break;
             case RoadType::ROAD_BRIDGE: type_str = (point->pillartype == 1) ? "bridge" : "bridge_no_pillars"; break;
             case RoadType::ROAD_MONORAIL: type_str = (point->pillartype == 2) ? "monorail" : "monorail2"; break;
+            case RoadType::ROAD_RAIL:
+            case RoadType::ROAD_RAIL_BRIDGE: type_str = point->has_transitions ? "rail_transitions" : "rail"; break;
             }
             if (point->curve_radius > 0.f || point->joined_half_width > 0.f || point->bridge_height > 0.f)
             {

@@ -71,6 +71,10 @@ TerrainEditor::TerrainEditor():
     m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
     m_river_builder = std::make_unique<TerrainRiverBuilder>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_tree_painter);
     m_sculptor->on_brush_finished = [this](TerrainSculptor::GroundChange const& get_change) { m_road_builder->FollowGround(get_change); };
+    m_road_builder->place_object = [this](std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation)
+    {
+        m_placer->PlaceObject(odef_name, position, rotation);
+    };
     m_river_builder->on_ground_changed = [this] { m_road_builder->UpdateAllBridges(); };
 }
 
@@ -271,6 +275,7 @@ void TerrainEditor::SetMode(TerrainEditorMode mode)
     m_mode = mode;
     m_is_select_requested = false;
     m_placer->rails = (mode == TerrainEditorMode::RAILS);
+    m_road_builder->SetRailMode(mode == TerrainEditorMode::RAILWAY);
     m_placer->vehicles = (mode == TerrainEditorMode::VEHICLES);
 }
 
@@ -295,7 +300,8 @@ TerrainTool* TerrainEditor::GetActiveTool() const
     case TerrainEditorMode::VEHICLES:
     case TerrainEditorMode::RAILS:   return m_placer.get();
     case TerrainEditorMode::TREES:   return m_tree_painter.get();
-    case TerrainEditorMode::ROADS:   return m_road_builder.get();
+    case TerrainEditorMode::ROADS:
+    case TerrainEditorMode::RAILWAY: return m_road_builder.get();
     default:                         return nullptr;
     }
 }
@@ -712,6 +718,8 @@ void TerrainEditor::WriteSeparateOutputFile()
                     case RoadType::ROAD_BOTH: type_str = "both"; break;
                     case RoadType::ROAD_BRIDGE: type_str = (point->pillartype == 1) ? "bridge" : "bridge_no_pillars"; break;
                     case RoadType::ROAD_MONORAIL: type_str = (point->pillartype == 2) ? "monorail" : "monorail2"; break;
+                    case RoadType::ROAD_RAIL:
+                    case RoadType::ROAD_RAIL_BRIDGE: type_str = point->has_transitions ? "rail_transitions" : "rail"; break;
                     }
 
                     Ogre::Matrix3 point_rot_matrix;

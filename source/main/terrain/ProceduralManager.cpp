@@ -155,6 +155,44 @@ static std::vector<Vector2> ComputeDirections(ProceduralObjectPtr const& po)
     return directions;
 }
 
+Vector2 ProceduralCorner::GetPlace(float distance, float& angle) const
+{
+    auto get_spiral_place = [this](float s) // Its curvature grows evenly
+    {
+        const float a = s * s / (2.f * radius * transition); // Series of the Fresnel integrals
+        return Vector2(s * (1.f - a * a / 10.f + a * a * a * a / 216.f), s * a * (1.f / 3.f - a * a / 42.f + a * a * a * a / 1320.f));
+    };
+    if (distance < transition)
+    {
+        angle = distance * distance / (2.f * radius * transition);
+        return get_spiral_place(distance);
+    }
+    const float spiral_angle = transition / (2.f * radius);
+    angle = spiral_angle + (distance - transition) / radius;
+    const Vector2 start = (transition > 0.f) ? get_spiral_place(transition) : Vector2::ZERO;
+    return start + Vector2(std::sin(angle) - std::sin(spiral_angle), std::cos(spiral_angle) - std::cos(angle)) * radius;
+}
+
+ProceduralCorner ProceduralCorner::Make(float turn, float radius, bool has_transitions)
+{
+    ProceduralCorner corner;
+    corner.turn = turn;
+    corner.radius = radius;
+    if (turn == 0.f || radius <= 0.f)
+        return corner;
+
+    if (!has_transitions)
+    {
+        corner.tangent = radius * std::tan(std::abs(turn) * 0.5f);
+        return corner;
+    }
+    corner.transition = std::min(Math::Clamp(radius * 0.15f, 20.f, 100.f), radius * std::abs(turn));
+    float angle;
+    const Vector2 middle = corner.GetPlace(corner.GetLength() * 0.5f, angle);
+    corner.tangent = middle.x + middle.y * std::tan(std::abs(turn) * 0.5f);
+    return corner;
+}
+
 std::vector<ProceduralCorner> ProceduralManager::ComputeCorners(ProceduralObjectPtr po)
 {
     static const float MIN_TURN = 0.005f; // Straight on
@@ -175,7 +213,7 @@ std::vector<ProceduralCorner> ProceduralManager::ComputeCorners(ProceduralObject
         corners[i].turn = std::atan2(from.crossProduct(to), from.dotProduct(to));
         if (std::abs(corners[i].turn) < MIN_TURN) { corners[i].turn = 0.f; }
         corners[i].turn = Math::Clamp(corners[i].turn, -MAX_TURN, MAX_TURN);
-        corners[i].tangent = radius * std::tan(std::abs(corners[i].turn) * 0.5f);
+        corners[i] = ProceduralCorner::Make(corners[i].turn, radius, po->points[i]->has_transitions);
     }
 
     const std::vector<ProceduralCorner> wanted = corners;
@@ -193,7 +231,9 @@ std::vector<ProceduralCorner> ProceduralManager::ComputeCorners(ProceduralObject
     {
         if (corners[i].turn != 0.f)
         {
-            corners[i].radius = corners[i].tangent / std::tan(std::abs(corners[i].turn) * 0.5f);
+            const float scale = corners[i].tangent / wanted[i].tangent;
+            corners[i].radius = wanted[i].radius * scale;
+            corners[i].transition = wanted[i].transition * scale;
         }
     }
     return corners;
@@ -254,8 +294,10 @@ static std::vector<BridgeSpan> FindBridges(ProceduralObjectPtr const& po, std::v
 static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
 {
     static const float ARC_STEP = Degree(6.f).valueRadians();
-    static const float SLOPE_STEP = 0.03f;       // Change of the slope from block to block
-    static const float VERTICAL_RADIUS = 150.f;  // Neither a jump nor a bump at usual speeds
+    const bool is_railway = ProceduralManager::IsRailway(po);
+    const float SLOPE_STEP = is_railway ? 0.002f : 0.03f; // Change of the slope from block to block
+    const float VERTICAL_RADIUS = is_railway ? 2000.f : 150.f; // Neither a jump nor a bump at usual speeds
+    static const float RAIL_TOLERANCE = 0.003f;  // From the exact curve
     static const float MIN_BLOCK_LENGTH = 0.3f;
     static const float PILLAR_DISTANCE = 10.f;
     static const float MONORAIL_STEP = 4.f;      // Only every fifth block has a pillar
@@ -268,7 +310,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
 
     // Length of each piece from the middle of one arc to the middle of the next
     std::vector<float> lengths(num_pieces), slopes(num_pieces);
-    auto get_half_arc = [&corners](int i) { return corners[i].radius * std::abs(corners[i].turn) * 0.5f; };
+    auto get_half_arc = [&corners](int i) { return corners[i].GetLength() * 0.5f; };
     for (int i = 0; i < num_pieces; i++)
     {
         const float straight = GetPlanPosition(po, i).distance(GetPlanPosition(po, i + 1)) - corners[i].tangent - corners[i + 1].tangent;
@@ -282,7 +324,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     {
         const bool joins_at_start = po->points[0]->joined_half_width > 0.f;
         const bool joins_at_end = po->points[count - 1]->joined_half_width > 0.f;
-        auto level = [&po, &lengths](LevelEnd& end, int point, int piece, int num_ends)
+        auto level = [&](LevelEnd& end, int point, int piece, int num_ends)
         {
             const float joined = std::min(po->points[point]->joined_half_width, lengths[piece] * 0.4f);
             const float rest = lengths[piece] - joined * num_ends;
@@ -355,9 +397,10 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
         Vector2 heading = -straight;
         if (distance < half_arc && c.radius > 0.f)
         {
-            const float angle = (half_arc - distance) / c.radius;
+            float angle;
+            const Vector2 place = c.GetPlace(half_arc - distance, angle);
             const Vector2 side = Vector2(-heading.y, heading.x) * (turn > 0.f ? 1.f : -1.f);
-            position += (heading * std::sin(angle) + side * (1.f - std::cos(angle))) * c.radius;
+            position += heading * place.x + side * place.y;
             heading = heading * std::cos(angle) + side * std::sin(angle);
         }
         if (is_forward) { heading = -heading; }
@@ -380,9 +423,9 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
         blocks.push_back(block);
         places.push_back(place);
         const bool is_on_bridge = std::any_of(bridges.begin(), bridges.end(), [place](BridgeSpan const& b) { return b.Contains(place); });
-        if (is_on_bridge && block.type != RoadType::ROAD_BRIDGE && block.type != RoadType::ROAD_MONORAIL)
+        if (is_on_bridge && IsOnGround(block.type))
         {
-            blocks.back().type = RoadType::ROAD_BRIDGE;
+            blocks.back().type = is_railway ? RoadType::ROAD_RAIL_BRIDGE : RoadType::ROAD_BRIDGE;
             blocks.back().pillartype = 0; // See below
         }
     };
@@ -419,7 +462,8 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             const float half_arc = get_half_arc(end);
             if (half_arc > 0.f)
             {
-                add_stations(half_arc, static_cast<int>(std::ceil(std::abs(corners[end].turn) * 0.5f / ARC_STEP)), end == i);
+                const float step = is_railway ? std::sqrt(8.f * RAIL_TOLERANCE * corners[end].radius) : ARC_STEP * corners[end].radius;
+                add_stations(half_arc, static_cast<int>(std::ceil(half_arc / step - 0.001f)), end == i);
             }
             if (reaches[end] > 0.01f)
             {
@@ -493,7 +537,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
         for (float place : bridge.GetPillars())
         {
             const size_t next = std::upper_bound(places.begin(), places.end(), place + 0.05f) - places.begin();
-            if (next < blocks.size() && blocks[next].type == RoadType::ROAD_BRIDGE)
+            if (next < blocks.size() && (blocks[next].type == RoadType::ROAD_BRIDGE || blocks[next].type == RoadType::ROAD_RAIL_BRIDGE))
             {
                 blocks[next].pillartype = po->points[blocks[next].point_index]->pillartype;
             }
@@ -573,24 +617,22 @@ std::vector<ProceduralBlock> ProceduralManager::ComputeResolvedBlocks(Procedural
     return blocks;
 }
 
-static bool IsOnGround(ProceduralBlock const& block)
-{
-    return block.type != RoadType::ROAD_BRIDGE && block.type != RoadType::ROAD_MONORAIL;
-}
-
 ProceduralObjectPtr ProceduralManager::findMainRoad(ProceduralObjectPtr po, bool is_start)
 {
     static const float MAX_DISTANCE = 0.3f;
     static const float MAX_HEIGHT = 2.f; // Less than a bridge
 
     ProceduralObjectPtr main;
-    if (po->getNumPoints() < 2)
+    if (po->getNumPoints() < 2 || IsRailway(po))
         return main;
 
     const Vector3 position = po->points[is_start ? 0 : po->getNumPoints() - 1]->position;
     float nearest_distance = MAX_DISTANCE;
     for (ProceduralObjectPtr const& other : pObjects)
     {
+        if (IsRailway(other))
+            continue;
+
         // Quick check: a road stays near its points
         Ogre::AxisAlignedBox area;
         for (ProceduralPointPtr const& point : other->points) { area.merge(point->position); }
@@ -614,13 +656,13 @@ bool ProceduralManager::ComputeMouth(ProceduralObjectPtr main, ProceduralObjectP
 {
     const std::vector<ProceduralBlock> main_blocks = ComputeResolvedBlocks(main);
     const std::vector<ProceduralBlock> road_blocks = ComputeResolvedBlocks(road);
-    if (main_blocks.size() < 2 || road_blocks.size() < 2 || !IsOnGround(is_road_start ? road_blocks[1] : road_blocks.back()))
+    if (main_blocks.size() < 2 || road_blocks.size() < 2 || !IsOnGround((is_road_start ? road_blocks[1] : road_blocks.back()).type))
         return false;
 
     const std::vector<ProceduralBlock> joined_blocks = (main == road) ? ProceduralJunction::OtherPieces(road_blocks, is_road_start).blocks : main_blocks;
     const ProceduralJunction::Nearest nearest =
         ProceduralJunction::FindNearest(joined_blocks, (is_road_start ? road_blocks.front() : road_blocks.back()).position);
-    if (joined_blocks.empty() || !IsOnGround(joined_blocks[nearest.block]))
+    if (joined_blocks.empty() || !IsOnGround(joined_blocks[nearest.block].type))
         return false;
 
     return (main == road)
@@ -655,13 +697,16 @@ std::vector<ProceduralManager::Junction> ProceduralManager::findJunctions()
 /// Made with the terrain editor or enabled there; how older maps look and drive stays as their authors made it
 static bool HasLevelCrossings(ProceduralObjectPtr const& po)
 {
+    if (ProceduralManager::IsRailway(po))
+        return false;
+
     return po->level_crossings
         || std::any_of(po->points.begin(), po->points.end(), [](ProceduralPointPtr const& point) { return point->curve_radius > 0.f; });
 }
 
 std::vector<LevelCrossing> ProceduralManager::findLevelCrossings(ProceduralObjectPtr po, std::vector<Junction> const& junctions) const
 {
-    if (m_rail_tracks.empty() || po->getNumPoints() < 2 || !HasLevelCrossings(po))
+    if (m_all_rail_tracks.empty() || po->getNumPoints() < 2 || !HasLevelCrossings(po))
         return {};
 
     const std::vector<ProceduralBlock> blocks = ComputeResolvedBlocks(po);
@@ -692,14 +737,14 @@ std::vector<LevelCrossing> ProceduralManager::findLevelCrossings(ProceduralObjec
         fixed.push_back({ 0.f, 0.f });
         fixed.push_back({ length, length });
     }
-    return LevelCrossings::Find(blocks, m_rail_tracks, fixed);
+    return LevelCrossings::Find(blocks, m_all_rail_tracks, fixed);
 }
 
 void ProceduralManager::enableLevelCrossings(std::vector<RailTrack> const& tracks)
 {
     for (ProceduralObjectPtr const& po : pObjects)
     {
-        if (!HasLevelCrossings(po) && po->getNumPoints() > 1)
+        if (!IsRailway(po) && !HasLevelCrossings(po) && po->getNumPoints() > 1)
         {
             po->level_crossings = !LevelCrossings::Find(ComputeResolvedBlocks(po), tracks, {}).empty();
         }
@@ -738,8 +783,39 @@ std::vector<float> ProceduralManager::DescribeJunctions(ProceduralObjectPtr po, 
     return description;
 }
 
+RailTrack ProceduralManager::GetRailTrack(ProceduralObjectPtr po)
+{
+    RailTrack track;
+    for (ProceduralBlock const& block : ComputeBlocks(po)) { track.push_back(block.position); }
+    return track;
+}
+
+void ProceduralManager::collectRailTracks()
+{
+    m_all_rail_tracks = m_rail_tracks;
+    for (ProceduralObjectPtr const& po : pObjects)
+    {
+        if (!IsRailway(po))
+            continue;
+
+        RailTrack track;
+        for (ProceduralBlock const& block : ComputeBlocks(po))
+        {
+            track.push_back(block.position);
+            if (!IsOnGround(block.type))
+            {
+                track.pop_back();
+                if (track.size() > 1) { m_all_rail_tracks.push_back(track); }
+                track.clear();
+            }
+        }
+        if (track.size() > 1) { m_all_rail_tracks.push_back(track); }
+    }
+}
+
 void ProceduralManager::updateJunctions()
 {
+    this->collectRailTracks();
     const std::vector<Junction> junctions = this->findJunctions();
     for (ProceduralObjectPtr const& po : pObjects)
     {
@@ -752,6 +828,7 @@ void ProceduralManager::updateJunctions()
 
 void ProceduralManager::rebuildObjectMesh(ProceduralObjectPtr po)
 {
+    this->collectRailTracks();
     this->buildMesh(po, this->findJunctions());
 }
 
@@ -887,7 +964,7 @@ void ProceduralManager::addObject(ProceduralObjectPtr po)
 void ProceduralManager::logDiagnostics()
 {
     Log("[RoR] Procedural road diagnostic.\n"
-        "    types: 0=ROAD_AUTOMATIC, 1=ROAD_FLAT, 2=ROAD_LEFT, 3=ROAD_RIGHT, 4=ROAD_BOTH, 5=ROAD_BRIDGE, 6=ROAD_MONORAIL\n"
+        "    types: 0=ROAD_AUTOMATIC, 1=ROAD_FLAT, 2=ROAD_LEFT, 3=ROAD_RIGHT, 4=ROAD_BOTH, 5=ROAD_BRIDGE, 6=ROAD_MONORAIL, 7=ROAD_RAIL\n"
         "    pillartypes: 0=none, 1=road bridge, 2=monorail");
     for (int i=0; i< (int) pObjects.size(); ++i)
     {

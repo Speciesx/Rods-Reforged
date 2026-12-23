@@ -54,8 +54,8 @@ std::map<std::string, std::vector<RailEnd>> const& RoR::GetRailPieces()
         t["rail1t500r10d"] = { {43.58f, 1.90f, -5.f}, {-43.58f, 1.90f, 185.f} };
 
         // Turnouts: toe, straight end, diverging end
-        t["rail1tPnt190r634dL"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, 1.83f, 186.34f} };
-        t["rail1tPnt190r634dR"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, -1.83f, 173.66f} };
+        t[TURNOUT_LEFT] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, 1.83f, 186.34f} };
+        t[TURNOUT_RIGHT] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, -1.83f, 173.66f} };
         return t;
     }();
     return table;
@@ -103,4 +103,25 @@ RailTrack RoR::MakeRailTrack(std::string const& odef_name, Vector3 const& positi
         point = position + orientation * point;
     }
     return track;
+}
+
+std::vector<WorldRailEnd> RoR::GetRailEnds(std::string const& odef_name, Vector3 const& position, Ogre::Quaternion const& orientation)
+{
+    std::vector<WorldRailEnd> world_ends;
+    for (RailEnd const& end : GetRailPieces().at(odef_name))
+    {
+        world_ends.push_back({ position + orientation * Vector3(end.x, 0.f, end.z), orientation * GetDirection(end.heading) });
+    }
+    return world_ends;
+}
+
+std::vector<RailTrack> RoR::MakeRailTracks(std::string const& odef_name, Vector3 const& position, Ogre::Quaternion const& orientation)
+{
+    const std::vector<WorldRailEnd> ends = GetRailEnds(odef_name, position, orientation);
+    if (ends.size() == 2)
+        return { MakeRailTrack(odef_name, position, orientation) };
+
+    std::vector<RailTrack> tracks;
+    for (size_t i = 1; i < ends.size(); i++) { tracks.push_back({ ends[0].position, ends[i].position }); }
+    return tracks;
 }

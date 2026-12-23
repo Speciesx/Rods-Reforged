@@ -47,7 +47,8 @@ struct TerrainExportRequest;
 struct TerrainPackage;
 struct TObjTreeInstance;
 
-enum class TerrainEditorMode { SELECT, SHAPE, RIVER, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS };
+/// Rails: single pieces. Railway: laid like a road, with the same tool
+enum class TerrainEditorMode { SELECT, SHAPE, RIVER, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS, RAILWAY };
 
 /// For `TerrainEditor::CreateFlatMap()`
 struct NewMapRequest

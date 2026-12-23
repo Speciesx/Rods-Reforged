@@ -76,6 +76,7 @@ public:
     static std::vector<std::string> GetOwnObjectNames(std::string const& folder);
 
     void Delete(TerrainEditorObjectID_t id); //!< Undoable
+    void PlaceObject(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation); //!< Undoable
 
     /// All .odef files available to this terrain, without extension, sorted
     std::vector<std::string> const& GetObjectNames();

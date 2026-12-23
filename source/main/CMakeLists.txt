@@ -228,6 +228,8 @@ set(SOURCE_FILES
         terrain/ProceduralJunction.{h,cpp}
         terrain/ProceduralManager.{h,cpp}
         terrain/ProceduralRoad.{h,cpp}
+        terrain/RailFinder.{h,cpp}
+        terrain/RailPath.{h,cpp}
         terrain/RailTrack.{h,cpp}
         terrain/RiverShape.{h,cpp}
         terrain/RoadFootprint.{h,cpp}

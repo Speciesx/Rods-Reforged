@@ -235,6 +235,7 @@ void TerrainEditorPanel::Draw()
     case TerrainEditorMode::VEHICLES: this->DrawVehicleBrowser(); this->DrawVehicleWindow(); break;
     case TerrainEditorMode::ROADS:   this->DrawRoadWindow(); this->DrawRoadProfile(); break;
     case TerrainEditorMode::RAILS:   this->DrawRailWindow(); break;
+    case TerrainEditorMode::RAILWAY: this->DrawRailwayWindow(); this->DrawRoadProfile(); break;
     case TerrainEditorMode::TREES:   this->DrawTreeWindow(); break;
     default:                         this->DrawSelectWindow(); break;
     }
@@ -308,8 +309,8 @@ void TerrainEditorPanel::DrawToolbar()
         editor->SetMode(TerrainEditorMode::VEHICLES);
     if (Toggle(_LC("TerrainEditor", "Roads"), mode == TerrainEditorMode::ROADS, size))
         editor->SetMode(TerrainEditorMode::ROADS);
-    if (Toggle(_LC("TerrainEditor", "Rails"), mode == TerrainEditorMode::RAILS, size))
-        editor->SetMode(TerrainEditorMode::RAILS);
+    if (Toggle(_LC("TerrainEditor", "Rails"), mode == TerrainEditorMode::RAILS || mode == TerrainEditorMode::RAILWAY, size))
+        editor->SetMode(m_prefers_railway ? TerrainEditorMode::RAILWAY : TerrainEditorMode::RAILS);
     if (Toggle(_LC("TerrainEditor", "Trees"), mode == TerrainEditorMode::TREES, size))
         editor->SetMode(TerrainEditorMode::TREES);
     if (Toggle(_LC("TerrainEditor", "Select"), mode == TerrainEditorMode::SELECT, size))
@@ -949,7 +950,7 @@ static void DrawRoadPiece(ImDrawList* drawlist, std::vector<TerrainRoadBuilder::
 void TerrainEditorPanel::DrawRoadHandles()
 {
     TerrainEditor* editor = GetEditor();
-    if (editor->GetMode() != TerrainEditorMode::ROADS)
+    if (editor->GetMode() != TerrainEditorMode::ROADS && editor->GetMode() != TerrainEditorMode::RAILWAY)
         return;
 
     const ImU32 yellow = IM_COL32(255, 210, 60, 255);
@@ -971,10 +972,15 @@ void TerrainEditorPanel::DrawRoadHandles()
 
     if (!preview.segments.empty())
     {
-        std::string text = fmt::format("{} {:.0f} %", std::string(_LC("TerrainEditor", "Slope")), preview.slope * 100.f);
+        std::string text = builder.IsRailMode()
+            ? fmt::format("{} {:.1f} \xE2\x80\xB0", std::string(_LC("TerrainEditor", "Slope")), preview.slope * 1000.f)
+            : fmt::format("{} {:.0f} %", std::string(_LC("TerrainEditor", "Slope")), preview.slope * 100.f);
         const float bridge_length = TerrainRoadBuilder::GetBridgeLength(preview.segments);
         if (bridge_length > 0.f)
             text += fmt::format("\n{} {:.0f} m", std::string(_LC("TerrainEditor", "Bridge")), bridge_length);
+        if (preview.refused_radius > 0.f)
+            text += fmt::format("\n{}: {:.0f} m, {} {:.0f} m", std::string(_LC("TerrainEditor", "Too tight at the mouse")), preview.refused_radius,
+                std::string(_LC("TerrainEditor", "possible from")), builder.settings.curve_radius);
         if (preview.is_too_steep)
             text += std::string("\n") + _LC("TerrainEditor", "Too steep");
         else if (!preview.is_possible)
@@ -985,6 +991,7 @@ void TerrainEditorPanel::DrawRoadHandles()
         drawlist->AddText(pos, preview.is_possible ? IM_COL32(230, 230, 230, 255) : IM_COL32(255, 130, 120, 255), text.c_str());
     }
 
+    if (editor->GetMode() == TerrainEditorMode::RAILWAY) { this->DrawRailwayHandles(); }
     for (TerrainRoadBuilder::Handle const& handle : builder.GetHandles())
     {
         ImVec2 center;
@@ -1221,11 +1228,127 @@ void TerrainEditorPanel::DrawRoadWindow()
     this->EndWindow();
 }
 
+/// @return True if the tool was changed
+bool TerrainEditorPanel::DrawRailTabs(bool is_railway)
+{
+    const ImVec2 half(ColumnWidth(2), 0.f);
+    const bool to_kit = Toggle(_LC("TerrainEditor", "Rail kit"), !is_railway, half) && is_railway;
+    ImGui::SameLine();
+    const bool to_railway = Toggle(_LC("TerrainEditor", "Rails 2.0"), is_railway, half) && !is_railway;
+    if (to_kit || to_railway)
+    {
+        m_prefers_railway = to_railway;
+        GetEditor()->SetMode(to_railway ? TerrainEditorMode::RAILWAY : TerrainEditorMode::RAILS);
+    }
+    return to_kit || to_railway;
+}
+
+void TerrainEditorPanel::DrawRailwayWindow()
+{
+    TerrainEditor* editor = GetEditor();
+    TerrainRoadBuilder& builder = editor->GetRoadBuilder();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Rails"), 1.f, 20.f, /*from_right:*/true) && !this->DrawRailTabs(/*is_railway:*/true))
+    {
+        const ImVec2 half(ColumnWidth(2), 0.f), third(ColumnWidth(3), 0.f);
+        ProceduralObjectPtr track = builder.GetCurrentRoad();
+        TerrainRoadBuilder::Settings& settings = builder.settings;
+        bool changed = false;
+
+        ImGui::Text("%s (%s %d)", _LC("TerrainEditor", "Line"), _LC("TerrainEditor", "points:"), track ? track->getNumPoints() : 0);
+        const std::pair<TerrainRoadBuilder::RailClass, std::string> classes[] = {
+            {TerrainRoadBuilder::RailClass::MAIN, _LC("TerrainEditor", "Main line")},
+            {TerrainRoadBuilder::RailClass::BRANCH, _LC("TerrainEditor", "Branch line")},
+            {TerrainRoadBuilder::RailClass::INDUSTRIAL, _LC("TerrainEditor", "Works")} };
+        for (int i = 0; i < IM_ARRAYSIZE(classes); i++)
+        {
+            if (i > 0) { ImGui::SameLine(); }
+            if (Toggle(classes[i].second.c_str(), builder.GetRailClass() == classes[i].first, third)) { builder.SetRailClass(classes[i].first); }
+        }
+        const TerrainRoadBuilder::RailLimits limits = TerrainRoadBuilder::GetRailLimits(builder.GetRailClass());
+        settings.curve_radius = std::max(settings.curve_radius, limits.min_radius);
+        Slider(fmt::format("{} ({} {:.0f} m)", std::string(_LC("TerrainEditor", "Radius")), std::string(_LC("TerrainEditor", "at least")), limits.min_radius).c_str(),
+            "##rail_radius", settings.curve_radius, limits.min_radius, 2000.f, "%.0f m", 2.f);
+        float slope = builder.max_slope * 1000.f;
+        Slider(fmt::format("{} ({} {:.1f} \xE2\x80\xB0)", std::string(_LC("TerrainEditor", "Steepest slope")), std::string(_LC("TerrainEditor", "at most")), limits.max_slope * 1000.f).c_str(),
+            "##rail_slope", slope, 0.f, limits.max_slope * 1000.f, "%.1f \xE2\x80\xB0");
+        builder.max_slope = std::min(slope / 1000.f, limits.max_slope);
+        ImGui::Checkbox(_LC("TerrainEditor", "Transition curves"), &settings.has_transitions);
+        ImGui::TextDisabled("%s", _LC("TerrainEditor", "These apply to the next pieces"));
+        ImGui::Separator();
+
+        changed |= ImGui::Checkbox(_LC("TerrainEditor", "Automatic bridges"), &settings.auto_bridges);
+        if (settings.auto_bridges)
+        {
+            changed |= Slider(_LC("TerrainEditor", "Bridge from (above the ground)"), "##bridge_height", settings.bridge_height, 1.f, 15.f, "%.1f m");
+        }
+        changed |= ImGui::Checkbox(_LC("TerrainEditor", "Collision"), &settings.collision);
+        const bool fit_now = ImGui::Checkbox(_LC("TerrainEditor", "Make embankments and cuttings"), &builder.fit_ground) && builder.fit_ground;
+        if (changed && track) { builder.ApplySettings(); }
+        if (fit_now) { builder.FitCurrentRoad(); }
+
+        if (builder.CanPlaceTurnout())
+        {
+            ImGui::Separator();
+            ImGui::TextUnformatted(_LC("TerrainEditor", "Turnout in the selected piece"));
+            const bool to_left = ImGui::Button(_LC("TerrainEditor", "To the left"), half);
+            ImGui::SameLine();
+            const bool to_right = ImGui::Button(_LC("TerrainEditor", "To the right"), half);
+            ImGui::Checkbox(_LC("TerrainEditor", "In the other direction"), &m_is_turnout_reversed);
+            if (to_left || to_right) { m_has_turnout_failed = !builder.PlaceTurnout(to_left, m_is_turnout_reversed); }
+            if (m_has_turnout_failed)
+            {
+                ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "Needs 27 m of straight track on the ground"));
+            }
+        }
+        else
+        {
+            m_has_turnout_failed = false;
+            ImGui::TextDisabled("%s", _LC("TerrainEditor", "Click on a track to add a turnout"));
+        }
+
+        const bool has_piece = !builder.GetSelectedPiece().empty();
+        if (has_piece && ImGui::Button(_LC("TerrainEditor", "Delete piece"), half))
+            builder.DeleteSelectedPiece();
+        if (!has_piece && ImGui::Button(_LC("TerrainEditor", "Delete point"), half))
+            builder.DeleteEndPoint();
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Done"), track != nullptr, half) && track)
+            editor->RequestFinishRoad();
+    }
+    this->EndWindow();
+}
+
+/// Ends of other rails, and why the track doesn't reach the mouse
+void TerrainEditorPanel::DrawRailwayHandles()
+{
+    const ImU32 green = IM_COL32(110, 220, 110, 255), red = IM_COL32(255, 90, 77, 255), white = IM_COL32(255, 255, 255, 255);
+    TerrainRoadBuilder& builder = GetEditor()->GetRoadBuilder();
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainRoad");
+    const Ogre::Vector3 camera = App::GetCameraManager()->GetCameraNode()->getPosition();
+    for (TerrainRoadBuilder::TrackEnd const& end : builder.GetTrackEnds())
+    {
+        ImVec2 center;
+        if (end.position.distance(camera) > 800.f || !ProjectToScreen(end.position, center))
+            continue;
+
+        const bool is_hovered = end.position == builder.GetHoveredTrackEnd().position && builder.GetHoveredTrackEnd().direction != Ogre::Vector3::ZERO;
+        drawlist->AddCircleFilled(center, is_hovered ? 14.f : 9.f, IM_COL32(20, 20, 20, 220), 24);
+        drawlist->AddCircleFilled(center, is_hovered ? 12.f : 7.f, is_hovered ? white : green, 24);
+    }
+
+    std::vector<Ogre::Vector3> const& refused = builder.GetPreview().refused;
+    for (size_t i = 1; i < refused.size(); i += 2)
+    {
+        ImVec2 a, b;
+        if (ProjectToScreen(refused[i - 1], a) && ProjectToScreen(refused[i], b)) { drawlist->AddLine(a, b, red, 4.f); }
+    }
+}
+
 void TerrainEditorPanel::DrawRailWindow()
 {
     TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
     const float em = ImGui::GetFontSize();
-    if (this->BeginToolWindow(_LC("TerrainEditor", "Rail kit"), 1.f, 20.f, /*from_right:*/true))
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Rail kit"), 1.f, 20.f, /*from_right:*/true) && !this->DrawRailTabs(/*is_railway:*/false))
     {
         struct Piece { const char* odef; std::string label; };
         struct Group { std::string title; std::vector<Piece> pieces; };
@@ -1844,6 +1967,7 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::ROADS:
+    case TerrainEditorMode::RAILWAY:
         if (!GetEditor()->GetRoadBuilder().GetSelectedPiece().empty())
         {
             Hint("Del", _LC("TerrainEditor", "delete piece"), true);
@@ -2143,7 +2267,7 @@ void TerrainEditorPanel::DrawCursorOutline()
         || (mode == TerrainEditorMode::VEHICLES && !editor->GetPlacer().vehicle_name.empty())
         || (mode == TerrainEditorMode::RAILS && editor->GetPlacer().IsRailInHand()))
         return;
-    if (mode == TerrainEditorMode::ROADS && editor->GetRoadBuilder().IsMouseOnRoad())
+    if ((mode == TerrainEditorMode::ROADS || mode == TerrainEditorMode::RAILWAY) && editor->GetRoadBuilder().IsMouseOnRoad())
         return;
     if (mode == TerrainEditorMode::RIVER && editor->GetRiverBuilder().IsMouseOnPoint())
         return;

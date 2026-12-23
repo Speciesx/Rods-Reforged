@@ -47,6 +47,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         pillartype(orig.pillartype),
         curve_radius(orig.curve_radius),
         joined_half_width(orig.joined_half_width),
+        has_transitions(orig.has_transitions),
         bridge_height(orig.bridge_height),
         bridges(orig.bridges),
         comments(orig.comments){}
@@ -62,6 +63,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         pillartype = orig.pillartype;
         curve_radius = orig.curve_radius;
         joined_half_width = orig.joined_half_width;
+        has_transitions = orig.has_transitions;
         bridge_height = orig.bridge_height;
         bridges = orig.bridges;
         comments = orig.comments;
@@ -81,6 +83,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
     /// Opt-in for the first or last point: if > 0 it lies on the centre line of another road which is this wide (half, with border)
     /// and opens into its side, see `ProceduralJunction`. The road is level there.
     float joined_half_width = 0.f;
+    bool has_transitions = false; //!< Railways: the curve gets tighter and wider again gradually
     /// Opt-in: > 0 if the terrain editor puts bridges into the piece leading to this point, where it's this high above the ground.
     /// They are saved, because later the ground beside them is shaped and looks different.
     float bridge_height = 0.f;
@@ -120,6 +123,15 @@ struct ProceduralCorner
     float turn = 0.f;    //!< Radians, positive to local +Z
     float radius = 0.f;  //!< Smaller than wanted if the next points are too close
     float tangent = 0.f; //!< From the point to where the arc begins and ends
+    float transition = 0.f; //!< Length of the spirals at both ends of the arc
+
+    float GetLength() const { return radius * std::abs(turn) + transition; }
+    /// @param distance From the start, not beyond the middle
+    /// @param angle How far it has turned until there, radians
+    /// @return Along the straight before the curve and to its side
+    Ogre::Vector2 GetPlace(float distance, float& angle) const;
+    /// Full radius: sets the length of the transitions, too
+    static ProceduralCorner Make(float turn, float radius, bool has_transitions);
 };
 
 /// A cross-section of the road mesh
@@ -163,6 +175,8 @@ public:
     void rebuildObjectMesh(ProceduralObjectPtr po);
 
     /// Made from its points with `curve_radius`
+    static bool IsRailway(ProceduralObjectPtr const& po) { return !po->points.empty() && RoR::IsRailway(po->points[0]->type); }
+    static RailTrack GetRailTrack(ProceduralObjectPtr po); //!< Of a railway
     static bool IsCurved(ProceduralObjectPtr const& po);
 
     /// What the mesh is made from: the points, with smoothing also blocks between them
@@ -194,7 +208,7 @@ public:
 
     /// The rails on the terrain; call `updateJunctions()` afterwards
     void setRailTracks(std::vector<RailTrack> const& tracks) { m_rail_tracks = tracks; }
-    std::vector<RailTrack> const& getRailTracks() const { return m_rail_tracks; }
+    std::vector<RailTrack> const& getRailTracks() const { return m_rail_tracks; } //!< Without the railways made of points
 
     /// Roads which cross these tracks opt in for level crossings
     void enableLevelCrossings(std::vector<RailTrack> const& tracks);
@@ -210,12 +224,14 @@ public:
 
 private:
 
+    void collectRailTracks();
     void buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions);
     std::vector<LevelCrossing> findLevelCrossings(ProceduralObjectPtr po, std::vector<Junction> const& junctions) const;
     static std::vector<float> DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions, std::vector<LevelCrossing> const& crossings);
 
     std::vector<ProceduralObjectPtr> pObjects;
     std::vector<RailTrack> m_rail_tracks;
+    std::vector<RailTrack> m_all_rail_tracks; //!< Also of the railways, without their bridges
     int m_revision = 0;
     Ogre::SceneNode* pGroupingSceneNode = nullptr;
 };

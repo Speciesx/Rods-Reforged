@@ -294,6 +294,19 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     }
 }
 
+void TerrainObjectPlacer::PlaceObject(std::string const& odef_name, Vector3 const& position, Vector3 const& rotation)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    Placement placement;
+    placement.odef = odef_name;
+    placement.instance_name = objects->MakeEditorInstanceName();
+    placement.tobj_cache_id = objects->GetEditorTobjIndex();
+    placement.position = position;
+    placement.rotation = rotation;
+    this->Place(placement);
+    m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
+}
+
 void TerrainObjectPlacer::Delete(TerrainEditorObjectID_t id)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
@@ -338,17 +351,29 @@ TerrainObjectPlacer::Placement TerrainObjectPlacer::SnapRail(Vector3 const& curs
     // Collect the ends of the rails on the terrain; an end which meets another one is taken
     struct WorldEnd { Vector3 position; float heading; };
     std::vector<WorldEnd> world_ends;
+    auto get_heading = [](Vector3 const& direction) { return Ogre::Math::RadiansToDegrees(std::atan2(-direction.z, direction.x)); };
     for (TerrainEditorObjectPtr const& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
     {
         auto found = table.find(object->name);
         if (found == table.end() || !object->static_object_node)
             continue;
 
-        for (RailEnd const& end : found->second)
+        // Turnouts in a railway may be tilted
+        for (WorldRailEnd const& end : GetRailEnds(object->name, object->position, TerrainObjectManager::CalcObjectOrientation(object->rotation, /*mode_standard:*/true)))
         {
-            const float object_yaw = object->rotation.y;
-            world_ends.push_back({ object->position + YawRotation(object_yaw) * Vector3(end.x, 0.f, end.z), end.heading + object_yaw });
+            world_ends.push_back({ end.position, get_heading(end.direction) });
         }
+    }
+    ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
+    for (int i = 0; i < manager->getNumObjects(); i++)
+    {
+        ProceduralObjectPtr track = manager->getObject(i);
+        const int count = track->getNumPoints();
+        if (!ProceduralManager::IsRailway(track) || count < 2)
+            continue;
+
+        world_ends.push_back({ track->points[0]->position, get_heading(track->points[0]->position - track->points[1]->position) });
+        world_ends.push_back({ track->points[count - 1]->position, get_heading(track->points[count - 1]->position - track->points[count - 2]->position) });
     }
 
     float nearest = m_is_track_begun ? SNAP_DISTANCE : FIRST_SNAP_DISTANCE;

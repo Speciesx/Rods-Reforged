@@ -41,6 +41,7 @@ void RoR::RegisterProceduralRoadCommon(asIScriptEngine* engine)
     result = engine->RegisterEnumValue("RoadType", "ROAD_BOTH", (int)RoadType::ROAD_BOTH); ROR_ASSERT(result >= 0);
     result = engine->RegisterEnumValue("RoadType", "ROAD_BRIDGE", (int)RoadType::ROAD_BRIDGE); ROR_ASSERT(result >= 0);
     result = engine->RegisterEnumValue("RoadType", "ROAD_MONORAIL", (int)RoadType::ROAD_MONORAIL); ROR_ASSERT(result >= 0);
+    result = engine->RegisterEnumValue("RoadType", "ROAD_RAIL", (int)RoadType::ROAD_RAIL); ROR_ASSERT(result >= 0);
 
     // enum TextureFit
     result = engine->RegisterEnum("TextureFit"); ROR_ASSERT(result >= 0);

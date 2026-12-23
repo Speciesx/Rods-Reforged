@@ -44,8 +44,18 @@ enum class RoadType
     ROAD_RIGHT,
     ROAD_BOTH,
     ROAD_BRIDGE,
-    ROAD_MONORAIL
+    ROAD_MONORAIL,
+    ROAD_RAIL,       //!< Railway track; the height of its points is the top of the rails
+    ROAD_RAIL_BRIDGE //!< Only between the points of a track, see `ProceduralPoint::bridges`
 };
+
+inline bool IsRailway(RoadType type) { return type == RoadType::ROAD_RAIL || type == RoadType::ROAD_RAIL_BRIDGE; }
+
+/// Else it's a bridge or monorail. The automatic type isn't known yet
+inline bool IsOnGround(RoadType type)
+{
+    return type != RoadType::ROAD_BRIDGE && type != RoadType::ROAD_MONORAIL && type != RoadType::ROAD_RAIL_BRIDGE;
+}
 
 enum class TextureFit
 {
@@ -59,11 +69,14 @@ enum class TextureFit
     TEXFIT_CONCRETEWALL,
     TEXFIT_CONCRETEWALLI,
     TEXFIT_CONCRETETOP,
-    TEXFIT_CONCRETEUNDER
+    TEXFIT_CONCRETEUNDER,
+    TEXFIT_RAIL,
+    TEXFIT_BALLAST
 };
 
 static constexpr const char* PROROAD_DEFAULT_MATERIAL = "road2";
 static constexpr const char* PROROAD_CROSSING_SIGN_MESH = "railcrossing-sign.mesh"; //!< Upright, seen when looking along -Z
+static constexpr const char* PROROAD_RAIL_MATERIAL = "a474UID_rails"; //!< Same as the rail pieces
 static constexpr const char* PROROAD_MOUTH_MATERIAL = "road2_junction"; //!< Tarmac without lines, see `ProceduralRoad::addMouth()`
 
 // dynamic roads
@@ -120,6 +133,11 @@ private:
     /// Turned so that its front faces `direction`
     void addPillar(Ogre::Vector3 const& top, float height, float half_width);
     void addFacingQuad(std::array<Ogre::Vector3, 4> const& p, std::array<Ogre::Vector2, 4> const& texf, TextureFit texfit, Ogre::Vector3 const& direction);
+    void addRailBlock(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot, bool is_bridge, int pillartype);
+    void addRailQuad(std::array<Ogre::Vector3, 4> const& p, std::array<Ogre::Vector2, 4> const& texf, TextureFit texfit);
+    void addRailBridge(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot); //!< From the previous block to here
+    void addRailBridgeEnd(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot); //!< Wall down to the ground
+    void addRailPillar(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot);
     void addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut);
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
     void createMaterials(); //!< Clones the submesh materials and enables RTSS on them.
@@ -134,6 +152,7 @@ private:
     Ogre::MeshPtr msh;
     Ogre::SubMesh* mainsub = nullptr;
     std::vector<Ogre::MaterialPtr> m_materials; //!< One per submesh, see `createMaterials()`
+    std::vector<uint16_t> m_rail_bridge_tris; //!< Submesh of a track with bridges
     std::vector<uint16_t> m_mouth_tris; //!< Second submesh, only if there is a junction
 
     Ogre::Vector2 tex[MAX_VERTEX] = {};

@@ -62,6 +62,9 @@ private:
     void DrawPlacementWindow();
     void DrawVehicleBrowser();
     void DrawVehicleWindow();
+    void DrawRailwayWindow();
+    void DrawRailwayHandles();
+    bool DrawRailTabs(bool is_railway);
     void DrawRoadProfile();
     void DrawRoadWindow();
     void DrawRailWindow();
@@ -101,6 +104,9 @@ private:
     char                    m_project_name[100] = {};
     int                     m_category = 0;
     float                   m_stroke_start_height = 0.f;
+    bool                    m_prefers_railway = true;   //!< Which of both tools for rails was used last
+    bool                    m_is_turnout_reversed = false;
+    bool                    m_has_turnout_failed = false;
     float                   m_view_distance = 1.f;      //!< On the slider, see `sim_editor_view_distance`
     bool                    m_is_view_distance_dragged = false;
     int                     m_gizmo_axis = -1;          //!< Ring being dragged: 0=X, 1=Y, 2=Z

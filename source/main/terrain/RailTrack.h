@@ -52,6 +52,20 @@ bool IsPlainTrack(std::string const& odef_name);
 /// Of plain track
 RailTrack MakeRailTrack(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Quaternion const& orientation);
 
+/// Of any piece; turnouts have two
+std::vector<RailTrack> MakeRailTracks(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Quaternion const& orientation);
+
+/// In world space
+struct WorldRailEnd
+{
+    Ogre::Vector3 position;
+    Ogre::Vector3 direction; //!< Outward
+};
+std::vector<WorldRailEnd> GetRailEnds(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Quaternion const& orientation);
+
+const char* const TURNOUT_LEFT = "rail1tPnt190r634dL";
+const char* const TURNOUT_RIGHT = "rail1tPnt190r634dR";
+
 /// @} // addtogroup Terrain
 
 } // namespace RoR

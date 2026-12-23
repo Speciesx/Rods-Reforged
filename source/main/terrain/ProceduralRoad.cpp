@@ -83,11 +83,14 @@ ProceduralRoad::~ProceduralRoad()
 void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::string& materialName)
 {
     m_grooves = nullptr;
-    Vector3 pts[8];
-    computePoints(pts, lastpos, lastrot, lasttype, lastwidth, lastbwidth, lastbheight);
-    addQuad(pts[7], pts[6], pts[5], pts[4], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
-    addQuad(pts[7], pts[4], pts[3], pts[0], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
-    addQuad(pts[3], pts[2], pts[1], pts[0], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
+    if (!IsRailway(lasttype))
+    {
+        Vector3 pts[8];
+        computePoints(pts, lastpos, lastrot, lasttype, lastwidth, lastbwidth, lastbheight);
+        addQuad(pts[7], pts[6], pts[5], pts[4], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
+        addQuad(pts[7], pts[4], pts[3], pts[0], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
+        addQuad(pts[3], pts[2], pts[1], pts[0], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
+    }
 
     createMesh(materialName);
     createMaterials();
@@ -159,6 +162,11 @@ void ProceduralRoad::ResolveType(Vector3 const& pos, Quaternion const& rot, Road
 
 void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float width, float bwidth, float bheight, int pillartype)
 {
+    if (IsRailway(type))
+    {
+        this->addRailBlock(pos, rot, type == RoadType::ROAD_RAIL_BRIDGE, pillartype);
+        return;
+    }
     ResolveType(pos, rot, type, width, bwidth, bheight);
 
     m_rot = rot;
@@ -327,6 +335,162 @@ void ProceduralRoad::addTarmac(Vector3 const* pts, Vector3 const* lpts, Vector3 
     this->addTexturedQuad({
         pts[4] + (pts[3] - pts[4]) * from, lpts[4] + (lpts[3] - lpts[4]) * from,
         lpts[4] + (lpts[3] - lpts[4]) * to, pts[4] + (pts[3] - pts[4]) * to }, cropped, TextureFit::TEXFIT_ROAD, /*flip:*/false);
+}
+
+// ------------------------------------
+// Railway
+
+/// From one side to the other: local Z, height above the rails, V in the texture. Same shape as the rail pieces (`rail1t10mstrt.mesh`)
+struct RailProfilePoint { float z, y, v; };
+typedef std::array<RailProfilePoint, 2> RailProfileEdge;
+
+static const std::array<RailProfileEdge, 6> RAILS = { {
+    { { { 0.652f, -0.356f, 0.935f }, { 0.708f, 0.f, 0.952f } } },
+    { { { 0.708f, 0.f, 0.952f }, { 0.808f, 0.f, 0.957f } } },
+    { { { 0.808f, 0.f, 0.957f }, { 0.808f, -0.356f, 0.974f } } },
+    { { { -0.808f, -0.356f, 0.935f }, { -0.808f, 0.f, 0.952f } } },
+    { { { -0.808f, 0.f, 0.952f }, { -0.708f, 0.f, 0.956f } } },
+    { { { -0.708f, 0.f, 0.956f }, { -0.652f, -0.356f, 0.973f } } } } };
+static const std::array<RailProfileEdge, 4> BALLAST = { {
+    { { { -4.292f, -3.046f, 0.724f }, { -1.282f, -0.209f, 0.548f } } },
+    { { { -1.282f, -0.209f, 0.548f }, { 0.f, -0.209f, 0.472f } } },
+    { { { 0.f, -0.209f, 0.472f }, { 1.282f, -0.209f, 0.397f } } },
+    { { { 1.282f, -0.209f, 0.397f }, { 4.292f, -3.046f, 0.221f } } } } };
+
+static const float RAIL_TEXTURE_LENGTH = 17.43f; // 30 sleepers
+static const float RAIL_BRIDGE_INNER = 2.7f;     // Half widths
+static const float RAIL_BRIDGE_OUTER = 3.1f;
+static const float RAIL_BRIDGE_TOP = 0.1f;       // Heights above the rails
+static const float RAIL_BRIDGE_FLOOR = -0.5f;
+static const float RAIL_BRIDGE_BOTTOM = -1.3f;
+static const float CONCRETE_V = 0.4985f;         // The strip of concrete in the road texture ...
+static const float CONCRETE_V_PER_METER = 0.245f / 4.5f; // ... which is 4.5 m wide
+
+void ProceduralRoad::addRailQuad(std::array<Vector3, 4> const& p, std::array<Vector2, 4> const& texf, TextureFit texfit)
+{
+    if (texfit != TextureFit::TEXFIT_CONCRETETOP)
+    {
+        this->addTexturedQuad(p, texf.data(), texfit, /*flip:*/false);
+        return;
+    }
+    if (vertexcount + 4 > static_cast<int>(MAX_VERTEX))
+        return;
+
+    const uint16_t first_vertex = static_cast<uint16_t>(vertexcount);
+    for (int i = 0; i < 4; i++)
+    {
+        vertex[vertexcount] = p[i];
+        tex[vertexcount++] = texf[i];
+    }
+    for (int i : {0, 1, 2, 0, 2, 3}) { m_rail_bridge_tris.push_back(first_vertex + i); }
+    if (collision)
+    {
+        addCollisionQuad(p[0], p[1], p[2], p[3], this->getGroundModel(texfit), false);
+    }
+}
+
+void ProceduralRoad::addRailBlock(Vector3 const& pos, Quaternion const& rot, bool is_bridge, int pillartype)
+{
+    const bool was_bridge = !first && lasttype == RoadType::ROAD_RAIL_BRIDGE;
+    if (!first)
+    {
+        const float u = m_distance / RAIL_TEXTURE_LENGTH, last_u = m_last_distance / RAIL_TEXTURE_LENGTH;
+        auto add_edge = [&](RailProfileEdge const& edge, TextureFit texfit)
+        {
+            const Vector3 a(0.f, edge[0].y, edge[0].z), b(0.f, edge[1].y, edge[1].z);
+            this->addRailQuad({ lastpos + lastrot * b, pos + rot * b, pos + rot * a, lastpos + lastrot * a },
+                { Vector2(last_u, edge[1].v), Vector2(u, edge[1].v), Vector2(u, edge[0].v), Vector2(last_u, edge[0].v) }, texfit);
+        };
+        for (RailProfileEdge const& edge : BALLAST)
+        {
+            RailProfileEdge cut = edge;
+            for (int i = 0; i < 2; i++)
+            {
+                if (is_bridge || was_bridge) // Only down to its floor
+                {
+                    const float part = std::max(0.f, (RAIL_BRIDGE_FLOOR - edge[i].y) / (edge[1 - i].y - edge[i].y + 0.0001f));
+                    if (edge[i].y < RAIL_BRIDGE_FLOOR)
+                    {
+                        cut[i] = { Math::lerp(edge[i].z, edge[1 - i].z, part), RAIL_BRIDGE_FLOOR, Math::lerp(edge[i].v, edge[1 - i].v, part) };
+                    }
+                }
+            }
+            add_edge(cut, TextureFit::TEXFIT_BALLAST);
+        }
+        for (RailProfileEdge const& edge : RAILS) { add_edge(edge, TextureFit::TEXFIT_RAIL); }
+
+        if (is_bridge || was_bridge) { this->addRailBridge(pos, rot); }
+        if (is_bridge && !was_bridge) { this->addRailBridgeEnd(lastpos, lastrot); }
+        if (was_bridge && !is_bridge) { this->addRailBridgeEnd(pos, rot); }
+        if (is_bridge && pillartype > 0) { this->addRailPillar(lastpos, lastrot); }
+    }
+    first = false;
+    lastpos = pos;
+    lastrot = rot;
+    m_last_distance = m_distance;
+    lasttype = is_bridge ? RoadType::ROAD_RAIL_BRIDGE : RoadType::ROAD_RAIL;
+}
+
+/// A trough of concrete, once around
+void ProceduralRoad::addRailBridge(Vector3 const& pos, Quaternion const& rot)
+{
+    static const std::array<Vector2, 9> PROFILE = { // Local Z, height
+        Vector2(-RAIL_BRIDGE_INNER, RAIL_BRIDGE_FLOOR), Vector2(RAIL_BRIDGE_INNER, RAIL_BRIDGE_FLOOR), Vector2(RAIL_BRIDGE_INNER, RAIL_BRIDGE_TOP),
+        Vector2(RAIL_BRIDGE_OUTER, RAIL_BRIDGE_TOP), Vector2(RAIL_BRIDGE_OUTER, RAIL_BRIDGE_BOTTOM), Vector2(-RAIL_BRIDGE_OUTER, RAIL_BRIDGE_BOTTOM),
+        Vector2(-RAIL_BRIDGE_OUTER, RAIL_BRIDGE_TOP), Vector2(-RAIL_BRIDGE_INNER, RAIL_BRIDGE_TOP), Vector2(-RAIL_BRIDGE_INNER, RAIL_BRIDGE_FLOOR) };
+
+    const float u = m_distance / 10.f, last_u = m_last_distance / 10.f;
+    for (size_t i = 1; i < PROFILE.size(); i++)
+    {
+        const Vector3 a(0.f, PROFILE[i - 1].y, PROFILE[i - 1].x), b(0.f, PROFILE[i].y, PROFILE[i].x);
+        const float v = CONCRETE_V + std::min(4.5f, a.distance(b)) * CONCRETE_V_PER_METER;
+        this->addRailQuad({ lastpos + lastrot * b, pos + rot * b, pos + rot * a, lastpos + lastrot * a },
+            { Vector2(last_u, v), Vector2(u, v), Vector2(u, CONCRETE_V), Vector2(last_u, CONCRETE_V) }, TextureFit::TEXFIT_CONCRETETOP);
+    }
+}
+
+void ProceduralRoad::addRailBridgeEnd(Vector3 const& pos, Quaternion const& rot)
+{
+    static const float DEPTH = 1.f; // Into the ground
+
+    auto add_wall = [&](float z1, float z2, float top)
+    {
+        std::array<Vector3, 4> p;
+        for (int i = 0; i < 4; i++) { p[i] = pos + rot * Vector3(0.f, top, (i == 0 || i == 3) ? z1 : z2); }
+        const float bottom = std::min({ this->baseOf(p[0]).y, this->baseOf(p[1]).y, pos.y + RAIL_BRIDGE_BOTTOM }) - DEPTH;
+        p[2].y = p[3].y = bottom;
+        const float height = p[0].y - bottom, v = CONCRETE_V + std::min(4.5f, height) * CONCRETE_V_PER_METER;
+        const std::array<Vector2, 4> texf = { Vector2(z1 / 10.f, CONCRETE_V), Vector2(z2 / 10.f, CONCRETE_V), Vector2(z2 / 10.f, v), Vector2(z1 / 10.f, v) };
+        this->addRailQuad(p, texf, TextureFit::TEXFIT_CONCRETETOP); // Seen from below the bridge and from outside
+        this->addRailQuad({ p[3], p[2], p[1], p[0] }, { texf[3], texf[2], texf[1], texf[0] }, TextureFit::TEXFIT_CONCRETETOP);
+    };
+    add_wall(-RAIL_BRIDGE_OUTER, -RAIL_BRIDGE_INNER, RAIL_BRIDGE_TOP);
+    add_wall(-RAIL_BRIDGE_INNER, RAIL_BRIDGE_INNER, RAIL_BRIDGE_FLOOR);
+    add_wall(RAIL_BRIDGE_INNER, RAIL_BRIDGE_OUTER, RAIL_BRIDGE_TOP);
+}
+
+void ProceduralRoad::addRailPillar(Vector3 const& pos, Quaternion const& rot)
+{
+    static const float DEPTH = 5.f, MIN_HEIGHT = 1.f;
+    static const float HALF_WIDTH = 2.f;
+
+    const Vector3 top = pos + Vector3(0.f, RAIL_BRIDGE_BOTTOM, 0.f);
+    const float height = top.y - this->baseOf(top).y;
+    if (height < MIN_HEIGHT)
+        return;
+
+    const float half_length = Math::Clamp(height / 25.f, 0.5f, 1.5f), full_height = height + DEPTH;
+    const std::array<Vector2, 4> corners = { Vector2(-1.f, -1.f), Vector2(1.f, -1.f), Vector2(1.f, 1.f), Vector2(-1.f, 1.f) };
+    for (int i = 0; i < 4; i++)
+    {
+        const Vector3 a = rot * Vector3(corners[i].x * half_length, 0.f, corners[i].y * HALF_WIDTH);
+        const Vector3 b = rot * Vector3(corners[(i + 1) % 4].x * half_length, 0.f, corners[(i + 1) % 4].y * HALF_WIDTH);
+        const Vector3 down(0.f, -full_height, 0.f);
+        const float u = i * 0.25f, end_u = u + full_height / 10.f; // The strip runs down the pillar
+        const float v = CONCRETE_V + a.distance(b) * CONCRETE_V_PER_METER;
+        this->addRailQuad({ top + a + down, top + a, top + b, top + b + down },
+            { Vector2(end_u, CONCRETE_V), Vector2(u, CONCRETE_V), Vector2(u, v), Vector2(end_u, v) }, TextureFit::TEXFIT_CONCRETETOP);
+    }
 }
 
 void ProceduralRoad::addPillar(Vector3 const& top, float height, float half_width)
@@ -733,6 +897,11 @@ ground_model_t* ProceduralRoad::getGroundModel(TextureFit texfit) const
     if (m_customGroundmodel)
         return m_customGroundmodel;
 
+    if (texfit == TextureFit::TEXFIT_RAIL)
+        return App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString("metal");
+    if (texfit == TextureFit::TEXFIT_BALLAST)
+        return App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString("gravel");
+
     const bool is_tarmac = texfit == TextureFit::TEXFIT_ROAD || texfit == TextureFit::TEXFIT_ROADS1 || texfit == TextureFit::TEXFIT_ROADS2
         || texfit == TextureFit::TEXFIT_ROADS3 || texfit == TextureFit::TEXFIT_ROADS4;
     return App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString(is_tarmac ? "asphalt" : "concrete");
@@ -997,7 +1166,7 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
     // Make sure custom material exists
     if (materialName == "")
     {
-        mainsub->setMaterialName(PROROAD_DEFAULT_MATERIAL, ContentManager::ResourcePack::MATERIALS.resource_group_name);
+        mainsub->setMaterialName(IsRailway(lasttype) ? PROROAD_RAIL_MATERIAL : PROROAD_DEFAULT_MATERIAL, ContentManager::ResourcePack::MATERIALS.resource_group_name);
     }
     else if (!MaterialManager::getSingleton().resourceExists(materialName, App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup()))
     {
@@ -1037,6 +1206,12 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
         covertices[tris[i * 3]].normal += v1;
         covertices[tris[i * 3 + 1]].normal += v1;
         covertices[tris[i * 3 + 2]].normal += v1;
+    }
+    for (size_t i = 0; i < m_rail_bridge_tris.size(); i += 3)
+    {
+        CoVertice_t* corners[3] = { &covertices[m_rail_bridge_tris[i]], &covertices[m_rail_bridge_tris[i + 1]], &covertices[m_rail_bridge_tris[i + 2]] };
+        const Vector3 normal = (corners[1]->vertex - corners[0]->vertex).crossProduct(corners[2]->vertex - corners[0]->vertex);
+        for (CoVertice_t* corner : corners) { corner->normal += normal; }
     }
     for (size_t i = 0; i < m_mouth_tris.size(); i += 3)
     {
@@ -1095,18 +1270,23 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
     mainsub->indexData->indexCount = ibufCount;
     mainsub->indexData->indexStart = 0;
 
-    if (!m_mouth_tris.empty())
+    auto add_submesh = [this](std::vector<uint16_t> const& indices, const char* material)
     {
-        SubMesh* mouth_sub = msh->createSubMesh();
-        mouth_sub->setMaterialName(PROROAD_MOUTH_MATERIAL, ContentManager::ResourcePack::MATERIALS.resource_group_name);
-        HardwareIndexBufferSharedPtr mouth_ibuf = HardwareBufferManager::getSingleton().createIndexBuffer(
-            HardwareIndexBuffer::IT_16BIT, m_mouth_tris.size(), HardwareBuffer::HBU_STATIC_WRITE_ONLY);
-        mouth_ibuf->writeData(0, mouth_ibuf->getSizeInBytes(), m_mouth_tris.data(), true);
-        mouth_sub->useSharedVertices = true;
-        mouth_sub->indexData->indexBuffer = mouth_ibuf;
-        mouth_sub->indexData->indexCount = m_mouth_tris.size();
-        mouth_sub->indexData->indexStart = 0;
-    }
+        if (indices.empty())
+            return;
+
+        SubMesh* submesh = msh->createSubMesh();
+        submesh->setMaterialName(material, ContentManager::ResourcePack::MATERIALS.resource_group_name);
+        HardwareIndexBufferSharedPtr buffer = HardwareBufferManager::getSingleton().createIndexBuffer(
+            HardwareIndexBuffer::IT_16BIT, indices.size(), HardwareBuffer::HBU_STATIC_WRITE_ONLY);
+        buffer->writeData(0, buffer->getSizeInBytes(), indices.data(), true);
+        submesh->useSharedVertices = true;
+        submesh->indexData->indexBuffer = buffer;
+        submesh->indexData->indexCount = indices.size();
+        submesh->indexData->indexStart = 0;
+    };
+    add_submesh(m_rail_bridge_tris, PROROAD_DEFAULT_MATERIAL);
+    add_submesh(m_mouth_tris, PROROAD_MOUTH_MATERIAL);
 
     msh->_setBounds(aab, true);
 
