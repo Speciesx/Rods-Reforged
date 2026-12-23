@@ -23,46 +23,63 @@ To create and edit vehicles, see the new vehicle editor **[NodeBeamEditor](https
 * Direct3D 9, Direct3D 11, OpenGL, OpenGL 3+ and Vulkan
 * Cg shaders without the Cg plugin: compiled as HLSL on Direct3D, translated to GLSL on OpenGL and Vulkan, so old content keeps working
 
+**Terrain editor**
+* Edit terrains in the game: new empty maps, or a copy of an existing one (single player only)
+* Shape the ground with brushes, paint its textures, dig river beds
+* Build roads with bends, junctions, crossings and rings; the ground is fitted to them
+* Lay rails with switches and buffer stops; where they cross a road, a level crossing is built
+* Place objects and vehicles, plant trees and bushes, with previews and undo
+* Save the map as a project, or export it as a ZIP file with everything it needs
+
 **Sky and weather (SkyX)**
-* SkyX replaces Caelum; maps with Caelum settings are shown with SkyX
-* New "Sky settings" window: time of day, clouds, fog, precipitation, night brightness
-* 3D rain with splashes, occlusion and wind
+* SkyX replaces Caelum; maps with Caelum settings are lit and fogged like they were with Caelum
+* New "Weather settings" window: time of day, clouds, fog on any map, precipitation, night brightness
+* 3D rain with splashes and 3D snowflakes, which drift with the wind and stay out of buildings and cabs
+* Rain wets the ground, roads and buildings and fills puddles; under roofs and bridges it stays dry
+* Snow covers the ground, trees, buildings and vehicles, its height is adjustable, and wheels leave tracks in it
+* Less grip on wet and snowy ground, and deep snow slows wheels down (single player only, can be switched off)
 * Weather sounds for rain, wind and thunder; lightning strikes reach the ground
 * Under water, the background and the fog take on the water colour
 
 **Water (Hydrax)**
-* New "Water settings" window with presets
+* New "Water settings" window with presets, also your own ones
 * Waves get flatter at the shore
 * Boats make bow and stern waves
 * The water gets darker at night
 * Water physics and particles follow the visible waves (single player only)
-* Wave heights computed on multiple cores, with SSE2
-* Several crashes and memory leaks fixed
 
 **Graphics**
-* Reworked shadows: stable cascades, quality presets, alpha-tested tree shadows
+* Physically based ground, lit by the sky
+* Lighting per pixel, also for trees and grass, with up to 32 lights per surface
+* Vehicle lights with a realistic reach
+* Reworked shadows: stable cascades, quality presets, soft edges; leaves cast shadows, and trees and grass receive them
 * Heat haze behind jet and turboprop engines is back
 * Survey map without streaks, showing the Hydrax water
 * Level-of-detail range adjustable in the menu
 
+Physically based ground, wet surfaces and 3D snow need Direct3D 11 or OpenGL 3+.
+
 **Performance**
 * Soft-body beams batched into one draw call per material
+* Trees with the same material are drawn together
+* Distant shadows are only drawn in every second frame
 * Optional batching of static terrain objects
 * One particle system per effect pool instead of one per slot
+* Wave heights computed on multiple cores, with SSE2
 * Mirrors and video cameras render without shadows, with less detail and on alternating frames
 * SkyX updates only once per frame
 
-**Dashboards and controls**
+**Dashboards, controls and sound**
 * New ImGui dashboards for cars/trucks, airplanes, boats and trains, with settings per vehicle
 * Odometer and trip meter; each vehicle keeps its mileage across sessions
+* Windows stay where they were left
 * New "Trains" spawn category
+* Cabin sounds like the turn signal are muffled outside of the vehicle
+* Engines torn off an aircraft fail, and engines drown in water
 * Script API: individual wheels and differentials, odometer, render statistics
 
 **Fixes**
-* No freeze when a vehicle is reset while it is dragged with the mouse; exploding vehicles are stopped
-* Turn signal sound in step with the blinker lights and only in the player's vehicle
-* Engines torn off an aircraft fail; engines drown in water
-* Vehicles restored from a savegame are displayed correctly again
+* Many crashes, memory leaks and errors in physics, graphics, menus and content loading fixed
 
 The rest of this file is the original Rigs of Rods README.
 
