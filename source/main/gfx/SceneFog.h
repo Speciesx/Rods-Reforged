@@ -55,6 +55,20 @@ public:
         }
     }
 
+    /// Generated shaders contain the fog mode. When fog appears in a scene without any (diving, settings), all of them are built again
+    /// and the game stops for a moment. So a scene without fog has a linear one which no distance is in: with these numbers, the
+    /// formula (end - distance) / (end - start) gives 1 + distance, that's never less than 1 = clear.
+    static void SwitchOff(Ogre::SceneManager* scene_manager)
+    {
+        scene_manager->setFog(Ogre::FOG_LINEAR, scene_manager->getFogColour(), 0.f, /*start:*/0.f, /*end:*/-1.f);
+    }
+
+    static bool IsOn(Ogre::SceneManager const* scene_manager)
+    {
+        const Ogre::FogMode mode = scene_manager->getFogMode();
+        return mode != Ogre::FOG_NONE && !(mode == Ogre::FOG_LINEAR && scene_manager->getFogEnd() < scene_manager->getFogStart());
+    }
+
     /// Keeps 'fogMode' in step with the scene manager's fog.
     static void Install(Ogre::SceneManager* scene_manager)
     {

@@ -31,6 +31,7 @@
 #include "GfxScene.h"
 #include "HydraxWater.h"
 #include "RainShelter.h"
+#include "SceneFog.h"
 #include "SceneSnow.h"
 #include "SkyLight.h"
 #include "SkyXRainParticles.h"
@@ -361,7 +362,7 @@ void SkyXManager::UpdateAltitudeFog(const Ogre::Vector3& camPos)
 {
 	Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
 	const Ogre::FogMode mode = sm->getFogMode();
-	if (mode == Ogre::FOG_NONE)
+	if (!RoR::SceneFog::IsOn(sm))
 		return;
 	// Something else changed the fog (map load, weather, underwater): take it over as the new base
 	if (!mAltFogValid || mode != mAltFogMode || sm->getFogStart() != mAltFogSetStart
@@ -420,16 +421,7 @@ void SkyXManager::UpdateUnderwaterView(bool camUnderwater)
 	else if (mUwActive)
 	{
 		vp->setBackgroundColour(mUwSavedBackground);
-		if (mUwSavedFogMode == Ogre::FOG_NONE)
-		{
-			// Map without fog: stay in FOG_LINEAR (set while underwater) with a range that is never reached,
-			// so the RTSS shaders don't get regenerated on every surface/dive switch.
-			sm->setFog(Ogre::FOG_LINEAR, mUwSavedFogColour, 0.f, 1.0e7f, 2.0e7f);
-		}
-		else
-		{
-			sm->setFog(mUwSavedFogMode, mUwSavedFogColour, mUwSavedFogDensity, mUwSavedFogStart, mUwSavedFogEnd);
-		}
+		sm->setFog(mUwSavedFogMode, mUwSavedFogColour, mUwSavedFogDensity, mUwSavedFogStart, mUwSavedFogEnd);
 		mUwActive = false;
 	}
 }

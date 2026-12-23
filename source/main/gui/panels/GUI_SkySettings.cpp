@@ -27,6 +27,7 @@
 #include "GUIManager.h"
 #include "GUIUtils.h"
 #include "Language.h"
+#include "SceneFog.h"
 #include "SkyXManager.h"
 #include "SkyXRainParticles.h"
 #include "Snowflakes.h"
@@ -256,7 +257,7 @@ void SkyControlsPanel::Draw()
     if (ImGui::CollapsingHeader(_LC("SkySettings", "Fog")))
     {
         Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
-        Ogre::FogMode mode = (terrain) ? sm->getFogMode() : Ogre::FOG_NONE;
+        Ogre::FogMode mode = (terrain && SceneFog::IsOn(sm)) ? sm->getFogMode() : Ogre::FOG_NONE;
 
         // The mode is a switch in every shader: changing it rebuilds the shaders once (a short stutter)
         BeginGreyed(!terrain);
@@ -291,7 +292,14 @@ void SkyControlsPanel::Draw()
                 {
                     density = 0.0005f;
                 }
-                sm->setFog(new_mode, sm->getFogColour(), density, start, end);
+                if (new_mode == Ogre::FOG_NONE)
+                {
+                    SceneFog::SwitchOff(sm);
+                }
+                else
+                {
+                    sm->setFog(new_mode, sm->getFogColour(), density, start, end);
+                }
                 if (skyx_active)
                 {
                     skyx_mgr->SetFogFollowsSky(new_mode != Ogre::FOG_NONE);

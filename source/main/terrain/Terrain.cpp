@@ -32,6 +32,7 @@
 #include "GUI_SurveyMap.h"
 #include "HydraxWater.h"
 #include "Language.h"
+#include "SceneFog.h"
 #include "ScriptEngine.h"
 #include "RTSSManager.h"
 #include "CaelumSkyXConverter.h"
@@ -319,7 +320,7 @@ void RoR::Terrain::initFog()
 {
     this->initFogImpl();
     Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
-    if (std::getenv("ROR_NO_FOG")) { sm->setFog(FOG_NONE); }
+    if (std::getenv("ROR_NO_FOG")) { SceneFog::SwitchOff(sm); }
     if (SkyX_manager)
         SkyX_manager->CommitFogDefaults();
     const Ogre::ColourValue fc = sm->getFogColour();
@@ -344,7 +345,9 @@ void RoR::Terrain::initFogImpl()
     }
 
     if (m_sight_range >= UNLIMITED_SIGHTRANGE)
-        App::GetGfxScene()->GetSceneManager()->setFog(FOG_NONE);
+    {
+        SceneFog::SwitchOff(App::GetGfxScene()->GetSceneManager());
+    }
     else
     {
         App::GetGfxScene()->GetSceneManager()->setFog(FOG_LINEAR, m_def->ambient_color, 0.000f, m_sight_range * 0.65f, m_sight_range*0.9);
