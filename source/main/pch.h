@@ -31,6 +31,14 @@
 
 #include <Ogre.h>
 #include <OgrePrerequisites.h>
+
+// Must stay above everything that has a method `GetObject()` (AngelScript, RapidJSON): <windows.h> has a macro
+// of that name, which would rename the method in all headers below it, but not in those above.
+#if OGRE_PLATFORM == OGRE_PLATFORM_WIN32
+#include <windows.h>
+#undef GetObject
+#endif
+
 #include <Overlay/OgreFontManager.h>
 #include <MyGUI.h>
 #include <imgui.h>
@@ -74,7 +82,3 @@
 #include <GrassLoader.h>
 #include <ImpostorPage.h>
 #endif //USE_PAGED
-
-#if OGRE_PLATFORM == OGRE_PLATFORM_WIN32
-#include <windows.h>
-#endif
