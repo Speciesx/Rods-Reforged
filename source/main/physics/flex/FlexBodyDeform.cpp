@@ -19,6 +19,8 @@
 
 #include "FlexBodyDeform.h"
 
+#include <algorithm>
+
 #include "ApproxMath.h"
 
 #include <cstddef>
@@ -250,6 +252,45 @@ void RoR::DeformFlexbody(NodeSB const* nodes, Locator_t const* locators, Vector3
 {
     static const DeformFunction s_function = CanUseAvx2() ? DeformEightAtOnce : &DeformOneByOne;
     s_function(nodes, locators, src_normals, center, num_vertices, dst_positions, dst_normals);
+}
+
+AxisAlignedBox RoR::GetVertexBounds(Vector3 const* positions, size_t num_vertices)
+{
+    if (num_vertices == 0)
+        return AxisAlignedBox::BOX_NULL;
+
+    // 4 vertices side by side, compilers turn that into vector instructions
+    static const size_t WIDTH = 12;
+    float low[WIDTH], high[WIDTH];
+    for (size_t k = 0; k < WIDTH; k++)
+    {
+        low[k] = high[k] = positions[0][k % 3];
+    }
+    const float* values = positions[0].ptr();
+    const size_t num_values = num_vertices * 3;
+    size_t i = 0;
+    for (; i + WIDTH <= num_values; i += WIDTH)
+    {
+        for (size_t k = 0; k < WIDTH; k++)
+        {
+            const float value = values[i + k];
+            low[k] = (value < low[k]) ? value : low[k];
+            high[k] = (value > high[k]) ? value : high[k];
+        }
+    }
+    for (; i < num_values; i++)
+    {
+        low[i % 3] = std::min(low[i % 3], values[i]);
+        high[i % 3] = std::max(high[i % 3], values[i]);
+    }
+
+    Vector3 minimum(low), maximum(high);
+    for (size_t k = 3; k < WIDTH; k += 3)
+    {
+        minimum.makeFloor(Vector3(low + k));
+        maximum.makeCeil(Vector3(high + k));
+    }
+    return AxisAlignedBox(minimum, maximum);
 }
 
 const char* RoR::GetFlexbodyInstructionSet()

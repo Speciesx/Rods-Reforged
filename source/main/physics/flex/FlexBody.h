@@ -118,6 +118,7 @@ private:
     PlaceholderType   m_placeholder_type = PlaceholderType::NOT_A_PLACEHOLDER;
 
     Ogre::Vector3*    m_dst_pos = nullptr;
+    Ogre::AxisAlignedBox m_dst_bounds; //!< Of `m_dst_pos`, updated per frame
     Ogre::Vector3*    m_src_normals = nullptr;
     Ogre::Vector3*    m_dst_normals = nullptr;
     Ogre::ARGB*       m_src_colors = nullptr;

@@ -33,6 +33,8 @@ namespace RoR {
 void DeformFlexbody(NodeSB const* nodes, Locator_t const* locators, Ogre::Vector3 const* src_normals, Ogre::Vector3 const& center,
     size_t num_vertices, Ogre::Vector3* dst_positions, Ogre::Vector3* dst_normals);
 
+Ogre::AxisAlignedBox GetVertexBounds(Ogre::Vector3 const* positions, size_t num_vertices);
+
 /// For the log
 const char* GetFlexbodyInstructionSet();
 

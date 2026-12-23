@@ -37,10 +37,48 @@ http://www.gnu.org/copyleft/lesser.txt.
 
 namespace Hydrax
 {
+	/// RoR: without the clip plane, everything on the shore would be drawn, too. This leaves out what lies completely above it.
+	class RttManager::BelowWaterCulling : public Ogre::Frustum
+	{
+	public:
+		void begin(Hydrax* h)
+		{
+			if (h->_isCurrentFrameUnderwater())
+				return;
+
+			mCamera = h->getCamera();
+			mMaxHeight = h->getPosition().y + h->getPlanesError();
+			mCamera->setCullingFrustum(this);
+		}
+		void end()
+		{
+			if (mCamera != nullptr)
+			{
+				mCamera->setCullingFrustum(nullptr);
+				mCamera = nullptr;
+			}
+		}
+
+		bool isVisible(const Ogre::AxisAlignedBox& bound, Ogre::FrustumPlane* culledBy) const override
+		{
+			return (!bound.isFinite() || bound.getMinimum().y < mMaxHeight) && mCamera->Frustum::isVisible(bound, culledBy);
+		}
+		bool isVisible(const Ogre::Sphere& bound, Ogre::FrustumPlane* culledBy) const override { return mCamera->Frustum::isVisible(bound, culledBy); }
+		bool isVisible(const Ogre::Vector3& vert, Ogre::FrustumPlane* culledBy) const override { return mCamera->Frustum::isVisible(vert, culledBy); }
+		const Ogre::Affine3& getViewMatrix() const override { return mCamera->Frustum::getViewMatrix(); }
+		float getNearClipDistance() const override { return mCamera->Frustum::getNearClipDistance(); }
+		float getFarClipDistance() const override { return mCamera->Frustum::getFarClipDistance(); }
+
+	private:
+		Ogre::Camera* mCamera = nullptr;
+		Ogre::Real mMaxHeight = 0;
+	};
+
 	RttManager::RttManager(Hydrax *h)
 		: mHydrax(h)
 		, mPlanesSceneNode(0)
 		, mReflectionDisplacementError(0.5f)
+		, mBelowWaterCulling(new BelowWaterCulling())
 	{
 		Ogre::String RttNames[6] = 
 		    {_def_Hydrax_Reflection_Rtt_Name,
@@ -631,11 +669,17 @@ namespace Hydrax
 
             mHydrax->getCamera()->enableCustomNearClipPlane(mRttManager->mPlanes[RTT_REFRACTION]);
 		}
+		else
+		{
+			mRttManager->mBelowWaterCulling->begin(mHydrax);
+		}
     }
 
 	void RttManager::CRefractionListener::postRenderTargetUpdate(const Ogre::RenderTargetEvent& evt)
     {
 		Hydrax *mHydrax = mRttManager->mHydrax;
+
+		mRttManager->mBelowWaterCulling->end();
 
         mHydrax->getMesh()->getEntity()->setVisible(true);
 
@@ -694,6 +738,10 @@ namespace Hydrax
 				mHydrax->getCamera()->enableCustomNearClipPlane(mRttManager->mPlanes[RTT_DEPTH]);
 		    }   
 		}
+		else
+		{
+			mRttManager->mBelowWaterCulling->begin(mHydrax);
+		}
 
 		if (mHydrax->_isCurrentFrameUnderwater())
 		{
@@ -713,6 +761,8 @@ namespace Hydrax
     void RttManager::CDepthListener::postRenderTargetUpdate(const Ogre::RenderTargetEvent& evt)
     {
 		Hydrax *mHydrax = mRttManager->mHydrax;
+
+		mRttManager->mBelowWaterCulling->end();
 
         Ogre::SceneManager::MovableObjectIterator EntityIterator = 
 			mHydrax->getSceneManager()->getMovableObjectIterator("Entity");

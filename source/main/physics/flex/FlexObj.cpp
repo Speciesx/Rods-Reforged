@@ -231,6 +231,13 @@ Vector3 FlexObj::UpdateFlexObj()
 {
     Ogre::Vector3 center = this->UpdateMesh();
     m_hw_vbuf->writeData(0, m_hw_vbuf->getSizeInBytes(), m_vertices_raw, true);
+
+    AxisAlignedBox bounds;
+    for (size_t i = 0; i < m_vertex_count; i++)
+    {
+        bounds.merge(m_vertices[i].position);
+    }
+    m_mesh->_setBounds(bounds, true);
     return center;
 }
 

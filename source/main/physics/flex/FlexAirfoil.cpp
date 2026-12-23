@@ -563,6 +563,13 @@ Vector3 FlexAirfoil::updateVerticesGfx(RoR::GfxActor* gfx_actor)
 void FlexAirfoil::uploadVertices()
 {
     vbuf->writeData(0, vbuf->getSizeInBytes(), vertices, true);
+
+    AxisAlignedBox bounds;
+    for (size_t i = 0; i < nVertices; i++)
+    {
+        bounds.merge(covertices[i].vertex);
+    }
+    msh->_setBounds(bounds, true);
 }
 
 

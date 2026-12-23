@@ -635,6 +635,7 @@ void FlexBody::computeFlexbody()
     }
 
     DeformFlexbody(nodes, m_locators, m_src_normals, m_flexit_center, m_vertex_count, m_dst_pos, m_dst_normals);
+    m_dst_bounds = GetVertexBounds(m_dst_pos, m_vertex_count);
 }
 
 void FlexBody::updateFlexbodyVertexBuffers()
@@ -665,6 +666,8 @@ void FlexBody::updateFlexbodyVertexBuffers()
         m_blend_changed = false;
     }
 
+    // The cube from the constructor fits any rotation, but is so large that shadow maps and water draw what they can't show
+    m_scene_entity->getMesh()->_setBounds(m_dst_bounds, true);
     m_scene_node->setPosition(m_flexit_center);
 }
 

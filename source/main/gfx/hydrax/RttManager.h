@@ -30,6 +30,7 @@ http://www.gnu.org/copyleft/lesser.txt.
 #include "Enums.h"
 #include "Help.h"
 
+#include <memory>
 #include <queue>
 
 /// @addtogroup Gfx
@@ -245,6 +246,8 @@ namespace Hydrax
 		}
 
 	private:
+		class BelowWaterCulling;
+
 		/** RttManager::CRefractionListener class
 		 */
 		class CRefractionListener : public Ogre::RenderTargetListener
@@ -383,6 +386,7 @@ namespace Hydrax
         CReflectionListener      mReflectionListener;
 		CRefractionListener      mRefractionListener;
 		CDepthListener           mDepthListener;
+		std::unique_ptr<BelowWaterCulling> mBelowWaterCulling; ///< RoR: for the refraction and the depth
 		CDepthReflectionListener mDepthReflectionListener;
 		CGPUNormalMapListener    mGPUNormalMapListener;
 
