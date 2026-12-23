@@ -97,7 +97,8 @@ struct TerrainRoadBuilder::FittedGroundCommand: public TerrainEditCommand
 
     static bool IsLess(FittedGround::value_type const& a, FittedGround::value_type const& b)
     {
-        return std::tie(a.first, a.second.original, a.second.fitted) < std::tie(b.first, b.second.original, b.second.fitted);
+        return std::tie(a.first, a.second.original, a.second.fitted, a.second.steeper)
+            < std::tie(b.first, b.second.original, b.second.fitted, b.second.steeper);
     }
 
     FittedGround& ground;
@@ -1936,7 +1937,7 @@ void TerrainRoadBuilder::PushBridges(ProceduralObjectPtr road, PointRange range)
     if (GetChangedBridges(road, before).last > 0 || HasOtherRamps(road, before)) { this->PushChange(road, before); }
 }
 
-void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra)
+void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra, bool keeps_steep_ground)
 {
     AttachEnds(road, before);
     const RoadState after = CopyState(road);
@@ -1976,7 +1977,7 @@ void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& befor
     std::vector<Segment> old_segments = Pick(GetSegments(MakeRoad(before)), get_range(old_count));
     this->MoveJoinedRoads({{road, before}}, parts, old_segments);
     this->PushBridges(road, get_range(new_count));
-    this->PrepareGround(parts, old_segments);
+    this->PrepareGround(parts, old_segments, keeps_steep_ground);
     m_history.EndGroup();
     RefreshAll(parts); // Last, because their shape depends on the ground
 }
@@ -2159,7 +2160,7 @@ void TerrainRoadBuilder::MoveJoinedRoads(std::vector<ChangedRoad> const& changed
     }
 }
 
-void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments)
+void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments, bool keeps_steep_ground)
 {
     const Vector3 depth(0.f, BED_DEPTH, 0.f), rail_depth(0.f, RAIL_BED_DEPTH, 0.f);
     auto add_beds = [&depth, &rail_depth](std::vector<Segment> const& segments, std::vector<TerrainSculptor::RoadBed>& beds, bool has_slopes, int rank,
@@ -2194,7 +2195,7 @@ void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std
     }
     const std::vector<ProceduralManager::Junction> junctions = manager->findJunctions();
 
-    std::vector<TerrainSculptor::RoadBed> beds, area, others;
+    std::vector<TerrainSculptor::RoadBed> beds, old_beds, area, others;
     add_beds(old_segments, area, false, 0);
     for (RoadPart const& part : changed)
     {
@@ -2254,6 +2255,18 @@ void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std
             }
         }
         add_beds(Pick(segments, {first_piece, last_piece}), beds, false, rank, /*with_bridges:*/true, road_index);
+
+        // Before the change; the other pieces were the same
+        std::vector<Segment> old_road = GetSegments(road);
+        for (RoadPart const& part : changed)
+        {
+            if (part.road != road)
+                continue;
+            old_road.erase(std::remove_if(old_road.begin(), old_road.end(),
+                [&part](Segment const& s) { return s.point_index >= part.range.first && s.point_index <= part.range.last; }), old_road.end());
+        }
+        if (road == changed.front().road) { old_road.insert(old_road.end(), old_segments.begin(), old_segments.end()); }
+        if (keeps_steep_ground) { add_beds(old_road, old_beds, false, 0, /*with_bridges:*/true, road_index); }
     }
     for (ProceduralManager::Junction const& junction : group_junctions)
     {
@@ -2295,7 +2308,7 @@ void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std
         if (!contains(m_fitted_roads, road)) { m_fitted_roads.push_back(road); }
     }
     const TerrainSculptor::FittedGround old_ground = m_fitted_ground;
-    m_sculptor.FitToRoad(beds, area, others, m_fitted_ground);
+    m_sculptor.FitToRoad(beds, old_beds, area, others, m_fitted_ground);
     m_history.Push(std::make_unique<FittedGroundCommand>(m_fitted_ground, old_ground));
 }
 
@@ -2304,7 +2317,7 @@ void TerrainRoadBuilder::FitCurrentRoad()
     this->EndStroke();
     if (m_road && m_road->getNumPoints() > 1)
     {
-        this->Commit(m_road, CopyState(m_road), {0, m_road->getNumPoints() - 1});
+        this->Commit(m_road, CopyState(m_road), {0, m_road->getNumPoints() - 1}, /*keeps_steep_ground:*/false);
     }
 }
 

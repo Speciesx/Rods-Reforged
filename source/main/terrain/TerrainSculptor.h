@@ -61,12 +61,18 @@ public:
         int           road_index = -1;
     };
     /// Ground at its height before this road was built, and as the road left it: moving the road again starts from the old ground
-    struct FittedVertex { float original, fitted; };
+    struct FittedVertex
+    {
+        float original, fitted;
+        float steeper = 0.f; //!< How far the ground beside the road was already beyond the usual slope, up or down
+    };
     typedef std::map<std::pair<Ogre::Terrain*, int>, FittedVertex> FittedGround;
 
     /// Makes the ground meet the road, with slopes beside it. Only touches the surroundings of `changed` (where the road is or was);
     /// the ground under `others` stays, their slopes are considered. One undo step.
-    void FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& changed, std::vector<RoadBed> const& others, FittedGround& fitted);
+    /// Ground which was steeper than usual beside `old_road` stays that much steeper: cliffs and cuts which the author of the map made.
+    void FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& old_road, std::vector<RoadBed> const& changed,
+        std::vector<RoadBed> const& others, FittedGround& fitted);
 
     /// Without what `FitToRoad()` changed
     static float GetOriginalHeight(float x, float z, FittedGround const& fitted);

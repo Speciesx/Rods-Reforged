@@ -335,7 +335,7 @@ private:
     void RoundCorner(ProceduralPoint& point) const; //!< It was the end of a road
 
     /// Undo step for the road, its ground and the trees in the way; builds the mesh. `extra`: points to fit even if they didn't change
-    void Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra = {0, -1});
+    void Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra = {0, -1}, bool keeps_steep_ground = true);
     void PushChange(ProceduralObjectPtr road, RoadState const& before); //!< Undo step for the road alone
     void PushBridges(ProceduralObjectPtr road, PointRange range); //!< `UpdateBridges()` once all roads which join it are in place
     struct RoadPart
@@ -355,7 +355,7 @@ private:
     void MoveJoinedRoads(std::vector<ChangedRoad> const& changed, std::vector<RoadPart>& parts, std::vector<Segment>& old_segments, int depth = 0);
     static void RefreshAll(std::vector<RoadPart> const& parts);
     /// Trees and ground for the changed parts and where road was before
-    void PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments);
+    void PrepareGround(std::vector<RoadPart> const& changed, std::vector<Segment> const& old_segments, bool keeps_steep_ground = true);
 
     TerrainSculptor&    m_sculptor;
     TerrainTreePainter& m_tree_painter;
