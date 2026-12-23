@@ -27,6 +27,8 @@ const color COL_BTN_ON      = Col( 46, 107,  58);
 const color COL_BTN_DIM     = Col( 36,  38,  42);
 
 const float BASE_WIDTH = 300.f; // px at ui_scale_factor 1.0
+const float TACHO_SIZE = 92.f;
+const float GAP = 8.f;          // between buttons side by side
 const float PI_F = 3.14159265f;
 const int   MAX_COMMANDS = 84;
 const int   MAX_LIGHT_SWITCHES = 10; // TRUCK_LIGHTTOGGLE01..10
@@ -288,9 +290,10 @@ void DrawStatus()
             dir = "reverse";
         rpm = engine.getRPM();
     }
-    // Value column right of the widest label
+    // Value column right of the widest label, counted from the start of the group
     const float label_w = fmax(fmax(ImGui::CalcTextSize("Direction").x, ImGui::CalcTextSize("Engine").x), ImGui::CalcTextSize("Limit").x);
-    const float col2 = ImGui::GetCursorPosX() + label_w + 16.f * g_scale;
+    const float col2 = label_w + 16.f * g_scale;
+    NeedWidth((TACHO_SIZE + 16.f) * g_scale + col2 + ImGui::CalcTextSize("00000 rpm").x);
     ImGui::TextColored(COL_MUTED, "Direction"); ImGui::SameLine(col2); ImGui::Text(dir);
     ImGui::TextColored(COL_MUTED, "Engine");    ImGui::SameLine(col2); ImGui::Text(formatFloat(rpm, "", 0, 0) + " rpm");
     ImGui::TextColored(COL_MUTED, "Limit");     ImGui::SameLine(col2);
@@ -303,7 +306,7 @@ void DrawStatus()
 
 void DrawTacho(float kmh, float limit_kmh)
 {
-    const float size = 92.f * g_scale;
+    const float size = TACHO_SIZE * g_scale;
     const vector2 p0 = ImGui::GetCursorScreenPos();
     ImGui::Dummy(vector2(size, size));
     ImDrawList@ dl = ImGui::GetWindowDrawList();
@@ -431,7 +434,7 @@ int g_toggle_col = 0;
 void DrawToggle(const string&in label, bool on, inputEvents ev, const vector2&in half_size)
 {
     if (g_toggle_col % 2 == 1)
-        ImGui::SameLine();
+        ImGui::SameLine(0.f, GAP * g_scale);
     if (ColoredButton(label, half_size, on ? COL_BTN_ON : COL_BTN_GREY))
         Pulse(ev);
     KeyTooltip(ev);
@@ -461,13 +464,13 @@ void DrawDirection()
     const bool moving = abs(thisActor.getSpeed()) > 0.5f; // m/s
 
     ImGui::TextColored(COL_MUTED, "Direction");
-    const float third = (ImGui::GetContentRegionAvail().x - 16.f * g_scale) / 3.f;
+    const float third = (ImGui::GetContentRegionAvail().x - 2.f * GAP * g_scale) / 3.f;
     const array<string> labels = { "Reverse", "Neutral", "Forward" };
     for (int i = 0; i < 3; i++)
     {
         const int want = i - 1;
         if (i > 0)
-            ImGui::SameLine();
+            ImGui::SameLine(0.f, GAP * g_scale);
         const bool active = (want == cur);
         const bool blocked = moving && (want * cur < 0); // reversing while moving
         const color col = active ? COL_BTN_ON : (blocked ? COL_BTN_DIM : COL_BTN_GREY);
@@ -485,11 +488,11 @@ void DrawDirection()
 
 void DrawSwitches()
 {
-    const float half = (ImGui::GetContentRegionAvail().x - 8.f * g_scale) * 0.5f;
+    const float half = (ImGui::GetContentRegionAvail().x - GAP * g_scale) * 0.5f;
     const vector2 half_size(half, 0.f);
 
     HoldButton("Horn", EV_TRUCK_HORN, half_size, COL_BTN_GREY);
-    ImGui::SameLine();
+    ImGui::SameLine(0.f, GAP * g_scale);
     const bool pb = thisActor.getParkingBrake();
     if (ColoredButton(pb ? "Parking brake on" : "Parking brake off", half_size, pb ? COL_BTN_RED : COL_BTN_GREY))
         thisActor.parkingbrakeToggle();
@@ -628,12 +631,12 @@ void DrawCommands()
         ImGui::PushID(i + 1);
         ImGui::AlignTextToFramePadding();
         ImGui::Text(desc);
-        const float btns_w = cmd_btn_size.x * 2.f + 8.f * g_scale;
+        const float btns_w = cmd_btn_size.x * 2.f + GAP * g_scale;
         NeedWidth(ImGui::CalcTextSize(desc).x + 16.f * g_scale + btns_w);
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btns_w);
         HoldButton("-", CommandEvent(key1), cmd_btn_size, COL_BTN_GREY);
         KeyTooltip(CommandEvent(key1));
-        ImGui::SameLine();
+        ImGui::SameLine(0.f, GAP * g_scale);
         HoldButton("+", CommandEvent(key2), cmd_btn_size, COL_BTN_GREY);
         KeyTooltip(CommandEvent(key2));
         ImGui::PopID();
