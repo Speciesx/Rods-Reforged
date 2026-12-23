@@ -20,40 +20,97 @@
 #include "InputPlatform.h"
 
 #include "Application.h"
+#include "AppWindow.h"
 
 #include <OIS.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 
 #ifdef _WIN32
 #   include <windows.h>
+#   include <SDL3/SDL_system.h>
 #endif
 
 using namespace RoR;
 
 namespace {
 
-// Same numbers on both sides, so the codes need no table
-static_assert(int(OIS::KC_ESCAPE) == int(KC_ESCAPE) && int(OIS::KC_OEM_102) == int(KC_OEM_102)
-    && int(OIS::KC_DELETE) == int(KC_DELETE) && int(OIS::KC_MEDIASELECT) == int(KC_MEDIASELECT), "Key codes must be the same");
-static_assert(int(OIS::MB_Left) == int(MB_Left) && int(OIS::MB_Right) == int(MB_Right)
-    && int(OIS::MB_Middle) == int(MB_Middle) && int(OIS::MB_Button7) == int(MB_Button7), "Mouse buttons must be the same");
+struct KeyMapping
+{
+    SDL_Scancode scancode;
+    KeyCode      key;
+};
+
+/// Both are positions on the keyboard, so this doesn't depend on the layout. The key next to Enter has two numbers.
+const KeyMapping KEY_MAPPINGS[] =
+{
+    { SDL_SCANCODE_ESCAPE, KC_ESCAPE }, { SDL_SCANCODE_1, KC_1 }, { SDL_SCANCODE_2, KC_2 }, { SDL_SCANCODE_3, KC_3 },
+    { SDL_SCANCODE_4, KC_4 }, { SDL_SCANCODE_5, KC_5 }, { SDL_SCANCODE_6, KC_6 }, { SDL_SCANCODE_7, KC_7 }, { SDL_SCANCODE_8, KC_8 },
+    { SDL_SCANCODE_9, KC_9 }, { SDL_SCANCODE_0, KC_0 }, { SDL_SCANCODE_MINUS, KC_MINUS }, { SDL_SCANCODE_EQUALS, KC_EQUALS },
+    { SDL_SCANCODE_BACKSPACE, KC_BACK }, { SDL_SCANCODE_TAB, KC_TAB }, { SDL_SCANCODE_Q, KC_Q }, { SDL_SCANCODE_W, KC_W },
+    { SDL_SCANCODE_E, KC_E }, { SDL_SCANCODE_R, KC_R }, { SDL_SCANCODE_T, KC_T }, { SDL_SCANCODE_Y, KC_Y }, { SDL_SCANCODE_U, KC_U },
+    { SDL_SCANCODE_I, KC_I }, { SDL_SCANCODE_O, KC_O }, { SDL_SCANCODE_P, KC_P }, { SDL_SCANCODE_LEFTBRACKET, KC_LBRACKET },
+    { SDL_SCANCODE_RIGHTBRACKET, KC_RBRACKET }, { SDL_SCANCODE_RETURN, KC_RETURN }, { SDL_SCANCODE_LCTRL, KC_LCONTROL },
+    { SDL_SCANCODE_A, KC_A }, { SDL_SCANCODE_S, KC_S }, { SDL_SCANCODE_D, KC_D }, { SDL_SCANCODE_F, KC_F }, { SDL_SCANCODE_G, KC_G },
+    { SDL_SCANCODE_H, KC_H }, { SDL_SCANCODE_J, KC_J }, { SDL_SCANCODE_K, KC_K }, { SDL_SCANCODE_L, KC_L },
+    { SDL_SCANCODE_SEMICOLON, KC_SEMICOLON }, { SDL_SCANCODE_APOSTROPHE, KC_APOSTROPHE }, { SDL_SCANCODE_GRAVE, KC_GRAVE },
+    { SDL_SCANCODE_LSHIFT, KC_LSHIFT }, { SDL_SCANCODE_BACKSLASH, KC_BACKSLASH }, { SDL_SCANCODE_NONUSHASH, KC_BACKSLASH },
+    { SDL_SCANCODE_Z, KC_Z }, { SDL_SCANCODE_X, KC_X }, { SDL_SCANCODE_C, KC_C }, { SDL_SCANCODE_V, KC_V }, { SDL_SCANCODE_B, KC_B },
+    { SDL_SCANCODE_N, KC_N }, { SDL_SCANCODE_M, KC_M }, { SDL_SCANCODE_COMMA, KC_COMMA }, { SDL_SCANCODE_PERIOD, KC_PERIOD },
+    { SDL_SCANCODE_SLASH, KC_SLASH }, { SDL_SCANCODE_RSHIFT, KC_RSHIFT }, { SDL_SCANCODE_KP_MULTIPLY, KC_MULTIPLY },
+    { SDL_SCANCODE_LALT, KC_LMENU }, { SDL_SCANCODE_SPACE, KC_SPACE }, { SDL_SCANCODE_CAPSLOCK, KC_CAPITAL }, { SDL_SCANCODE_F1, KC_F1 },
+    { SDL_SCANCODE_F2, KC_F2 }, { SDL_SCANCODE_F3, KC_F3 }, { SDL_SCANCODE_F4, KC_F4 }, { SDL_SCANCODE_F5, KC_F5 },
+    { SDL_SCANCODE_F6, KC_F6 }, { SDL_SCANCODE_F7, KC_F7 }, { SDL_SCANCODE_F8, KC_F8 }, { SDL_SCANCODE_F9, KC_F9 },
+    { SDL_SCANCODE_F10, KC_F10 }, { SDL_SCANCODE_NUMLOCKCLEAR, KC_NUMLOCK }, { SDL_SCANCODE_SCROLLLOCK, KC_SCROLL },
+    { SDL_SCANCODE_KP_7, KC_NUMPAD7 }, { SDL_SCANCODE_KP_8, KC_NUMPAD8 }, { SDL_SCANCODE_KP_9, KC_NUMPAD9 },
+    { SDL_SCANCODE_KP_MINUS, KC_SUBTRACT }, { SDL_SCANCODE_KP_4, KC_NUMPAD4 }, { SDL_SCANCODE_KP_5, KC_NUMPAD5 },
+    { SDL_SCANCODE_KP_6, KC_NUMPAD6 }, { SDL_SCANCODE_KP_PLUS, KC_ADD }, { SDL_SCANCODE_KP_1, KC_NUMPAD1 },
+    { SDL_SCANCODE_KP_2, KC_NUMPAD2 }, { SDL_SCANCODE_KP_3, KC_NUMPAD3 }, { SDL_SCANCODE_KP_0, KC_NUMPAD0 },
+    { SDL_SCANCODE_KP_PERIOD, KC_DECIMAL }, { SDL_SCANCODE_NONUSBACKSLASH, KC_OEM_102 }, { SDL_SCANCODE_F11, KC_F11 },
+    { SDL_SCANCODE_F12, KC_F12 }, { SDL_SCANCODE_F13, KC_F13 }, { SDL_SCANCODE_F14, KC_F14 }, { SDL_SCANCODE_F15, KC_F15 },
+    { SDL_SCANCODE_INTERNATIONAL2, KC_KANA }, { SDL_SCANCODE_INTERNATIONAL1, KC_ABNT_C1 }, { SDL_SCANCODE_INTERNATIONAL4, KC_CONVERT },
+    { SDL_SCANCODE_INTERNATIONAL5, KC_NOCONVERT }, { SDL_SCANCODE_INTERNATIONAL3, KC_YEN }, { SDL_SCANCODE_KP_EQUALS, KC_NUMPADEQUALS },
+    { SDL_SCANCODE_KP_COMMA, KC_NUMPADCOMMA }, { SDL_SCANCODE_MEDIA_PREVIOUS_TRACK, KC_PREVTRACK },
+    { SDL_SCANCODE_MEDIA_NEXT_TRACK, KC_NEXTTRACK }, { SDL_SCANCODE_KP_ENTER, KC_NUMPADENTER }, { SDL_SCANCODE_RCTRL, KC_RCONTROL },
+    { SDL_SCANCODE_MUTE, KC_MUTE }, { SDL_SCANCODE_MEDIA_PLAY_PAUSE, KC_PLAYPAUSE }, { SDL_SCANCODE_MEDIA_STOP, KC_MEDIASTOP },
+    { SDL_SCANCODE_VOLUMEDOWN, KC_VOLUMEDOWN }, { SDL_SCANCODE_VOLUMEUP, KC_VOLUMEUP }, { SDL_SCANCODE_AC_HOME, KC_WEBHOME },
+    { SDL_SCANCODE_KP_DIVIDE, KC_DIVIDE }, { SDL_SCANCODE_PRINTSCREEN, KC_SYSRQ }, { SDL_SCANCODE_RALT, KC_RMENU },
+    { SDL_SCANCODE_PAUSE, KC_PAUSE }, { SDL_SCANCODE_HOME, KC_HOME }, { SDL_SCANCODE_UP, KC_UP }, { SDL_SCANCODE_PAGEUP, KC_PGUP },
+    { SDL_SCANCODE_LEFT, KC_LEFT }, { SDL_SCANCODE_RIGHT, KC_RIGHT }, { SDL_SCANCODE_END, KC_END }, { SDL_SCANCODE_DOWN, KC_DOWN },
+    { SDL_SCANCODE_PAGEDOWN, KC_PGDOWN }, { SDL_SCANCODE_INSERT, KC_INSERT }, { SDL_SCANCODE_DELETE, KC_DELETE },
+    { SDL_SCANCODE_LGUI, KC_LWIN }, { SDL_SCANCODE_RGUI, KC_RWIN }, { SDL_SCANCODE_APPLICATION, KC_APPS }, { SDL_SCANCODE_POWER, KC_POWER },
+    { SDL_SCANCODE_SLEEP, KC_SLEEP }, { SDL_SCANCODE_WAKE, KC_WAKE }, { SDL_SCANCODE_AC_SEARCH, KC_WEBSEARCH },
+    { SDL_SCANCODE_AC_BOOKMARKS, KC_WEBFAVORITES }, { SDL_SCANCODE_AC_REFRESH, KC_WEBREFRESH }, { SDL_SCANCODE_AC_STOP, KC_WEBSTOP },
+    { SDL_SCANCODE_AC_FORWARD, KC_WEBFORWARD }, { SDL_SCANCODE_AC_BACK, KC_WEBBACK }, { SDL_SCANCODE_MEDIA_SELECT, KC_MEDIASELECT },
+};
+
+KeyCode ToKeyCode(SDL_Scancode scancode)
+{
+    for (KeyMapping const& mapping : KEY_MAPPINGS)
+    {
+        if (mapping.scancode == scancode) { return mapping.key; }
+    }
+    return KC_UNASSIGNED;
+}
+
+bool ToMouseButton(Uint8 sdl_button, MouseButton& button)
+{
+    switch (sdl_button)
+    {
+    case SDL_BUTTON_LEFT:   button = MB_Left;    return true;
+    case SDL_BUTTON_RIGHT:  button = MB_Right;   return true;
+    case SDL_BUTTON_MIDDLE: button = MB_Middle;  return true;
+    case SDL_BUTTON_X1:     button = MB_Button3; return true;
+    case SDL_BUTTON_X2:     button = MB_Button4; return true;
+    default:                return false;
+    }
+}
+
+const float WHEEL_STEP = 120.f; //!< What Windows and OIS count for one notch
 
 const int MAX_OIS_JOYSTICKS = 10;
-
-const char* const DEVICE_TYPES[] = { "Unknown Device", "Keyboard", "Mouse", "JoyStick", "Tablet", "Other Device" };
-
-MouseState Convert(OIS::MouseState const& mouse)
-{
-    MouseState result;
-    result.width = mouse.width;
-    result.height = mouse.height;
-    result.X = { mouse.X.abs, mouse.X.rel };
-    result.Y = { mouse.Y.abs, mouse.Y.rel };
-    result.Z = { mouse.Z.abs, mouse.Z.rel };
-    result.buttons = mouse.buttons;
-    return result;
-}
 
 int Convert(OIS::Pov const& pov)
 {
@@ -132,49 +189,155 @@ private:
 
 } // anonymous namespace
 
-struct InputPlatform::Impl: public OIS::KeyListener, public OIS::MouseListener, public OIS::JoyStickListener
+struct InputPlatform::Impl: public OIS::JoyStickListener
 {
+    explicit Impl(AppWindow& w): window(w) {}
+
+    AppWindow&                  window;
+    InputListener*              listener = nullptr;
     OIS::InputManager*          manager = nullptr;
-    OIS::Keyboard*              keyboard = nullptr;
-    OIS::Mouse*                 mouse = nullptr;
     std::vector<OIS::JoyStick*> joysticks;
     std::unique_ptr<ForceFeedbackOis> force_feedback;
-    InputListener*              listener = nullptr;
 
-    // OIS WORKAROUND: After a window focus is restored for the 2nd+ time, OIS delivers a fabricated 'LMB pressed' event,
-    //    without ever sending matching 'LMB released', see analysis: https://github.com/RigsOfRods/rigs-of-rods/pull/3184#issuecomment-2380397463
-    // This has a very prominent negative effect, see https://github.com/RigsOfRods/rigs-of-rods/issues/2468
-    // There's no way to recognize the event as fake, we must track if there was a frame or a LMB press since the focus changed.
-    bool                        is_lmb_suspicious = true;
+    bool                        is_mouse_locked = false;
+    MouseState                  mouse;
+    float                       moved_x = 0.f; //!< Not told the listener yet
+    float                       moved_y = 0.f; //!< Not told the listener yet
+    float                       wheel = 0.f;   //!< Not told the listener yet
+    bool                        is_mouse_moved = false;
+    bool                        is_mouse_raw = false; //!< Do we get the movement from `OnWindowsMessage()`?
 
-    // OIS::KeyListener
-    bool keyPressed(OIS::KeyEvent const& arg) override
+#ifdef _WIN32
+    /// The camera has to turn on when the cursor is stopped by the edge of the screen, so we need the movement of the mouse itself.
+    /// SDL has it only when the mouse is locked.
+    void EnableRawMouse(bool is_enabled)
     {
-        if (listener) { listener->OnKeyPressed({ static_cast<KeyCode>(arg.key), arg.text }); }
-        return true;
-    }
-    bool keyReleased(OIS::KeyEvent const& arg) override
-    {
-        if (listener) { listener->OnKeyReleased({ static_cast<KeyCode>(arg.key), arg.text }); }
-        return true;
+        RAWINPUTDEVICE device = {};
+        device.usUsagePage = 0x01; // Generic desktop
+        device.usUsage = 0x02; // Mouse
+        device.dwFlags = is_enabled ? 0 : RIDEV_REMOVE;
+        device.hwndTarget = is_enabled ? reinterpret_cast<HWND>(window.GetNativeHandle()) : nullptr;
+        if (!RegisterRawInputDevices(&device, 1, sizeof(device)))
+        {
+            LOG(fmt::format("[RoR|Input] RegisterRawInputDevices() failed (error {})", GetLastError()));
+        }
+        SDL_SetWindowsMessageHook(is_enabled ? &Impl::OnWindowsMessage : nullptr, this);
     }
 
-    // OIS::MouseListener
-    bool mouseMoved(OIS::MouseEvent const& arg) override
+    static bool SDLCALL OnWindowsMessage(void* userdata, MSG* message)
     {
-        if (listener) { listener->OnMouseMoved(Convert(arg.state)); }
-        return true;
+        if (message->message == WM_INPUT)
+        {
+            Impl* self = static_cast<Impl*>(userdata);
+            RAWINPUT input;
+            UINT size = sizeof(input);
+            const UINT result = GetRawInputData(reinterpret_cast<HRAWINPUT>(message->lParam), RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER));
+            if (result != static_cast<UINT>(-1) && input.header.dwType == RIM_TYPEMOUSE
+                && (input.data.mouse.lLastX != 0 || input.data.mouse.lLastY != 0))
+            {
+                self->is_mouse_raw = !(input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE); // Remote desktops only send positions
+                if (self->is_mouse_raw)
+                {
+                    self->moved_x += input.data.mouse.lLastX;
+                    self->moved_y += input.data.mouse.lLastY;
+                    self->is_mouse_moved = true;
+                }
+            }
+        }
+        return true; // Let SDL see it, too
     }
-    bool mousePressed(OIS::MouseEvent const&, OIS::MouseButtonID id) override
+#endif
+
+    void HandleEvent(SDL_Event const& event)
     {
-        if (id == OIS::MB_Left && is_lmb_suspicious) { return true; }
-        if (listener) { listener->OnMousePressed(static_cast<MouseButton>(id)); }
-        return true;
+        switch (event.type)
+        {
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+        {
+            const KeyCode key = ToKeyCode(event.key.scancode);
+            if (listener == nullptr || key == KC_UNASSIGNED || event.key.repeat)
+                return;
+            if (event.key.down) { listener->OnKeyPressed(key); }
+            else                { listener->OnKeyReleased(key); }
+            return;
+        }
+
+        case SDL_EVENT_TEXT_INPUT:
+            if (listener != nullptr) { listener->OnTextInput(event.text.text); }
+            return;
+
+        case SDL_EVENT_MOUSE_MOTION:
+            this->HandleMouseMotion(event.motion);
+            return;
+
+        case SDL_EVENT_MOUSE_WHEEL:
+            wheel += event.wheel.y * ((event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -WHEEL_STEP : WHEEL_STEP);
+            is_mouse_moved = true;
+            return;
+
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+        {
+            MouseButton button;
+            if (listener == nullptr || !ToMouseButton(event.button.button, button))
+                return;
+            this->FlushMouse(); // It has to be where it was when the button was pressed
+            if (event.button.down) { listener->OnMousePressed(button); }
+            else                   { listener->OnMouseReleased(button); }
+            return;
+        }
+
+        default:
+            window.HandleEvent(event);
+            return;
+        }
     }
-    bool mouseReleased(OIS::MouseEvent const&, OIS::MouseButtonID id) override
+
+    void HandleMouseMotion(SDL_MouseMotionEvent const& motion)
     {
-        if (listener) { listener->OnMouseReleased(static_cast<MouseButton>(id)); }
-        return true;
+        is_mouse_moved = true;
+        if (!is_mouse_raw)
+        {
+            moved_x += motion.xrel;
+            moved_y += motion.yrel;
+        }
+        if (!is_mouse_locked) // Otherwise there is no cursor and we move our own
+        {
+            const float density = SDL_GetWindowPixelDensity(window.GetSdlWindow());
+            mouse.X.abs = static_cast<int>(motion.x * density);
+            mouse.Y.abs = static_cast<int>(motion.y * density);
+        }
+    }
+
+    /// Tells the listener once what may have been many small movements
+    void FlushMouse()
+    {
+        if (!is_mouse_moved)
+            return;
+
+        is_mouse_moved = false;
+        mouse.width = window.GetWidth();
+        mouse.height = window.GetHeight();
+        mouse.X.rel = TakeWholePart(moved_x);
+        mouse.Y.rel = TakeWholePart(moved_y);
+        mouse.Z.rel = TakeWholePart(wheel);
+        mouse.Z.abs += mouse.Z.rel;
+        if (is_mouse_locked)
+        {
+            mouse.X.abs += mouse.X.rel;
+            mouse.Y.abs += mouse.Y.rel;
+        }
+        mouse.X.abs = std::clamp(mouse.X.abs, 0, mouse.width);
+        mouse.Y.abs = std::clamp(mouse.Y.abs, 0, mouse.height);
+        if (listener != nullptr) { listener->OnMouseMoved(mouse); }
+    }
+
+    static int TakeWholePart(float& value)
+    {
+        const float whole = std::trunc(value);
+        value -= whole;
+        return static_cast<int>(whole);
     }
 
     // OIS::JoyStickListener
@@ -225,32 +388,29 @@ struct InputPlatform::Impl: public OIS::KeyListener, public OIS::MouseListener, 
     }
 };
 
-InputPlatform::InputPlatform(size_t window, int width, int height, bool is_exclusive):
-    m_impl(std::make_unique<Impl>())
+InputPlatform::InputPlatform(AppWindow& window, bool is_mouse_locked):
+    m_impl(std::make_unique<Impl>(window))
 {
+    // The game draws its own cursor
+    SDL_HideCursor();
+    m_impl->is_mouse_locked = is_mouse_locked;
+    m_impl->mouse.width = window.GetWidth();
+    m_impl->mouse.height = window.GetHeight();
+    m_impl->mouse.X.abs = m_impl->mouse.width / 2;
+    m_impl->mouse.Y.abs = m_impl->mouse.height / 2;
+    if (!SDL_SetWindowRelativeMouseMode(window.GetSdlWindow(), is_mouse_locked))
+    {
+        LOG(fmt::format("[RoR|Input] SDL_SetWindowRelativeMouseMode() failed: {}", SDL_GetError()));
+    }
+#ifdef _WIN32
+    if (!is_mouse_locked) { m_impl->EnableRawMouse(true); }
+#endif
+    SDL_StartTextInput(window.GetSdlWindow());
+
     LOG("*** Initializing OIS ***");
 
     OIS::ParamList params;
-    params.insert({ "WINDOW", std::to_string(window) });
-    if (!is_exclusive)
-    {
-#ifdef _WIN32
-        params.insert({ "w32_mouse", "DISCL_FOREGROUND" });
-        params.insert({ "w32_mouse", "DISCL_NONEXCLUSIVE" });
-        params.insert({ "w32_keyboard", "DISCL_FOREGROUND" });
-        params.insert({ "w32_keyboard", "DISCL_NONEXCLUSIVE" });
-#else
-        params.insert({ "x11_mouse_hide", "true" });
-        params.insert({ "XAutoRepeatOn", "false" });
-        params.insert({ "x11_mouse_grab", "false" });
-        params.insert({ "x11_keyboard_grab", "false" });
-#endif
-    }
-
-#ifdef _WIN32
-    ShowCursor(is_exclusive ? TRUE : FALSE); // TRUE to make `MSG_APP_REINIT_INPUT_REQUESTED` work correctly
-#endif
-
+    params.insert({ "WINDOW", std::to_string(window.GetNativeHandle()) });
     m_impl->manager = OIS::InputManager::createInputSystem(params);
 
     //Print debugging information
@@ -258,24 +418,7 @@ InputPlatform::InputPlatform(size_t window, int width, int height, bool is_exclu
     LOG(fmt::format("OIS Version: {}.{}.{}", version >> 16, (version >> 8) & 0xFF, version & 0xFF));
     LOG("+ Release Name: " + m_impl->manager->getVersionName());
     LOG("+ Manager: " + m_impl->manager->inputSystemName());
-    LOG(fmt::format("+ Total Keyboards: {}", m_impl->manager->getNumberOfDevices(OIS::OISKeyboard)));
-    LOG(fmt::format("+ Total Mice: {}", m_impl->manager->getNumberOfDevices(OIS::OISMouse)));
     LOG(fmt::format("+ Total JoySticks: {}", m_impl->manager->getNumberOfDevices(OIS::OISJoyStick)));
-    for (auto const& device : m_impl->manager->listFreeDevices())
-    {
-        LOG(fmt::format("* Device: {} Vendor: {}", DEVICE_TYPES[device.first], device.second));
-    }
-
-    try
-    {
-        m_impl->keyboard = static_cast<OIS::Keyboard*>(m_impl->manager->createInputObject(OIS::OISKeyboard, true));
-        m_impl->keyboard->setTextTranslation(OIS::Keyboard::Unicode);
-        m_impl->keyboard->setEventCallback(m_impl.get());
-    }
-    catch (OIS::Exception& ex)
-    {
-        LOG(fmt::format("Exception raised on keyboard creation: {}", ex.eText));
-    }
 
     try
     {
@@ -285,42 +428,24 @@ InputPlatform::InputPlatform(size_t window, int width, int height, bool is_exclu
     {
         LOG(fmt::format("Exception raised on joystick creation: {}", ex.eText));
     }
-
-    try
-    {
-        m_impl->mouse = static_cast<OIS::Mouse*>(m_impl->manager->createInputObject(OIS::OISMouse, true));
-        m_impl->mouse->setEventCallback(m_impl.get());
-    }
-    catch (OIS::Exception& ex)
-    {
-        LOG(fmt::format("Exception raised on mouse creation: {}", ex.eText));
-    }
-
-    this->SetWindowSize(width, height);
-
-    // set the mouse to the middle of the screen, hackish!
-#ifdef _WIN32
-    // under linux, this will not work and the cursor will never reach (0,0)
-    if (m_impl->mouse != nullptr)
-    {
-        OIS::MouseState& mouse = const_cast<OIS::MouseState&>(m_impl->mouse->getMouseState());
-        mouse.X.abs = width / 2;
-        mouse.Y.abs = height / 2;
-    }
-#endif
 }
 
 InputPlatform::~InputPlatform()
 {
     LOG("*** Terminating OIS ***");
-    if (m_impl->mouse != nullptr) { m_impl->manager->destroyInputObject(m_impl->mouse); }
-    if (m_impl->keyboard != nullptr) { m_impl->manager->destroyInputObject(m_impl->keyboard); }
     m_impl->force_feedback.reset();
     for (OIS::JoyStick* joystick : m_impl->joysticks)
     {
         m_impl->manager->destroyInputObject(joystick);
     }
     OIS::InputManager::destroyInputSystem(m_impl->manager);
+
+    SDL_StopTextInput(m_impl->window.GetSdlWindow());
+#ifdef _WIN32
+    if (!m_impl->is_mouse_locked) { m_impl->EnableRawMouse(false); }
+#endif
+    SDL_SetWindowRelativeMouseMode(m_impl->window.GetSdlWindow(), false);
+    SDL_ShowCursor();
 }
 
 void InputPlatform::SetListener(InputListener* listener)
@@ -328,45 +453,41 @@ void InputPlatform::SetListener(InputListener* listener)
     m_impl->listener = listener;
 }
 
-void InputPlatform::SetWindowSize(int width, int height)
-{
-    if (m_impl->mouse == nullptr)
-        return;
-
-    OIS::MouseState const& mouse = m_impl->mouse->getMouseState();
-    mouse.width = width;
-    mouse.height = height;
-}
-
-void InputPlatform::OnWindowFocusChanged()
-{
-    m_impl->is_lmb_suspicious = true;
-}
-
 void InputPlatform::Capture()
 {
-    if (m_impl->keyboard != nullptr) { m_impl->keyboard->capture(); }
-    if (m_impl->mouse != nullptr) { m_impl->mouse->capture(); }
+    SDL_Event event;
+    while (SDL_PollEvent(&event))
+    {
+        m_impl->HandleEvent(event);
+    }
+    m_impl->FlushMouse();
+
     for (OIS::JoyStick* joystick : m_impl->joysticks)
     {
         joystick->capture();
     }
-    m_impl->is_lmb_suspicious = false;
 }
 
 bool InputPlatform::IsKeyDown(KeyCode key) const
 {
-    return m_impl->keyboard != nullptr && m_impl->keyboard->isKeyDown(static_cast<OIS::KeyCode>(key));
+    bool const* states = SDL_GetKeyboardState(nullptr);
+    for (KeyMapping const& mapping : KEY_MAPPINGS)
+    {
+        if (mapping.key == key && states[mapping.scancode]) { return true; }
+    }
+    return false;
 }
 
 std::string InputPlatform::GetKeyLabel(KeyCode key) const
 {
-    return (m_impl->keyboard != nullptr) ? m_impl->keyboard->getAsString(static_cast<OIS::KeyCode>(key)) : std::string();
-}
-
-MouseState InputPlatform::GetMouseState() const
-{
-    return (m_impl->mouse != nullptr) ? Convert(m_impl->mouse->getMouseState()) : MouseState();
+    for (KeyMapping const& mapping : KEY_MAPPINGS)
+    {
+        if (mapping.key == key)
+        {
+            return SDL_GetKeyName(SDL_GetKeyFromScancode(mapping.scancode, SDL_KMOD_NONE, /*key_event:*/false));
+        }
+    }
+    return "";
 }
 
 int InputPlatform::GetNumJoysticks() const

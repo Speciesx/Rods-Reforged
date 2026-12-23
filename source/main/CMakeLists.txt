@@ -39,6 +39,7 @@ set(SOURCE_FILES
         gfx/GfxData.{h,cpp}
         gfx/GfxScene.{h,cpp}
         gfx/FlexbodyGpu.{h,cpp}
+        gfx/ShaderSchemeListener.{h,cpp}
         gfx/HeightMap.{h,cpp}
         gfx/HydraxPreset.h
         gfx/HydraxWater.{h,cpp}
@@ -275,6 +276,7 @@ set(SOURCE_FILES
         utils/ForceFeedback.{h,cpp}
         utils/GenericFileFormat.{h,cpp}
         utils/ImprovedConfigFile.h
+        utils/AppWindow.{h,cpp}
         utils/InputEngine.{h,cpp}
         utils/InputPlatform.{h,cpp}
         utils/InputTypes.h
@@ -534,6 +536,7 @@ target_link_libraries(${BINNAME} PRIVATE
         Threads::Threads
         ${OGRE_LIBRARIES}
         ois::ois
+        SDL3::SDL3
         fmt::fmt
         MyGUI::MyGUI
         )
@@ -586,6 +589,11 @@ if (ROR_USE_PCH)
 endif ()
 
 extract_pot("${SOURCE_FILES}")
+
+if (WIN32)
+    add_custom_command(TARGET ${BINNAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL3::SDL3> $<TARGET_FILE_DIR:${BINNAME}>)
+endif ()
 
 # Configure plugins.cfg
 # -----------------------

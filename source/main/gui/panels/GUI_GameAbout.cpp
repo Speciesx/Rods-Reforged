@@ -136,6 +136,7 @@ void GameAbout::Draw()
     ImGui::Text("%s%s", "Dear ImGui:",     " GUI System");
     ImGui::Text("%s%s", "mofilereader:",   " Used for Internationalization");
     ImGui::Text("%s%s", "OIS:",            " Used as Input System");
+    ImGui::Text("%s%s", "SDL:",            " Used for window, keyboard and mouse");
 
     ImGui::Text("%s%s", "pagedgeometry:",  " Used for foliage (grass, trees, etc)");
 

@@ -551,8 +551,6 @@ bool CameraManager::handleMouseMoved()
         return true; // Do nothing when paused
     }
 
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
     switch(m_current_behavior)
@@ -602,8 +600,6 @@ bool CameraManager::handleMouseMoved()
 
 bool CameraManager::handleMousePressed()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
     if (ms.buttonDown(MB_Right) && ms.buttonDown(MB_Middle))
@@ -842,8 +838,6 @@ void CameraManager::UpdateCameraBehaviorStatic()
 
 bool CameraManager::CameraBehaviorStaticMouseMoved()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
     if (ms.buttonDown(MB_Right))
@@ -992,8 +986,6 @@ void CameraManager::CameraBehaviorOrbitUpdate()
 
 bool CameraManager::CameraBehaviorOrbitMouseMoved()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
     if (ms.buttonDown(MB_Right))
@@ -1141,8 +1133,6 @@ void CameraManager::CameraBehaviorVehicleReset()
 
 bool CameraManager::CameraBehaviorVehicleMousePressed()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
 	if ( ms.buttonDown(MB_Middle) && RoR::App::GetInputEngine()->isKeyDown(KC_LSHIFT) )
@@ -1239,8 +1229,6 @@ void CameraManager::CameraBehaviorVehicleSplineUpdate()
 
 bool CameraManager::CameraBehaviorVehicleSplineMouseMoved(  )
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
     m_cam_ratio = 1.0f / (m_cct_dt * 4.0f);

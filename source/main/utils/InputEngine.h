@@ -476,10 +476,9 @@ public:
     void                processMouseMotionEvent(MouseState const& mouse);
     void                processMousePressEvent(MouseButton button);
     void                processMouseReleaseEvent(MouseButton button);
-    void                ProcessKeyPress(KeyEvent const& event);
-    void                ProcessKeyRelease(KeyEvent const& event);
+    void                ProcessKeyPress(KeyCode key);
+    void                ProcessKeyRelease(KeyCode key);
     void                ProcessJoystickEvent(int joystick, JoystickState const& state);
-    void                OnWindowFocusChanged();
     void                resetKeysAndMouseButtons();
     void                setEventSimulatedValue(events eventID, float value);
     void                setEventStatusSupressed(events eventID, bool supress);
@@ -557,7 +556,6 @@ public:
 
     /// @name Misc
     /// @{
-    void windowResized(Ogre::RenderWindow* rw);
     ForceFeedbackDevice* getForceFeedbackDevice() { return m_platform->GetForceFeedbackDevice(); }
     /// @}
 

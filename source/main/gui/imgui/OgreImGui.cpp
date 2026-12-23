@@ -177,21 +177,14 @@ void OgreImGui::ResetAllMouseButtons()
     io.MouseDown[4] = false;
 }
 
-void OgreImGui::InjectKeyPressed(RoR::KeyEvent const& event)
+void OgreImGui::SetKeyState(RoR::KeyCode key, bool down)
 {
-    ImGuiIO& io = ImGui::GetIO();
-    io.KeysDown[event.key] = true;
-
-    if (event.text>0)
-    {
-        io.AddInputCharacter((unsigned short)event.text);
-    }
+    ImGui::GetIO().KeysDown[key] = down;
 }
 
-void OgreImGui::InjectKeyReleased(RoR::KeyEvent const& event)
+void OgreImGui::InjectText(std::string const& text)
 {
-    ImGuiIO& io = ImGui::GetIO();
-    io.KeysDown[event.key] = false;
+    ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
 }
 
 void OgreImGui::renderQueueStarted(Ogre::uint8 queueGroupId,

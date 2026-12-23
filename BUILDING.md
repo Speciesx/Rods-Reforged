@@ -10,6 +10,7 @@ Please refer to https://github.com/RigsOfRods/rigs-of-rods/wiki
 
 * OGRE:  1.11.6.1
 * OpenAL: >= 1.18
+* SDL: >= 3.4
 * OIS:  1.4
 * MyGUI:  3.4.0
 * fmt: >= 6

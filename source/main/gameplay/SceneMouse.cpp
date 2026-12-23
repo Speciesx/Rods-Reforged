@@ -122,8 +122,6 @@ void SceneMouse::reset()
 
 bool SceneMouse::handleMouseMoved()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
 
@@ -241,8 +239,6 @@ bool SceneMouse::handleMousePressed()
 {
     if (App::sim_state->getEnum<SimState>() == SimState::PAUSED) { return true; } // Do nothing when paused
 
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
     if (ms.buttonDown(MB_Middle))

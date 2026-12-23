@@ -1069,7 +1069,7 @@ void GameContext::UpdateGlobalInputEvents()
     // fullscreen toggle
     if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_FULLSCREEN_TOGGLE, 2.0f))
     {   
-        if (App::GetAppContext()->GetRenderWindow()->isFullScreen())
+        if (App::GetAppContext()->GetWindow()->IsFullscreen())
             this->PushMessage(Message(MSG_APP_DISPLAY_WINDOWED_REQUESTED));
         else
             this->PushMessage(Message(MSG_APP_DISPLAY_FULLSCREEN_REQUESTED));

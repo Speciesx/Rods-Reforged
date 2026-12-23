@@ -435,8 +435,6 @@ bool OverlayWrapper::handleMousePressed()
         || !m_aerial_dashboard.hovered_widget)
         return false;
 
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
     bool res = false;
     if (player_actor->ar_driveable == AIRPLANE && ms.buttonDown(MB_Left))
@@ -588,8 +586,6 @@ bool OverlayWrapper::handleMouseMoved()
 
 bool OverlayWrapper::handleMouseReleased()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
-    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
     const MouseState ms = App::GetInputEngine()->getMouseState();
 
     if (!ms.buttonDown(MB_Left))

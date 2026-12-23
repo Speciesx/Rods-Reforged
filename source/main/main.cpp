@@ -54,6 +54,7 @@
 #include "RoRVersion.h"
 #include "ScriptEngine.h"
 #include "ServerScriptEngine.h"
+#include "ShaderSchemeListener.h"
 #include "Skidmark.h"
 #include "SoundScriptManager.h"
 #include "Terrain.h"
@@ -67,7 +68,6 @@
 #include <string>
 #include <fstream>
 #include <OgreRTShaderSystem.h>
-#include <OgreSGTechniqueResolverListener.h>
 #include <OgreGpuProgramManager.h>
 
 #ifdef USE_CURL
@@ -339,7 +339,7 @@ int main(int argc, char *argv[])
         mShaderGenerator->addSceneManager(App::GetGfxScene()->GetSceneManager());
         App::GetAppContext()->GetViewport()->setMaterialScheme(Ogre::MSN_SHADERGEN);
 
-        auto* schemeNotFoundHandler = new OgreBites::SGTechniqueResolverListener(mShaderGenerator);
+        auto* schemeNotFoundHandler = new ShaderSchemeListener(mShaderGenerator);
         Ogre::MaterialManager::getSingleton().addListener(schemeNotFoundHandler);
 
         // Render systems without fixed function (D3D11, Vulkan): OGRE already gives every viewport the RTSS scheme.
@@ -488,7 +488,6 @@ int main(int argc, char *argv[])
         while (App::app_state->getEnum<AppState>() != AppState::SHUTDOWN)
         {
             App::GetAppContext()->PrepareProfiler();
-            OgreBites::WindowEventUtilities::messagePump();
 
             // Halt physics (wait for async tasks to finish)
             if (App::app_state->getEnum<AppState>() == AppState::SIMULATION)
@@ -2527,21 +2526,14 @@ int main(int argc, char *argv[])
 
             // Render!
             Ogre::RenderWindow* render_window = RoR::App::GetAppContext()->GetRenderWindow();
-            if (render_window->isClosed())
+            UpdatePerfRenderListener();
+            const auto perf_render = PerfNow();
+            App::GetAppContext()->GetOgreRoot()->renderOneFrame();
+            PerfAdd(PERF_RENDER, perf_render);
+            if (!render_window->isActive() && render_window->isVisible())
             {
-                App::GetGameContext()->PushMessage(Message(MSG_APP_SHUTDOWN_REQUESTED));
+                render_window->update(); // update even when in background !
             }
-            else
-            {
-                UpdatePerfRenderListener();
-                const auto perf_render = PerfNow();
-                App::GetAppContext()->GetOgreRoot()->renderOneFrame();
-                PerfAdd(PERF_RENDER, perf_render);
-                if (!render_window->isActive() && render_window->isVisible())
-                {
-                    render_window->update(); // update even when in background !
-                }
-            } // Render block
 
             App::GetGuiManager()->ApplyGuiCaptureKeyboard();
 

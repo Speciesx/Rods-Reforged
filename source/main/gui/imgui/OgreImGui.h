@@ -62,8 +62,8 @@ public:
     void InjectMouseMoved(RoR::MouseState const& mouse);
     void SetMouseButtonState(RoR::MouseButton id, bool down);
     void ResetAllMouseButtons();
-    void InjectKeyPressed(RoR::KeyEvent const& event);
-    void InjectKeyReleased(RoR::KeyEvent const& event);
+    void SetKeyState(RoR::KeyCode key, bool down);
+    void InjectText(std::string const& text); //!< UTF-8
 
     // Ogre::RenderQueueListener
     virtual void renderQueueStarted(Ogre::uint8 queueGroupId,

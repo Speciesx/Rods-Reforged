@@ -22,7 +22,6 @@
 
 #pragma once
 
-#include <string>
 #include <vector>
 
 namespace RoR {
@@ -192,12 +191,6 @@ enum MouseButton
     MB_Button5,
     MB_Button6,
     MB_Button7
-};
-
-struct KeyEvent
-{
-    KeyCode      key = KC_UNASSIGNED;
-    unsigned int text = 0;            //!< Unicode character which the key types, or 0
 };
 
 struct MouseAxis

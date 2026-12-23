@@ -18,7 +18,7 @@
 */
 
 /// @file
-/// @brief The only place which knows the library that reads keyboard, mouse and joysticks (OIS).
+/// @brief Reads keyboard and mouse with SDL and joysticks with OIS. Nothing else knows OIS.
 
 #pragma once
 
@@ -29,6 +29,8 @@
 
 namespace RoR {
 
+class AppWindow;
+
 /// @addtogroup Input
 /// @{
 
@@ -36,8 +38,9 @@ namespace RoR {
 class InputListener
 {
 public:
-    virtual void OnKeyPressed(KeyEvent const& event) = 0;
-    virtual void OnKeyReleased(KeyEvent const& event) = 0;
+    virtual void OnKeyPressed(KeyCode key) = 0; //!< Not repeated while the key is held
+    virtual void OnKeyReleased(KeyCode key) = 0;
+    virtual void OnTextInput(std::string const& text) = 0; //!< UTF-8, as the operating system makes it from the keys
     virtual void OnMouseMoved(MouseState const& mouse) = 0;
     virtual void OnMousePressed(MouseButton button) = 0;
     virtual void OnMouseReleased(MouseButton button) = 0;
@@ -64,19 +67,15 @@ public:
 class InputPlatform
 {
 public:
-    /// @param window HWND on Windows
-    /// @param is_exclusive No other program gets the input, and the mouse can't leave the window
-    InputPlatform(size_t window, int width, int height, bool is_exclusive);
+    /// @param is_mouse_locked The mouse can't leave the window as long as that is active
+    InputPlatform(AppWindow& window, bool is_mouse_locked);
     ~InputPlatform();
 
     void                 SetListener(InputListener* listener);
-    void                 SetWindowSize(int width, int height); //!< The mouse stays within
-    void                 OnWindowFocusChanged();
-    void                 Capture();                            //!< Reads the devices and calls the listener
+    void                 Capture();                            //!< Reads window and devices, calls the listeners
 
     bool                 IsKeyDown(KeyCode key) const;
     std::string          GetKeyLabel(KeyCode key) const;       //!< What is printed on the key, depends on the keyboard layout
-    MouseState           GetMouseState() const;
 
     int                  GetNumJoysticks() const;
     std::string          GetJoystickName(int joystick) const;

@@ -23,6 +23,7 @@
 
 #include "Actor.h"
 #include "AppContext.h"
+#include "AppWindow.h"
 #include "Console.h"
 #include "ContentManager.h"
 #include "GUIManager.h"
@@ -417,9 +418,8 @@ InputEngine::~InputEngine()
 
 void InputEngine::setup()
 {
-    Ogre::RenderWindow* rw = App::GetAppContext()->GetRenderWindow();
-    m_platform = std::make_unique<InputPlatform>(App::GetAppContext()->GetNativeWindowHandle(), rw->getWidth(), rw->getHeight(),
-        /*is_exclusive:*/App::io_input_grab_mode->getEnum<IoInputGrabMode>() == IoInputGrabMode::ALL);
+    m_platform = std::make_unique<InputPlatform>(*App::GetAppContext()->GetWindow(),
+        /*is_mouse_locked:*/App::io_input_grab_mode->getEnum<IoInputGrabMode>() == IoInputGrabMode::ALL);
 
     for (int i = 0; i < m_platform->GetNumJoysticks(); i++)
     {
@@ -439,8 +439,8 @@ void InputEngine::setup()
 
 MouseState InputEngine::getMouseState()
 {
-    mouseState.width = (int)App::GetAppContext()->GetRenderWindow()->getWidth();
-    mouseState.height = (int)App::GetAppContext()->GetRenderWindow()->getHeight();
+    mouseState.width = App::GetAppContext()->GetWindow()->GetWidth();
+    mouseState.height = App::GetAppContext()->GetWindow()->GetHeight();
 
     return mouseState;
 }
@@ -466,11 +466,6 @@ void InputEngine::Capture()
     m_platform->Capture();
 }
 
-void InputEngine::windowResized(Ogre::RenderWindow* rw)
-{
-    m_platform->SetWindowSize(rw->getWidth(), rw->getHeight());
-}
-
 /* --- Joystick Events ------------------------------------------ */
 void InputEngine::ProcessJoystickEvent(int joystick, JoystickState const& state)
 {
@@ -478,20 +473,20 @@ void InputEngine::ProcessJoystickEvent(int joystick, JoystickState const& state)
 }
 
 /* --- Key Events ------------------------------------------ */
-void InputEngine::ProcessKeyPress(KeyEvent const& event)
+void InputEngine::ProcessKeyPress(KeyCode key)
 {
-    keyState[event.key] = 1;
+    keyState[key] = 1;
 }
 
-void InputEngine::ProcessKeyRelease(KeyEvent const& event)
+void InputEngine::ProcessKeyRelease(KeyCode key)
 {
-    keyState[event.key] = 0;
+    keyState[key] = 0;
 }
 
 /* --- Mouse Events ------------------------------------------ */
 void InputEngine::processMouseMotionEvent(MouseState const& mouse)
 {
-    // Only pick position info; the device doesn't notice buttons released in another window, see `OnWindowFocusChanged()`
+    // Only pick position info; buttons have events of their own
     mouseState.X = mouse.X;
     mouseState.Y = mouse.Y;
     mouseState.Z = mouse.Z;
@@ -518,13 +513,6 @@ void InputEngine::resetKeysAndMouseButtons()
     }
 
     mouseState.buttons = 0;
-}
-
-void InputEngine::OnWindowFocusChanged()
-{
-    // Keys and buttons released in another window are never reported
-    this->resetKeysAndMouseButtons();
-    m_platform->OnWindowFocusChanged();
 }
 
 InputEngine::Joystick const* InputEngine::findJoystick(int joystickNumber) const
@@ -1501,7 +1489,7 @@ int InputEngine::getCurrentPovValue(int& joystickNumber, int& pov, int& povdir)
 
 Ogre::Vector2 InputEngine::getMouseNormalizedScreenPos()
 {
-    const MouseState mstate = m_platform->GetMouseState();
+    const MouseState mstate = this->getMouseState();
     Ogre::Vector2 res;
     res.x = static_cast<float>(mstate.X.abs) / static_cast<float>(mstate.width);
     res.y = static_cast<float>(mstate.Y.abs) / static_cast<float>(mstate.height);

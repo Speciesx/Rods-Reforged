@@ -51,6 +51,8 @@
 
 #ifdef _WIN32
 #   include <windows.h>
+#   include <d3d11.h>
+#   include <wrl/client.h>
 #endif
 
 #include <OgreMeshSerializer.h>
@@ -138,31 +140,32 @@ void AppContext::OnMouseReleased(MouseButton button)
     }
 }
 
-void AppContext::OnKeyPressed(KeyEvent const& event)
+void AppContext::OnKeyPressed(KeyCode key)
 {
-    App::GetGuiManager()->GetImGui().InjectKeyPressed(event);
+    App::GetGuiManager()->GetImGui().SetKeyState(key, /*down:*/true);
 
     if (!App::GetGuiManager()->IsGuiCaptureKeyboardRequested() &&
         !ImGui::GetIO().WantCaptureKeyboard)
     {
-        App::GetInputEngine()->ProcessKeyPress(event);
+        App::GetInputEngine()->ProcessKeyPress(key);
     }
 }
 
-void AppContext::OnKeyReleased(KeyEvent const& event)
+void AppContext::OnKeyReleased(KeyCode key)
 {
-    App::GetGuiManager()->GetImGui().InjectKeyReleased(event);
+    App::GetGuiManager()->GetImGui().SetKeyState(key, /*down:*/false);
 
-    if (!App::GetGuiManager()->IsGuiCaptureKeyboardRequested() &&
-        !ImGui::GetIO().WantCaptureKeyboard)
+    // If capturing is requested, still pass release events for already-pressed keys.
+    if ((!App::GetGuiManager()->IsGuiCaptureKeyboardRequested() && !ImGui::GetIO().WantCaptureKeyboard) ||
+        App::GetInputEngine()->isKeyDownEffective(key))
     {
-        App::GetInputEngine()->ProcessKeyRelease(event);
+        App::GetInputEngine()->ProcessKeyRelease(key);
     }
-    else if (App::GetInputEngine()->isKeyDownEffective(event.key))
-    {
-        // If capturing is requested, still pass release events for already-pressed keys.
-        App::GetInputEngine()->ProcessKeyRelease(event);
-    }
+}
+
+void AppContext::OnTextInput(std::string const& text)
+{
+    App::GetGuiManager()->GetImGui().InjectText(text);
 }
 
 void AppContext::OnJoystickChanged(int joystick, JoystickState const& state)
@@ -170,14 +173,26 @@ void AppContext::OnJoystickChanged(int joystick, JoystickState const& state)
     App::GetInputEngine()->ProcessJoystickEvent(joystick, state);
 }
 
-void AppContext::windowResized(Ogre::RenderWindow* rw)
+void AppContext::OnWindowMoved()
 {
-    App::GetInputEngine()->windowResized(rw); // Update mouse area
+    m_render_window->windowMovedOrResized();
+}
+
+void AppContext::OnWindowResized()
+{
+    m_render_window->windowMovedOrResized();
+    const unsigned int width = m_window->GetWidth();
+    const unsigned int height = m_window->GetHeight();
+    if (m_render_window->getWidth() != width || m_render_window->getHeight() != height) // Vulkan can't find out on its own
+    {
+        m_render_window->resize(width, height);
+    }
+
     if (App::GetOverlayWrapper())
     {
         App::GetOverlayWrapper()->windowResized();
     }
-    if (App::sim_state->getEnum<AppState>() == RoR::AppState::SIMULATION)
+    if (App::app_state->getEnum<AppState>() == RoR::AppState::SIMULATION)
     {
         for (ActorPtr& actor: App::GetGameContext()->GetActorManager()->GetActors())
         {
@@ -186,91 +201,48 @@ void AppContext::windowResized(Ogre::RenderWindow* rw)
     }
 }
 
-void AppContext::windowFocusChange(Ogre::RenderWindow* rw)
+void AppContext::OnWindowFocusChanged(bool has_focus)
 {
+    if (has_focus || m_render_window->isDeactivatedOnFocusChange())
+    {
+        m_render_window->setActive(has_focus);
+    }
+
     // Keys and buttons released in another window are never reported, see https://github.com/RigsOfRods/rigs-of-rods/issues/2468
     App::GetGuiManager()->GetImGui().ResetAllMouseButtons();
-    App::GetInputEngine()->OnWindowFocusChanged();
+    App::GetInputEngine()->resetKeysAndMouseButtons();
+}
+
+void AppContext::OnWindowCloseRequested()
+{
+    App::GetGameContext()->PushMessage(Message(MSG_APP_SHUTDOWN_REQUESTED));
 }
 
 // --------------------------
 // Rendering
 
 #ifdef _WIN32
-/// OGRE's Vulkan render system cannot create windows on Windows ("externalWindowHandle required"),
-/// so RoR creates a plain Win32 window and hands it over. Messages go through OgreBites like with D3D/GL.
-static HWND CreateNativeRenderWindow(std::string const& title, int width, int height, bool fullscreen, bool resizable)
+/// Direct3D would switch fullscreen by itself on Alt+Enter, without telling us or SDL
+static void DisableAltEnter(Ogre::RenderSystem* render_system, HWND window)
 {
-    HINSTANCE hinst = ::GetModuleHandleA(nullptr);
-    static bool registered = false;
-    if (!registered)
-    {
-        WNDCLASSEXA wc = {};
-        wc.cbSize = sizeof(wc);
-        wc.style = CS_OWNDC;
-        wc.lpfnWndProc = OgreBites::WindowEventUtilities::_WndProc;
-        wc.hInstance = hinst;
-        wc.hIcon = ::LoadIconA(hinst, MAKEINTRESOURCEA(101));
-        wc.hCursor = ::LoadCursor(nullptr, IDC_ARROW);
-        wc.hbrBackground = (HBRUSH)::GetStockObject(BLACK_BRUSH);
-        wc.lpszClassName = "RoRNativeRenderWindow";
-        ::RegisterClassExA(&wc);
-        registered = true;
-    }
+    if (render_system->getName().find("Direct3D11") == std::string::npos)
+        return;
 
-    DWORD style = WS_VISIBLE;
-    int x = 0, y = 0, w = width, h = height;
-    if (fullscreen)
+    ID3D11Device* device = nullptr;
+    render_system->getCustomAttribute("D3DDEVICE", &device);
+    Microsoft::WRL::ComPtr<IDXGIDevice> dxgi_device;
+    Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+    Microsoft::WRL::ComPtr<IDXGIFactory> factory;
+    if (device == nullptr
+        || FAILED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(dxgi_device.GetAddressOf())))
+        || FAILED(dxgi_device->GetAdapter(adapter.GetAddressOf()))
+        || FAILED(adapter->GetParent(__uuidof(IDXGIFactory), reinterpret_cast<void**>(factory.GetAddressOf())))
+        || FAILED(factory->MakeWindowAssociation(window, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER)))
     {
-        style |= WS_POPUP; // borderless fullscreen, size is set by caller to the screen size
+        LOG("[RoR|Startup|Rendering] WARNING - could not disable Alt+Enter of Direct3D 11");
     }
-    else
-    {
-        style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        if (resizable)
-            style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
-        RECT rc = { 0, 0, width, height };
-        ::AdjustWindowRect(&rc, style, FALSE);
-        w = rc.right - rc.left;
-        h = rc.bottom - rc.top;
-        x = (std::max)(0, (::GetSystemMetrics(SM_CXSCREEN) - w) / 2);
-        y = (std::max)(0, (::GetSystemMetrics(SM_CYSCREEN) - h) / 2);
-    }
-
-    return ::CreateWindowExA(0, "RoRNativeRenderWindow", title.c_str(), style, x, y, w, h, nullptr, nullptr, hinst, nullptr);
 }
 #endif // _WIN32
-
-size_t AppContext::GetNativeWindowHandle()
-{
-    if (m_native_window)
-        return m_native_window;
-    size_t hWnd = 0;
-    if (m_render_window)
-        m_render_window->getCustomAttribute("WINDOW", &hWnd);
-    return hWnd;
-}
-
-void AppContext::SetRenderWindowIcon(Ogre::RenderWindow* rw)
-{
-#ifdef _WIN32
-    if (m_native_window)
-        return; // icon comes from the window class
-    size_t hWnd = 0;
-    rw->getCustomAttribute("WINDOW", &hWnd);
-
-    char buf[MAX_PATH];
-    ::GetModuleFileNameA(0, (LPCH)&buf, MAX_PATH);
-
-    HINSTANCE instance = ::GetModuleHandleA(buf);
-    HICON hIcon = ::LoadIconA(instance, MAKEINTRESOURCEA(101));
-    if (hIcon)
-    {
-        ::SendMessageA((HWND)hWnd, WM_SETICON, 1, (LPARAM)hIcon);
-        ::SendMessageA((HWND)hWnd, WM_SETICON, 0, (LPARAM)hIcon);
-    }
-#endif // _WIN32
-}
 
 bool AppContext::SetUpRendering()
 {
@@ -378,18 +350,6 @@ bool AppContext::SetUpRendering()
     miscParams["FSAA"] = ropts["FSAA"].currentValue;
     miscParams["vsync"] = ropts["VSync"].currentValue;
     miscParams["gamma"] = ropts["sRGB Gamma Conversion"].currentValue;
-    if (!App::diag_allow_window_resize->getBool())
-    {
-    miscParams["border"] = "fixed";
-    }
-#if OGRE_PLATFORM == OGRE_PLATFORM_WIN32
-    const auto rd = ropts["Rendering Device"];
-    const auto it = std::find(rd.possibleValues.begin(), rd.possibleValues.end(), rd.currentValue);
-    const int idx = std::distance(rd.possibleValues.begin(), it);
-    miscParams["monitorIndex"] = Ogre::StringConverter::toString(idx);
-    miscParams["windowProc"] = Ogre::StringConverter::toString((size_t)OgreBites::WindowEventUtilities::_WndProc);
-#endif
-
     // Validate rendering resolution
     Ogre::uint32 width, height;
     std::istringstream mode (ropts["Video Mode"].currentValue);
@@ -422,6 +382,21 @@ bool AppContext::SetUpRendering()
         m_ogre_root->saveConfig();
     }
 
+    // Create the window
+    const Ogre::String window_title = "Rigs of Rods version " + Ogre::String (ROR_VERSION_STRING);
+    const bool fullscreen = ropts["Full Screen"].currentValue == "Yes";
+    try
+    {
+        m_window = std::make_unique<AppWindow>(window_title, width, height, fullscreen, App::diag_allow_window_resize->getBool());
+    }
+    catch (std::runtime_error& e)
+    {
+        ErrorUtils::ShowError(_L("Startup error"), e.what());
+        return false;
+    }
+    m_window->SetListener(this);
+    miscParams["externalWindowHandle"] = Ogre::StringConverter::toString(m_window->GetNativeHandle());
+
     // Review render window settings
     std::stringstream miscParams_log;
     for (auto& pair: miscParams)
@@ -430,40 +405,12 @@ bool AppContext::SetUpRendering()
     }
     LOG(fmt::format("[RoR|Startup|Rendering] Creating render window with settings:\n{}", miscParams_log.str()));
 
-    // Create render window
-    const Ogre::String window_title = "Rigs of Rods version " + Ogre::String (ROR_VERSION_STRING);
-    bool fullscreen = ropts["Full Screen"].currentValue == "Yes";
-#ifdef _WIN32
-    if (m_ogre_root->getRenderSystem()->getName().find("Vulkan") != std::string::npos)
-    {
-        if (fullscreen)
-        {
-            width = ::GetSystemMetrics(SM_CXSCREEN);
-            height = ::GetSystemMetrics(SM_CYSCREEN);
-        }
-        HWND hwnd = CreateNativeRenderWindow(window_title, width, height, fullscreen, App::diag_allow_window_resize->getBool());
-        if (!hwnd)
-        {
-            ErrorUtils::ShowError(_L("Startup error"), fmt::format("CreateWindowEx failed (error {})", ::GetLastError()));
-            return false;
-        }
-        m_native_window = (size_t)hwnd;
-        miscParams["externalWindowHandle"] = Ogre::StringConverter::toString(m_native_window);
-        LOG(fmt::format("[RoR|Startup|Rendering] Vulkan: created native window {}x{} (fullscreen: {}), handle {}", width, height, fullscreen, m_native_window));
-        fullscreen = false; // borderless window already covers the screen
-    }
-#endif
+    // Let OGRE draw into it. Fullscreen is the business of the window, for OGRE it's always a window.
     m_render_window = Ogre::Root::getSingleton().createRenderWindow (
-        window_title, width, height, fullscreen, &miscParams);
+        window_title, m_window->GetWidth(), m_window->GetHeight(), /*fullScreen:*/false, &miscParams);
 #ifdef _WIN32
-    if (m_native_window)
-    {
-        // OgreBites::_WndProc finds the render window through GWLP_USERDATA (normally set by OGRE in WM_CREATE)
-        ::SetWindowLongPtrA((HWND)m_native_window, GWLP_USERDATA, (LONG_PTR)m_render_window);
-    }
+    DisableAltEnter(m_ogre_root->getRenderSystem(), reinterpret_cast<HWND>(m_window->GetNativeHandle()));
 #endif
-    OgreBites::WindowEventUtilities::_addRenderWindow(m_render_window);
-    OgreBites::WindowEventUtilities::addWindowEventListener(m_render_window, this);
 
     // By default, OGRE starts to unload unreferenced resources at the biggest number of an 'unsigned long' - on Windows,
     // that's 4 GB only. Above it, icons of the GUI were loaded from the disk again in each frame. The driver knows better
@@ -473,7 +420,6 @@ bool AppContext::SetUpRendering()
         manager.second->setMemoryBudget(std::numeric_limits<size_t>::max());
     }
 
-    this->SetRenderWindowIcon(m_render_window);
     m_render_window->setActive(true);
 
     // Create viewport (without camera)
@@ -542,17 +488,7 @@ void AppContext::CaptureScreenshot()
 
 void AppContext::ActivateFullscreen(bool val)
 {
-    if (!val && !m_windowed_fix)
-    {
-        // Workaround OGRE glitch - badly aligned viewport after first full->window switch
-        // Observed on Win10/OpenGL (GeForce GTX 660)
-        m_render_window->setFullscreen(false, m_render_window->getWidth()-1, m_render_window->getHeight()-1);    
-        m_render_window->setFullscreen(false, m_render_window->getWidth()+1, m_render_window->getHeight()+1);    
-    }
-    else
-    {
-        m_render_window->setFullscreen(val, m_render_window->getWidth(), m_render_window->getHeight());
-    }
+    m_window->SetFullscreen(val);
 }
 
 // --------------------------
