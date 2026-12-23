@@ -26,6 +26,7 @@
 #include "Actor.h"
 #include "Buoyance.h"
 #include "CacheSystem.h"
+#include "CameraManager.h"
 #include "ContentManager.h"
 #include "Console.h"
 #include "Engine.h"
@@ -403,6 +404,8 @@ bool ActorManager::LoadScene(Ogre::String save_filename)
 
         this->RestoreSavedState(actor, j_entry);
     }
+
+    App::GetCameraManager()->JumpToTarget(); // Else it would fly there from the start position of the map
 
     if (save_filename != "autosave.sav")
     {

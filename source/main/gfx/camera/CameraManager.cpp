@@ -956,6 +956,14 @@ void CameraManager::CameraBehaviorOrbitUpdate()
         m_cam_look_at_smooth_last = m_cam_look_at_smooth;
     }
 
+    if (m_cam_is_jump_requested)
+    {
+        m_cam_is_jump_requested = false;
+        m_cam_look_at_last = m_cam_look_at;
+        m_cam_look_at_smooth_last = m_cam_look_at;
+        this->GetCameraNode()->setPosition(desiredPosition);
+    }
+
     Vector3 camDisplacement = m_cam_look_at - m_cam_look_at_last;
     Vector3 precedingLookAt = m_cam_look_at_smooth_last + camDisplacement;
     Vector3 precedingPosition = this->GetCameraNode()->getPosition() + camDisplacement;

@@ -64,6 +64,7 @@ public:
     Ogre::Camera*     GetCamera()                 { return m_camera; }
 
     void NotifyContextChange();
+    void JumpToTarget() { m_cam_is_jump_requested = true; } //!< Once, instead of gliding to where the player is now
     void NotifyVehicleChanged(ActorPtr new_vehicle);
 
     void CameraBehaviorOrbitReset();
@@ -129,6 +130,7 @@ protected:
     float                m_cam_ratio;
     Ogre::Vector3        m_cam_look_at;
     bool                 m_cam_limit_movement;
+    bool                 m_cam_is_jump_requested = false;
     Ogre::Vector3        m_cam_look_at_last;
     Ogre::Vector3        m_cam_look_at_smooth;
     Ogre::Vector3        m_cam_look_at_smooth_last;
