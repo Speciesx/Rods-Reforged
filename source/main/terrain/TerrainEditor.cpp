@@ -516,15 +516,17 @@ void TerrainEditor::UpdateInputEvents(float dt)
                               ? App::GetCameraManager()->GetCameraNode()->getPosition()
                               : App::GetGameContext()->GetPlayerCharacter()->getPosition();
             float min_dist = std::numeric_limits<float>::max();
+            TerrainEditorObjectID_t nearest = TERRAINEDITOROBJECTID_INVALID;
             for (int i = 0; i < (int)object_list.size(); i++)
             {
                 float dist = ref_pos.squaredDistance(object_list[i]->getPosition());
                 if (dist < min_dist)
                 {
-                    this->SetSelectedObjectByID(i);
+                    nearest = i;
                     min_dist = dist;
                 }
             }
+            this->SetSelectedObjectByID(nearest);
         }
         else
         {
@@ -536,15 +538,11 @@ void TerrainEditor::UpdateInputEvents(float dt)
     {
         Vector3 pos = App::GetGameContext()->GetPlayerCharacter()->getPosition();
 
-        try
+        const size_t count = object_list.size();
+        m_placer->PlaceObject(m_last_object_name, pos, Vector3::ZERO); // Reports errors
+        if (object_list.size() > count)
         {
-            App::GetGameContext()->GetTerrain()->getObjectManager()->LoadTerrainObject(m_last_object_name, pos, Vector3::ZERO, "Console", "");
-
             App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_REPLY, _L("Spawned object at position: ") + String("x: ") + TOSTRING(pos.x) + String("z: ") + TOSTRING(pos.z), "world.png");
-        }
-        catch (std::exception& e)
-        {
-            App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_ERROR, e.what(), "error.png");
         }
     }
     else if (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_ENTER_NEXT_TRUCK, 0.25f))
@@ -1072,6 +1070,7 @@ bool TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
                     dst.position = src->position;
                     dst.tobj_rotation = src->rotation;
                     dst.type = src->special_object_type;
+                    dst.comments = src->tobj_comments;
 
                     tobj->vehicles.push_back(dst);
                 }

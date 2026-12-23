@@ -447,6 +447,7 @@ void TObjParser::ProcessActorObject(const TObjEntry& object)
     v.tobj_rotation = object.rotation;
     v.rotation = this->CalcRotation(object.rotation, m_rot_yxz);
     v.type = object.special;
+    v.comments = object.comments;
     strcpy(v.name, object.type);
 
     m_def->vehicles.push_back(v);

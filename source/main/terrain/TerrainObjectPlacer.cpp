@@ -134,7 +134,7 @@ static bool UpdateContentLocations(std::string const& folder)
     {
         if (entry.is_directory())
             update(to_utf8(entry.path()), "FileSystem", /*is_folder:*/true);
-        else if (entry.path().extension() == ".zip")
+        else if (Ogre::StringUtil::endsWith(to_utf8(entry.path()), ".zip")) // Also '.ZIP'
             update(to_utf8(entry.path()), "Zip", /*is_folder:*/false);
     }
     return is_changed;
@@ -203,6 +203,7 @@ void TerrainObjectPlacer::LoadNewContent()
     m_object_names.clear(); // Listed again when needed
     m_map_objects.clear();
     m_own_objects.clear();
+    m_tree_painter.RefreshTreeTypes();
 }
 
 std::vector<std::string> TerrainObjectPlacer::GetOwnObjectNames(std::string const& folder)
@@ -565,7 +566,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     {
         placement.clears_vegetation = clear_vegetation;
         const bool is_on_track = IsTrainSpawner(name) && this->SnapToTrack(input.cursor, placement);
-        m_is_road_snapped = !is_on_track && snap_to_roads && this->SnapToRoad(input.cursor, placement);
+        m_is_road_snapped = !is_on_track && snap_to_roads && !IsRail(name) && this->SnapToRoad(input.cursor, placement);
     }
     if (!vehicles) // Their meshes aren't known before spawning; the panel draws an outline
     {
@@ -684,6 +685,7 @@ void TerrainObjectPlacer::Place(Placement const& p)
         objects->ProcessPredefinedActor(p.tobj_cache_id, p.odef, p.position, p.rotation, p.special_type);
         TerrainEditorObjectPtr vehicle = objects->GetEditorObjects().back();
         vehicle->instance_name = p.instance_name;
+        vehicle->tobj_comments = p.comments;
         objects->SpawnSinglePredefinedActor(vehicle);
         return;
     }

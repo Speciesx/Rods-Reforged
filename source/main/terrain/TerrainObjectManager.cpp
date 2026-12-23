@@ -280,6 +280,7 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
     {
         int tobj_cache_id = (int)m_tobj_cache.size() - 1;
         this->ProcessPredefinedActor(tobj_cache_id, veh.name, veh.position, veh.tobj_rotation, veh.type);
+        m_editor_objects.back()->tobj_comments = veh.comments;
     }
 
     // Entries

@@ -75,6 +75,7 @@ public:
 
     /// Tree meshes used by the terrain, those in 'editor_content' (folders 'Trees' and 'Bushes') and those shipped with the game; trees first, sorted by name
     std::vector<TreeType>& GetTreeTypes();
+    void RefreshTreeTypes(); //!< Lists them again when needed, after content was added
 
 private:
     typedef std::vector<std::pair<int, TObjTreeInstance>> TreeList; //!< (ID, tree)
@@ -88,6 +89,7 @@ private:
     void AddOwnTreeTypes(std::string const& folder, bool is_bush);
 
     std::vector<TreeType> m_types;
+    std::vector<TreeType> m_old_types;     //!< Until they're listed again, for the selection
     TreeList              m_stroke_trees;
     bool                  m_stroke_removes = false;
     bool                  m_stroke_active = false;

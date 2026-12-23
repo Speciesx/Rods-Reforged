@@ -173,11 +173,24 @@ std::vector<TerrainTreePainter::TreeType>& TerrainTreePainter::GetTreeTypes()
         {
             return std::tie(a.is_bush, a.name) < std::tie(b.is_bush, b.name);
         });
-    if (!m_types.empty())
+    bool has_selected = false;
+    for (TreeType& type : m_types)
+    {
+        type.selected = std::any_of(m_old_types.begin(), m_old_types.end(), [&type](TreeType const& old) { return old.selected && old.mesh == type.mesh; });
+        has_selected |= type.selected;
+    }
+    if (!has_selected && !m_types.empty())
     {
         m_types.front().selected = true;
     }
+    m_old_types.clear();
     return m_types;
+}
+
+void TerrainTreePainter::RefreshTreeTypes()
+{
+    if (!m_types.empty()) { m_old_types = std::move(m_types); }
+    m_types.clear();
 }
 
 void TerrainTreePainter::Update(TerrainEditorInput const& input, float dt)
