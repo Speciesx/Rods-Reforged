@@ -27,6 +27,8 @@
 
 #include <Ogre.h>
 
+#include <vector>
+
 namespace RoR {
 
 /// Places the vertices of a flexbody relative to `center`, each by the 3 nodes of its locator.
@@ -34,6 +36,19 @@ void DeformFlexbody(NodeSB const* nodes, Locator_t const* locators, Ogre::Vector
     size_t num_vertices, Ogre::Vector3* dst_positions, Ogre::Vector3* dst_normals);
 
 Ogre::AxisAlignedBox GetVertexBounds(Ogre::Vector3 const* positions, size_t num_vertices);
+
+/// All vertices of a flexbody with the same 3 nodes. There are far fewer of them than vertices, so the bounds of a body can be
+/// calculated without its vertices, for the graphics card to do those. They are never too small.
+struct LocatorGroup
+{
+    NodeNum_t ref, nx, ny;
+    Ogre::Vector3 coords_center;    //!< Of the box around the coordinates
+    Ogre::Vector3 coords_half_size;
+};
+
+std::vector<LocatorGroup> GetLocatorGroups(Locator_t const* locators, size_t num_vertices);
+
+Ogre::AxisAlignedBox GetGroupBounds(NodeSB const* nodes, std::vector<LocatorGroup> const& groups, Ogre::Vector3 const& center);
 
 /// For the log
 const char* GetFlexbodyInstructionSet();

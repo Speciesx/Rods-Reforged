@@ -192,6 +192,7 @@ private:
     // Threaded tasks
     std::shared_ptr<Task>       m_small_meshes_task;
     std::vector<std::shared_ptr<Task>> m_flexbody_tasks;
+    FlexbodyGpu*                m_flexbody_gpu = nullptr; //!< For the running tasks; nothing if the processor does it all
 
     // Elements
     std::vector<NodeGfx>        m_gfx_nodes;

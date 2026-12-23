@@ -27,6 +27,7 @@
 #include "ApproxMath.h"
 #include "Console.h"
 #include "DustPool.h"
+#include "FlexbodyGpu.h"
 #include "HydraxWater.h"
 #include "GameContext.h"
 #include "GUIManager.h"
@@ -193,8 +194,32 @@ void GfxScene::CreateDustPools()
     m_dustpools["ripple"] = new DustPool(m_scene_manager, "tracks/Ripple", 20);
 }
 
+FlexbodyGpu* GfxScene::GetFlexbodyGpu()
+{
+    if (!App::gfx_flexbody_gpu->getBool())
+        return nullptr;
+
+    if (m_flexbody_gpu != nullptr && !m_flexbody_gpu->IsDeviceCurrent())
+    {
+        delete m_flexbody_gpu;
+        m_flexbody_gpu = nullptr;
+        m_was_flexbody_gpu_tried = false;
+    }
+    if (!m_was_flexbody_gpu_tried)
+    {
+        m_was_flexbody_gpu_tried = true;
+        m_flexbody_gpu = FlexbodyGpu::Create().release();
+    }
+    return m_flexbody_gpu;
+}
+
 void GfxScene::ClearScene()
 {
+    // All vehicles are gone by now
+    delete m_flexbody_gpu;
+    m_flexbody_gpu = nullptr;
+    m_was_flexbody_gpu_tried = false;
+
     // Delete dustpools
     for (auto itor : m_dustpools)
     {

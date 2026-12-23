@@ -129,6 +129,7 @@ namespace RoR
     class  Engine;
     class  Flexable;
     class  FlexAirfoil;
+    class  FlexbodyGpu;
     class  FlexBody;
     class  FlexBodyFileIO;
     struct FlexBodyCacheData;

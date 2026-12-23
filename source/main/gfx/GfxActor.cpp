@@ -38,6 +38,7 @@
 #include "FlexBody.h"
 #include "FlexMeshWheel.h"
 #include "FlexObj.h"
+#include "FlexbodyGpu.h"
 #include "InputEngine.h" // TODO: Keys shouldn't be queried from here, but buffered in sim. loop ~ only_a_ptr, 06/2018
 #include "MeshObject.h"
 #include "MovableText.h"
@@ -3456,7 +3457,9 @@ void RoR::GfxActor::SortFlexbodies()
 void RoR::GfxActor::UpdateFlexbodies()
 {
     m_flexbody_tasks.clear();
+    m_flexbody_gpu = App::GetGfxScene()->GetFlexbodyGpu();
 
+    std::vector<FlexBody*> visible_flexbodies;
     for (FlexBody* fb: m_flexbodies)
     {
         // Update visibility (same logic as props)
@@ -3466,13 +3469,33 @@ void RoR::GfxActor::UpdateFlexbodies()
         // Update visible on background thread
         if (fb->isVisible())
         {
-            auto func = std::function<void()>([fb]()
-                {
-                    fb->computeFlexbody();
-                });
-            auto task_handle = App::GetThreadPool()->RunTask(func);
-            m_flexbody_tasks.push_back(task_handle);
+            visible_flexbodies.push_back(fb);
         }
+    }
+
+    if (visible_flexbodies.empty())
+        return;
+
+    if (m_flexbody_gpu != nullptr) // Little is left to do, one task is enough
+    {
+        m_flexbody_tasks.push_back(App::GetThreadPool()->RunTask([visible_flexbodies]()
+            {
+                for (FlexBody* fb: visible_flexbodies)
+                {
+                    fb->computeFlexbody(/*on_gpu:*/true);
+                }
+            }));
+        return;
+    }
+
+    for (FlexBody* fb: visible_flexbodies)
+    {
+        auto func = std::function<void()>([fb]()
+            {
+                fb->computeFlexbody(/*on_gpu:*/false);
+            });
+        auto task_handle = App::GetThreadPool()->RunTask(func);
+        m_flexbody_tasks.push_back(task_handle);
     }
 }
 
@@ -3494,15 +3517,31 @@ void RoR::GfxActor::SetFlexbodyVisible(bool visible)
 
 void RoR::GfxActor::FinishFlexbodyTasks()
 {
+    if (m_flexbody_tasks.empty())
+        return;
+
     for (auto& task: m_flexbody_tasks)
     {
         task->join();
+    }
+    m_flexbody_tasks.clear();
+
+    if (m_flexbody_gpu != nullptr)
+    {
+        m_flexbody_gpu->SetNodes(m_simbuf.simbuf_nodes.data(), m_simbuf.simbuf_nodes.size());
+        for (FlexBody* fb: m_flexbodies)
+        {
+            if (fb->isVisible())
+            {
+                fb->deformOnGpu(*m_flexbody_gpu);
+            }
+        }
     }
     for (FlexBody* fb: m_flexbodies)
     {
         if (fb->isVisible())
         {
-            fb->updateFlexbodyVertexBuffers();
+            fb->updateFlexbodyVertexBuffers(m_flexbody_gpu);
         }
     }
 }

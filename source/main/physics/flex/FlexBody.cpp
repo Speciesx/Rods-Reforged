@@ -32,6 +32,7 @@
 #include "RigDef_File.h"
 
 #include <Ogre.h>
+#include <set>
 
 using namespace Ogre;
 using namespace RoR;
@@ -613,7 +614,7 @@ void FlexBody::setFlexbodyCastShadow(bool val)
         m_scene_entity->setCastShadows(val);
 }
 
-void FlexBody::computeFlexbody()
+void FlexBody::computeFlexbody(bool on_gpu)
 {
     if (m_has_texture_blend) updateBlend();
 
@@ -634,15 +635,104 @@ void FlexBody::computeFlexbody()
         m_flexit_center = nodes[0].AbsPosition;
     }
 
-    DeformFlexbody(nodes, m_locators, m_src_normals, m_flexit_center, m_vertex_count, m_dst_pos, m_dst_normals);
-    m_dst_bounds = GetVertexBounds(m_dst_pos, m_vertex_count);
+    if (on_gpu)
+    {
+        if (m_locator_groups.empty())
+        {
+            m_locator_groups = GetLocatorGroups(m_locators, m_vertex_count);
+        }
+        m_dst_bounds = GetGroupBounds(nodes, m_locator_groups, m_flexit_center);
+    }
+    else
+    {
+        DeformFlexbody(nodes, m_locators, m_src_normals, m_flexit_center, m_vertex_count, m_dst_pos, m_dst_normals);
+        m_dst_bounds = GetVertexBounds(m_dst_pos, m_vertex_count);
+    }
 }
 
-void FlexBody::updateFlexbodyVertexBuffers()
+Ogre::Vector3 FlexBody::getVertexPos(int vert)
+{
+    ROR_ASSERT((size_t)vert < m_vertex_count);
+    Vector3 position, normal;
+    DeformFlexbody(m_gfx_actor->GetSimNodeBuffer(), &m_locators[vert], &m_src_normals[vert], Vector3::ZERO, 1, &position, &normal);
+    return position;
+}
+
+void FlexBody::bindVertexBuffers(bool of_gpu)
+{
+    size_t position = 0;
+    auto bind = [this, of_gpu, &position](Ogre::VertexData* data, HardwareVertexBufferSharedPtr& cpu_pos, HardwareVertexBufferSharedPtr& cpu_norm)
+    {
+        const size_t normal = position + m_gpu_vbufs.size() / 2;
+        data->vertexBufferBinding->setBinding(data->vertexDeclaration->findElementBySemantic(VES_POSITION)->getSource(), of_gpu ? m_gpu_vbufs[position] : cpu_pos);
+        data->vertexBufferBinding->setBinding(data->vertexDeclaration->findElementBySemantic(VES_NORMAL)->getSource(), of_gpu ? m_gpu_vbufs[normal] : cpu_norm);
+        position++;
+    };
+
+    Ogre::MeshPtr mesh = m_scene_entity->getMesh();
+    if (m_uses_shared_vertex_data)
+    {
+        bind(mesh->sharedVertexData, m_shared_vbuf_pos, m_shared_vbuf_norm);
+    }
+    int submesh_vbuf = 0;
+    for (Ogre::SubMesh* submesh : mesh->getSubMeshes())
+    {
+        if (!submesh->useSharedVertices)
+        {
+            bind(submesh->vertexData, m_submesh_vbufs_pos[submesh_vbuf], m_submesh_vbufs_norm[submesh_vbuf]);
+            submesh_vbuf++;
+        }
+    }
+}
+
+void FlexBody::createGpuBody(FlexbodyGpu& gpu)
+{
+    if (m_gpu_vbufs.empty())
+    {
+        std::vector<size_t> vertex_counts;
+        if (m_uses_shared_vertex_data) { vertex_counts.push_back(m_shared_buf_num_verts); }
+        vertex_counts.insert(vertex_counts.end(), m_submesh_vbufs_vertex_counts, m_submesh_vbufs_vertex_counts + m_num_submesh_vbufs);
+        std::vector<HardwareVertexBufferSharedPtr> vbufs;
+        for (int i = 0; i < 2; i++) // Positions, normals
+        {
+            for (size_t count : vertex_counts)
+            {
+                vbufs.push_back(HardwareBufferManager::getSingleton().createVertexBuffer(sizeof(Vector3), count, HardwareBuffer::HBU_STATIC_WRITE_ONLY));
+            }
+        }
+        m_gpu_vbufs = vbufs;
+    }
+    m_gpu_body = gpu.CreateBody(m_locators, m_src_normals, m_vertex_count, m_gpu_vbufs);
+}
+
+void FlexBody::deformOnGpu(FlexbodyGpu& gpu)
 {
     if (!m_scene_node) // Disabled via addonpart/tuneup
         return;
 
+    if (m_gpu_serial != gpu.GetSerial()) // The first time, or the old one is gone
+    {
+        m_gpu_serial = gpu.GetSerial();
+        try
+        {
+            this->createGpuBody(gpu);
+        }
+        catch (Ogre::Exception& e) // Not enough memory
+        {
+            LOG(fmt::format("[RoR|Flexbody] '{}' stays on the processor: {}", m_orig_mesh_name, e.getDescription()));
+            m_gpu_body.reset();
+        }
+        this->bindVertexBuffers(/*of_gpu:*/m_gpu_body != nullptr);
+    }
+
+    if (m_gpu_body)
+    {
+        gpu.Deform(*m_gpu_body, m_flexit_center);
+    }
+}
+
+void FlexBody::uploadVertices()
+{
     Vector3 *ppt = m_dst_pos;
     Vector3 *npt = m_dst_normals;
     if (m_uses_shared_vertex_data)
@@ -658,6 +748,32 @@ void FlexBody::updateFlexbodyVertexBuffers()
         ppt += m_submesh_vbufs_vertex_counts[i];
         m_submesh_vbufs_norm[i]->writeData(0, m_submesh_vbufs_vertex_counts[i]*sizeof(Vector3), npt, true);
         npt += m_submesh_vbufs_vertex_counts[i];
+    }
+}
+
+void FlexBody::updateFlexbodyVertexBuffers(FlexbodyGpu* gpu)
+{
+    if (!m_scene_node) // Disabled via addonpart/tuneup
+        return;
+
+    if (gpu != nullptr && m_gpu_body)
+    {
+        gpu->Copy(*m_gpu_body);
+    }
+    else
+    {
+        if (gpu == nullptr && m_gpu_serial != 0) // Switched off
+        {
+            this->bindVertexBuffers(/*of_gpu:*/false);
+            m_gpu_body.reset();
+            m_gpu_vbufs.clear();
+            m_gpu_serial = 0;
+        }
+        if (gpu != nullptr) // It couldn't
+        {
+            this->computeFlexbody(/*on_gpu:*/false);
+        }
+        this->uploadVertices();
     }
 
     if (m_blend_changed)
@@ -676,6 +792,7 @@ void FlexBody::reset()
     if (m_has_texture_blend)
     {
         for (int i=0; i<(int)m_vertex_count; i++) m_src_colors[i]=0x00000000;
+        m_blend_nodes.clear(); // Look at all of them again
         writeBlend();
     }
 }
@@ -699,6 +816,25 @@ void FlexBody::writeBlend()
 void FlexBody::updateBlend() //so easy!
 {
     RoR::NodeSB* nodes = m_gfx_actor->GetSimNodeBuffer();
+
+    // Nodes rarely change, and there are far fewer of them than vertices
+    bool has_changed = false;
+    if (m_blend_nodes.empty())
+    {
+        std::set<NodeNum_t> ref_nodes;
+        for (size_t i = 0; i < m_vertex_count; i++) { ref_nodes.insert(m_locators[i].ref); }
+        for (NodeNum_t node : ref_nodes) { m_blend_nodes.push_back({ node, uint8_t(0) }); }
+        has_changed = true;
+    }
+    for (auto& item : m_blend_nodes)
+    {
+        const uint8_t state = (nodes[item.first].nd_has_contact ? 1 : 0) | (nodes[item.first].nd_is_wet ? 2 : 0);
+        has_changed |= (state != item.second);
+        item.second = state;
+    }
+    if (!has_changed)
+        return;
+
     for (int i=0; i<(int)m_vertex_count; i++)
     {
         RoR::NodeSB *nd = &nodes[m_locators[i].ref];

@@ -38,6 +38,7 @@ set(SOURCE_FILES
         gfx/GfxActor.{h,cpp}
         gfx/GfxData.{h,cpp}
         gfx/GfxScene.{h,cpp}
+        gfx/FlexbodyGpu.{h,cpp}
         gfx/HeightMap.{h,cpp}
         gfx/HydraxPreset.h
         gfx/HydraxWater.{h,cpp}

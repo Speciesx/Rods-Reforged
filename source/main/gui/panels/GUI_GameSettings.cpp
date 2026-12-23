@@ -283,6 +283,12 @@ void GameSettings::DrawGeneralSettings()
     DrawGCheckbox(App::app_async_physics, _LC("GameSettings", "Async physics"));
     DrawGCheckbox(App::app_disable_online_api, _LC("GameSettings", "Disable online api"));
 
+    DrawGCheckbox(App::gfx_flexbody_gpu, _LC("GameSettings", "Deform vehicle bodies on the graphics card"));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("%s", _LC("GameSettings", "Takes load off the processor. Needs DirectX 11 or OpenGL 4.3, otherwise the processor does it. Works at once."));
+    }
+
     if (ImGui::Button(_LC("GameSettings", "Update cache")))
     {
         App::GetGuiManager()->GameSettings.SetVisible(false);

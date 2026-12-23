@@ -837,6 +837,7 @@ extern CVar* gfx_fixed_cam_tracking;
 extern CVar* gfx_fps_limit;
 extern CVar* gfx_speedo_imperial;
 extern CVar* gfx_flexbody_cache;
+extern CVar* gfx_flexbody_gpu;
 extern CVar* gfx_reduce_shadows;
 extern CVar* gfx_enable_rtshaders;
 extern CVar* gfx_alt_actor_materials;

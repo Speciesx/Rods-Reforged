@@ -27,6 +27,8 @@
 #include "SimData.h"
 #include "GfxData.h"
 #include "RigDef_File.h"
+#include "FlexBodyDeform.h"
+#include "FlexbodyGpu.h"
 #include "Utils.h"
 
 #include <Ogre.h>
@@ -39,7 +41,7 @@ namespace RoR {
 /// @addtogroup Flex
 /// @{
 
-/// Flexbody = A deformable mesh; updated on CPU every frame, then uploaded to video memory
+/// Flexbody = A deformable mesh; updated in every frame, either by the graphics card (see `FlexbodyGpu`) or on CPU and then uploaded
 class FlexBody
 {
     friend class RoR::FlexFactory;
@@ -82,8 +84,9 @@ public:
     void updateBlend();
     void writeBlend();
 
-    void computeFlexbody(); //!< Updates mesh deformation; works on CPU using local copy of vertex data.
-    void updateFlexbodyVertexBuffers();
+    void computeFlexbody(bool on_gpu); //!< Can run on any thread. Updates mesh deformation using local copy of vertex data, or only what the graphics card doesn't do.
+    void deformOnGpu(FlexbodyGpu& gpu); //!< Instead of the CPU, before `updateFlexbodyVertexBuffers()`
+    void updateFlexbodyVertexBuffers(FlexbodyGpu* gpu); //!< @param gpu Nothing if the CPU did it
 
     bool isVisible() const;
     void setVisible(bool visible);
@@ -92,7 +95,7 @@ public:
 
     int getVertexCount() { return static_cast<int>(m_vertex_count); };
     Locator_t& getVertexLocator(int vert) { ROR_ASSERT((size_t)vert < m_vertex_count); return m_locators[vert]; }
-    Ogre::Vector3 getVertexPos(int vert) { ROR_ASSERT((size_t)vert < m_vertex_count); return m_dst_pos[vert] + m_flexit_center; }
+    Ogre::Vector3 getVertexPos(int vert);
     Ogre::Entity* getEntity() { return m_scene_entity; }
     const std::string& getOrigMeshName() const { return m_orig_mesh_name; }
     std::vector<NodeNum_t>& getForsetNodes() { return m_forset_nodes; };
@@ -110,6 +113,9 @@ public:
 private:
 
     void defragmentFlexbodyMesh();
+    void createGpuBody(FlexbodyGpu& gpu);
+    void bindVertexBuffers(bool of_gpu);
+    void uploadVertices();
 
     RoR::GfxActor*    m_gfx_actor = nullptr;
     size_t            m_vertex_count = 0;
@@ -122,7 +128,9 @@ private:
     Ogre::Vector3*    m_src_normals = nullptr;
     Ogre::Vector3*    m_dst_normals = nullptr;
     Ogre::ARGB*       m_src_colors = nullptr;
+    std::vector<std::pair<NodeNum_t, uint8_t>> m_blend_nodes; //!< All reference nodes, with the state `m_src_colors` was made for
     Locator_t*        m_locators = nullptr; //!< 1 loc per vertex
+    std::vector<LocatorGroup> m_locator_groups; //!< Only for the graphics card
 
     NodeNum_t         m_node_center = NODENUM_INVALID;
     NodeNum_t         m_node_x = NODENUM_INVALID;
@@ -142,6 +150,11 @@ private:
     Ogre::HardwareVertexBufferSharedPtr m_submesh_vbufs_pos[16];   //!< positions
     Ogre::HardwareVertexBufferSharedPtr m_submesh_vbufs_norm[16];  //!< normals
     Ogre::HardwareVertexBufferSharedPtr m_submesh_vbufs_color[16]; //!< colors
+
+    // Deformation on the graphics card: it writes to other vertex buffers than the CPU
+    std::unique_ptr<FlexbodyGpu::Body> m_gpu_body;
+    int                                m_gpu_serial = 0; //!< Of the `FlexbodyGpu` which made `m_gpu_body`
+    std::vector<Ogre::HardwareVertexBufferSharedPtr> m_gpu_vbufs; //!< Positions, then normals; shared ones first, then submeshes
 
     bool m_uses_shared_vertex_data = false;
     bool m_has_texture = true;

@@ -84,6 +84,7 @@ public:
     GameContextSB&     GetSimDataBuffer() { return m_simbuf; }
     GfxEnvmap&     GetEnvMap() { return m_envmap; }
     DrawCallBreakdown& GetDrawCallBreakdown() { return m_draw_call_breakdown; }
+    FlexbodyGpu*   GetFlexbodyGpu(); //!< Nothing if it's switched off or the graphics card can't do it
     RoR::SkidmarkConfig* GetSkidmarkConf () { return &m_skidmark_conf; }
     Ogre::SceneManager* GetSceneManager() { return m_scene_manager; }
     std::vector<GfxActor*>& GetGfxActors() { return m_all_gfx_actors; }
@@ -102,6 +103,8 @@ private:
     GameContextSB                     m_simbuf;
     SkidmarkConfig                    m_skidmark_conf;
     DrawCallBreakdown                 m_draw_call_breakdown;
+    FlexbodyGpu*                      m_flexbody_gpu = nullptr; //!< Not deleted when quitting, OGRE is gone then
+    bool                              m_was_flexbody_gpu_tried = false;
 
     // Heat haze (exhaust shimmer behind jet/turboprop engines):
     void                              UpdateHeatHaze();

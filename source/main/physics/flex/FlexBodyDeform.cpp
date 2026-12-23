@@ -23,7 +23,11 @@
 
 #include "ApproxMath.h"
 
+#include <cmath>
 #include <cstddef>
+#include <limits>
+#include <map>
+#include <tuple>
 
 #if defined(_M_X64) || defined(__x86_64__)
 #   define ROR_FLEXBODY_AVX2
@@ -291,6 +295,49 @@ AxisAlignedBox RoR::GetVertexBounds(Vector3 const* positions, size_t num_vertice
         maximum.makeCeil(Vector3(high + k));
     }
     return AxisAlignedBox(minimum, maximum);
+}
+
+std::vector<LocatorGroup> RoR::GetLocatorGroups(Locator_t const* locators, size_t num_vertices)
+{
+    std::map<std::tuple<NodeNum_t, NodeNum_t, NodeNum_t>, AxisAlignedBox> boxes;
+    for (size_t i = 0; i < num_vertices; i++)
+    {
+        boxes[std::make_tuple(locators[i].ref, locators[i].nx, locators[i].ny)].merge(locators[i].coords);
+    }
+    std::vector<LocatorGroup> groups;
+    groups.reserve(boxes.size());
+    for (auto const& item : boxes)
+    {
+        groups.push_back({ std::get<0>(item.first), std::get<1>(item.first), std::get<2>(item.first), item.second.getCenter(), item.second.getHalfSize() });
+    }
+    return groups;
+}
+
+AxisAlignedBox RoR::GetGroupBounds(NodeSB const* nodes, std::vector<LocatorGroup> const& groups, Vector3 const& center)
+{
+    if (groups.empty())
+        return AxisAlignedBox::BOX_NULL;
+
+    Vector3 minimum(std::numeric_limits<float>::max()), maximum(-std::numeric_limits<float>::max());
+    for (LocatorGroup const& group : groups)
+    {
+        Vector3 const& ref = nodes[group.ref].AbsPosition;
+        const Vector3 diff_x = nodes[group.nx].AbsPosition - ref;
+        const Vector3 diff_y = nodes[group.ny].AbsPosition - ref;
+        const Vector3 cross = fast_normalise(diff_x.crossProduct(diff_y));
+        Vector3 const& c = group.coords_center;
+        Vector3 const& h = group.coords_half_size;
+        for (int k = 0; k < 3; k++)
+        {
+            const float middle = ref[k] - center[k] + diff_x[k] * c.x + diff_y[k] * c.y + cross[k] * c.z;
+            const float reach = std::abs(diff_x[k]) * h.x + std::abs(diff_y[k]) * h.y + std::abs(cross[k]) * h.z;
+            minimum[k] = std::min(minimum[k], middle - reach);
+            maximum[k] = std::max(maximum[k], middle + reach);
+        }
+    }
+    // The quick square root is wrong by up to 0.2 %
+    const Vector3 margin = (maximum - minimum) * 0.002f + Vector3(0.001f);
+    return AxisAlignedBox(minimum - margin, maximum + margin);
 }
 
 const char* RoR::GetFlexbodyInstructionSet()
