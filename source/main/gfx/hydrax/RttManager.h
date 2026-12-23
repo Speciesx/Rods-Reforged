@@ -291,6 +291,9 @@ namespace Hydrax
 			/// Camera.y - Plane.y difference
 			Ogre::Real mCameraPlaneDiff;
 
+			/// RoR: Let OGRE leave out what would be tiny in the reflection
+			void _skipSmallEntities(Ogre::RenderTarget* RT);
+
 			void preRenderTargetUpdate(const Ogre::RenderTargetEvent& evt) override;
 			void postRenderTargetUpdate(const Ogre::RenderTargetEvent& evt) override;
 		};

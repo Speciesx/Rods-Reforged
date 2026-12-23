@@ -444,9 +444,25 @@ namespace Hydrax
 
 	/// -------------------------------------------------------------------------------
 
+	void RttManager::CReflectionListener::_skipSmallEntities(Ogre::RenderTarget* RT)
+	{
+		// The waves blur the reflection anyway: mirrors, wheel nuts or signs in the distance only cost draw calls there.
+		const Ogre::Real MIN_SIZE = 0.01f; // Part of the picture's height
+		const Ogre::Real MinPixels = MIN_SIZE * RT->getHeight();
+
+		// Only counts for cameras which ask for it, so the picture itself keeps everything
+		for (auto const& it : mRttManager->mHydrax->getSceneManager()->getMovableObjects("Entity"))
+		{
+			it.second->setRenderingMinPixelSize(MinPixels);
+		}
+		mRttManager->mHydrax->getCamera()->setUseMinPixelSize(true);
+	}
+
 	void RttManager::CReflectionListener::preRenderTargetUpdate(const Ogre::RenderTargetEvent& evt)
     {
 		Hydrax *mHydrax = mRttManager->mHydrax;
+
+		_skipSmallEntities(evt.source);
 
 		mCReflectionQueueListener.mActive = true;
 
@@ -524,6 +540,7 @@ namespace Hydrax
 
         mHydrax->getCamera()->disableReflection();
         mHydrax->getCamera()->disableCustomNearClipPlane();
+		mHydrax->getCamera()->setUseMinPixelSize(false);
 
 		if (mHydrax->isComponent(HYDRAX_COMPONENT_UNDERWATER))
 		{
