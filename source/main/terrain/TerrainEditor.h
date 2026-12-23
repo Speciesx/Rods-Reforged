@@ -53,10 +53,13 @@ enum class TerrainEditorMode { SELECT, SHAPE, RIVER, PAINT, OBJECTS, VEHICLES, R
 /// For `TerrainEditor::CreateFlatMap()`
 struct NewMapRequest
 {
+    static constexpr int MAX_HEIGHT = 150;
+
     std::string name;                //!< To display, also makes the file names. Empty = "FlatMap"
     int         size = 1024;         //!< Meters, a power of 2
     bool        has_water = false;
-    float       water_offset = 0.f;  //!< From the ground to the water: negative makes a map for lakes, positive a sea with an island to start on
+    int         ground_height = 20;  //!< Meters above zero, up to `MAX_HEIGHT`; that deep it can be dug down
+    int         water_height = 15;   //!< Meters above zero, up to `MAX_HEIGHT`; above the ground it makes a sea with an island to start on
     std::string ground = "grass";    //!< Everywhere at first, one of `ground_<name>.dds`
     bool        is_pbr = true;       //!< See `TerrainPbrMaterial`
 };

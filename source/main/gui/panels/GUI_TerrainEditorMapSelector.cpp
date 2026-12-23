@@ -493,8 +493,37 @@ static void DrawCut(ImDrawList* drawlist, ImVec2 const& min, ImVec2 const& max, 
     }
 }
 
+TerrainEditorMapSelector::Water TerrainEditorMapSelector::GetWater() const
+{
+    if (!m_new_map.has_water)
+        return WATER_NONE;
+    return m_new_map.water_height > m_new_map.ground_height ? WATER_SEA : WATER_LAKES;
+}
+
+void TerrainEditorMapSelector::ChooseWater(Water water)
+{
+    if (water == this->GetWater())
+        return; // Keeps the heights
+
+    m_new_map.has_water = water != WATER_NONE;
+    if (!m_new_map.has_water || (water == this->GetWater() && m_new_map.water_height != m_new_map.ground_height))
+        return;
+
+    if (water == WATER_SEA)
+    {
+        m_new_map.water_height = std::min(m_new_map.ground_height + 30, NewMapRequest::MAX_HEIGHT);
+        m_new_map.ground_height = std::min(m_new_map.ground_height, m_new_map.water_height - 1);
+    }
+    else
+    {
+        m_new_map.water_height = std::max(m_new_map.ground_height - 5, 0);
+        m_new_map.ground_height = std::max(m_new_map.ground_height, m_new_map.water_height + 1);
+    }
+}
+
 void TerrainEditorMapSelector::DrawWaterCards()
 {
+    const Water present = this->GetWater();
     const float em = ImGui::GetFontSize();
     const ImVec2 size(ColumnWidth(WATER_COUNT), em * 6.6f);
     const std::string titles[WATER_COUNT] = { _LC("TerrainEditor", "No water"), _LC("TerrainEditor", "Lakes"), _LC("TerrainEditor", "Sea") };
@@ -502,9 +531,9 @@ void TerrainEditorMapSelector::DrawWaterCards()
     for (int i = 0; i < WATER_COUNT; i++)
     {
         const ImVec2 pos = ImGui::GetCursorScreenPos();
-        if (Frame(fmt::format("##water{}", i).c_str(), size, m_water == i))
+        if (Frame(fmt::format("##water{}", i).c_str(), size, present == i))
         {
-            m_water = i;
+            this->ChooseWater(static_cast<Water>(i));
         }
         ImDrawList* drawlist = ImGui::GetWindowDrawList();
         const ImVec2 min(pos.x + 4.f, pos.y + 4.f);
@@ -522,6 +551,175 @@ void TerrainEditorMapSelector::DrawWaterCards()
             ImGui::SameLine();
         }
     }
+}
+
+/// Name and number in one line, the slider below. True if changed
+static bool HeightInput(const char* label, const char* id, ImVec4 const& color, int& height, float width)
+{
+    const float field_width = ImGui::GetFontSize() * 4.5f;
+    ImGui::PushID(id);
+    const float x = ImGui::GetCursorPosX();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(color, "%s", label);
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(x + width - field_width);
+    ImGui::PushItemWidth(field_width);
+    bool is_changed = ImGui::InputScalar("##number", ImGuiDataType_S32, &height, nullptr, nullptr, "%d m");
+    ImGui::PopItemWidth();
+    ImGui::PushItemWidth(width);
+    is_changed |= ImGui::SliderInt("##slider", &height, 0, NewMapRequest::MAX_HEIGHT, "");
+    ImGui::PopItemWidth();
+    ImGui::PopID();
+    height = std::min(std::max(height, 0), NewMapRequest::MAX_HEIGHT); // Anything can be typed in
+    return is_changed;
+}
+
+/// From one height to another, with a head at the end and also at the start if there's nothing solid
+static void DrawArrow(ImDrawList* drawlist, float x, float from, float to, bool both_ends)
+{
+    const ImU32 color = IM_COL32(255, 255, 255, 255);
+    const float head = 4.f;
+    drawlist->AddLine(ImVec2(x, from), ImVec2(x, to), color);
+    drawlist->AddLine(ImVec2(x, to), ImVec2(x - head, to - head), color);
+    drawlist->AddLine(ImVec2(x, to), ImVec2(x + head, to - head), color);
+    if (both_ends)
+    {
+        drawlist->AddLine(ImVec2(x, from), ImVec2(x - head, from + head), color);
+        drawlist->AddLine(ImVec2(x, from), ImVec2(x + head, from + head), color);
+    }
+}
+
+/// A cut through the new map, the heights are to scale
+static void DrawHeightsCut(ImDrawList* drawlist, ImVec2 const& min, ImVec2 const& max, NewMapRequest const& map)
+{
+    const ImU32 GRASS = IM_COL32(106, 139, 69, 255);
+    const ImU32 GROUND_TEXT = IM_COL32(169, 208, 111, 255);
+    const ImU32 WATER_TEXT = IM_COL32(142, 203, 255, 255);
+
+    const float em = ImGui::GetFontSize();
+    const float ground = static_cast<float>(map.ground_height);
+    const float water = map.has_water ? static_cast<float>(map.water_height) : ground;
+    const bool is_sea = water > ground;
+    const float zero_y = max.y - em * 0.6f;
+    const float scale = (zero_y - min.y) / std::max(std::max(ground, water) * 1.6f, 40.f); // Pixels per meter
+    auto to_y = [zero_y, scale](float height) { return zero_y - height * scale; };
+
+    // The hill with the start, or a dug lake
+    const float left = min.x + em * 3.6f; // The numbers are beside it
+    const float width = max.x - left;
+    const float middle = is_sea ? water + 2.f : map.has_water ? water * 0.5f : ground;
+    drawlist->PushClipRect(min, max, true);
+    drawlist->AddRectFilled(ImVec2(left, min.y), max, IM_COL32(134, 180, 220, 255));
+    if (map.has_water)
+    {
+        drawlist->AddRectFilled(ImVec2(left, to_y(water)), max, IM_COL32(47, 111, 156, 255));
+    }
+    const int steps = 96;
+    for (int i = 0; i < steps; i++)
+    {
+        const float distance = std::abs((i + 0.5f) / steps - 0.6f);
+        const float slope = std::min(std::max((distance - 0.05f) / 0.15f, 0.f), 1.f);
+        const float top = to_y(ground + (middle - ground) * (1.f - slope * slope * (3.f - 2.f * slope)));
+        const ImVec2 bottom_right(left + width * (i + 1) / steps, max.y);
+        drawlist->AddRectFilled(ImVec2(left + width * i / steps, top), bottom_right, GRASS);
+        drawlist->AddRectFilled(ImVec2(left + width * i / steps, std::min(top + em * 0.4f, zero_y)), bottom_right, IM_COL32(113, 80, 58, 255));
+    }
+    drawlist->AddRectFilled(ImVec2(left, zero_y), max, IM_COL32(43, 43, 43, 255));
+    if (map.has_water)
+    {
+        drawlist->AddLine(ImVec2(left, to_y(water)), ImVec2(max.x, to_y(water)), WATER_TEXT);
+    }
+
+    // How much room there is, in lines that don't cover each other
+    const float text_x = left + em * 1.6f;
+    const float arrow_x = left + em * 0.9f;
+    auto draw_text = [drawlist, em, text_x](float y, std::string const& text)
+    {
+        drawlist->AddText(ImVec2(text_x + 1.f, y - em * 0.5f + 1.f), IM_COL32(0, 0, 0, 160), text.c_str()); // It may be in front of the sky
+        drawlist->AddText(ImVec2(text_x, y - em * 0.5f), IM_COL32(255, 255, 255, 255), text.c_str());
+    };
+    const float dig_y = std::min((to_y(ground) + zero_y) * 0.5f + em * 0.2f, zero_y - em * 0.6f);
+    draw_text(dig_y,
+        fmt::format(fmt::runtime(_LC("TerrainEditor", "{} m to dig down")), map.ground_height));
+    if (zero_y - to_y(ground) > em)
+    {
+        DrawArrow(drawlist, arrow_x, to_y(ground) + em * 0.5f, zero_y - 2.f, false);
+    }
+    if (is_sea)
+    {
+        const float depth_y = std::min((to_y(water) + to_y(ground)) * 0.5f, dig_y - em * 1.1f);
+        draw_text(depth_y,
+            fmt::format(fmt::runtime(_LC("TerrainEditor", "{} m deep")), map.water_height - map.ground_height));
+        if (to_y(ground) - to_y(water) > em)
+        {
+            DrawArrow(drawlist, arrow_x, to_y(water) + 3.f, to_y(ground) - 3.f, true);
+        }
+    }
+
+    const ImVec2 start(left + width * (is_sea ? 0.6f : 0.85f), to_y(is_sea ? middle : ground) - 4.f);
+    drawlist->AddCircleFilled(start, 4.f, IM_COL32(255, 210, 60, 255));
+    drawlist->AddCircle(start, 4.5f, IM_COL32(34, 34, 34, 255));
+    drawlist->AddText(ImVec2(start.x + em * 0.6f, start.y - em * 1.1f), IM_COL32(29, 29, 29, 255),
+        is_sea ? _LC("TerrainEditor", "Start on the island") : _LC("TerrainEditor", "Start"));
+
+    // The numbers move apart if the heights are close to each other
+    auto draw_number = [&](float height, float text_y, ImU32 color)
+    {
+        const std::string text = fmt::format("{:.0f} m", height);
+        drawlist->AddLine(ImVec2(left - em * 0.6f, to_y(height)), ImVec2(left, to_y(height)), color, 2.f);
+        drawlist->AddText(ImVec2(left - em * 0.8f - ImGui::CalcTextSize(text.c_str()).x, text_y - em * 0.5f), color, text.c_str());
+    };
+    float last_y = zero_y;
+    draw_number(0.f, last_y, IM_COL32(168, 168, 168, 255));
+    std::pair<float, ImU32> numbers[] = { { ground, GROUND_TEXT }, { water, WATER_TEXT } };
+    if (water < ground)
+    {
+        std::swap(numbers[0], numbers[1]);
+    }
+    for (std::pair<float, ImU32> const& number : numbers)
+    {
+        if (number.first == 0.f || (number.second == WATER_TEXT && !map.has_water))
+            continue;
+        last_y = std::min(to_y(number.first), last_y - em);
+        draw_number(number.first, last_y, number.second);
+    }
+    drawlist->PopClipRect();
+}
+
+void TerrainEditorMapSelector::DrawHeights()
+{
+    const float em = ImGui::GetFontSize();
+    const float spacing = em;
+    const float available = ImGui::GetContentRegionAvailWidth();
+    const float input_width = (available - spacing) * 0.42f;
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const float height = em * 8.2f;
+
+    // At the same height, water and ground would show through each other everywhere: the moved one stops before or jumps over
+    const int side = (this->GetWater() == WATER_SEA) ? 1 : -1;
+    ImGui::BeginGroup();
+    if (HeightInput(_LC("TerrainEditor", "Height of the ground"), "ground_height", ImVec4(0.66f, 0.82f, 0.44f, 1.f), m_new_map.ground_height, input_width)
+        && m_new_map.has_water && m_new_map.ground_height == m_new_map.water_height)
+    {
+        m_new_map.ground_height -= side;
+    }
+    if (!m_new_map.has_water)
+    {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + input_width);
+        ImGui::TextDisabled("%s", _LC("TerrainEditor", "Water can be added later in the 'Map' menu"));
+        ImGui::PopTextWrapPos();
+    }
+    else if (HeightInput(_LC("TerrainEditor", "Height of the water"), "water_height", ImVec4(0.56f, 0.8f, 1.f, 1.f), m_new_map.water_height, input_width)
+        && m_new_map.ground_height == m_new_map.water_height)
+    {
+        m_new_map.water_height += side;
+    }
+    ImGui::TextDisabled("%s", fmt::format(fmt::runtime(_LC("TerrainEditor", "0 to {} m above zero")), NewMapRequest::MAX_HEIGHT).c_str());
+    ImGui::EndGroup();
+
+    DrawHeightsCut(ImGui::GetWindowDrawList(), ImVec2(pos.x + input_width + spacing, pos.y), ImVec2(pos.x + available, pos.y + height), m_new_map);
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::Dummy(ImVec2(available, height));
 }
 
 void TerrainEditorMapSelector::DrawGroundCards()
@@ -583,14 +781,7 @@ bool TerrainEditorMapSelector::DrawNewMap(float min_x)
 
     ImGui::TextUnformatted(_LC("TerrainEditor", "Water"));
     this->DrawWaterCards();
-    ImGui::PushItemWidth(-1.f);
-    if (m_water == WATER_LAKES)
-        ImGui::SliderFloat("##water_level", &m_lake_depth, 1.f, 15.f, _LC("TerrainEditor", "Water level: %.0f m below the ground"));
-    else if (m_water == WATER_SEA)
-        ImGui::SliderFloat("##water_level", &m_sea_depth, 1.f, 50.f, _LC("TerrainEditor", "Water level: %.0f m above the ground, you start on an island"));
-    else
-        ImGui::TextDisabled("%s", _LC("TerrainEditor", "Can be added later in the 'Map' menu"));
-    ImGui::PopItemWidth();
+    this->DrawHeights();
     ImGui::Spacing();
 
     ImGui::TextUnformatted(_LC("TerrainEditor", "Ground at the beginning"));
@@ -603,8 +794,6 @@ bool TerrainEditorMapSelector::DrawNewMap(float min_x)
     if (choice != Choice::NONE)
     {
         m_new_map.name = m_name;
-        m_new_map.has_water = m_water != WATER_NONE;
-        m_new_map.water_offset = (m_water == WATER_LAKES) ? -m_lake_depth : (m_water == WATER_SEA) ? m_sea_depth : 0.f;
         m_new_map.is_pbr = App::sim_editor_pbr_ground->getBool();
         std::vector<Message> messages;
         LeavePresentMap(messages, choice == Choice::SAVE_AND_GO);

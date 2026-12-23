@@ -1586,9 +1586,9 @@ std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
     // 2 m between the heights; more on the biggest maps, else they'd have 16 million of them
     const int page_size = std::min(request.size / 2, 2048) + 1;
     const int blend_map_size = std::min(request.size / 2, 2048); // Painting is as fine, too
-    const float world_height = 200.f;
-    const float ground = 20.f; // Can be dug down, too
-    const float water = std::max(0.f, ground + request.water_offset);
+    const float world_height = 200.f; // Grows on saving if the ground is raised higher
+    const float ground = static_cast<float>(Math::Clamp(request.ground_height, 0, NewMapRequest::MAX_HEIGHT));
+    const float water = request.has_water ? static_cast<float>(Math::Clamp(request.water_height, 0, NewMapRequest::MAX_HEIGHT)) : ground;
     std::vector<uint16_t> raw(static_cast<size_t>(page_size) * page_size, static_cast<uint16_t>(ground / world_height * 65535.f));
 
     // Something to stand on in the sea
@@ -1597,10 +1597,10 @@ std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
     {
         start = water + 2.f;
         const float flat_radius = 50.f;
-        const float shore = 10.f + (start - ground) * 6.f; // Not too steep to drive
+        const float shore = std::min(10.f + (start - ground) * 6.f, request.size * 0.5f - flat_radius); // Not too steep to drive, but inside of the map
         const float spacing = static_cast<float>(request.size) / (page_size - 1);
         const int center = page_size / 2;
-        const int reach = static_cast<int>((flat_radius + shore) / spacing) + 1;
+        const int reach = std::min(static_cast<int>((flat_radius + shore) / spacing) + 1, center);
         for (int y = center - reach; y <= center + reach; y++)
         {
             for (int x = center - reach; x <= center + reach; x++)

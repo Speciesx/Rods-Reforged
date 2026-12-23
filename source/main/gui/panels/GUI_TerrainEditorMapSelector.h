@@ -67,7 +67,10 @@ private:
     bool   DrawNewMap(float min_x);
     void   DrawShortcuts();
     bool   DrawListRow(MapItem const& item, float width, float height); //!< True if clicked
+    Water  GetWater() const;                                      //!< What the heights make
+    void   ChooseWater(Water water);                              //!< Moves the water to a height that makes it
     void   DrawWaterCards();
+    void   DrawHeights();
     void   DrawGroundCards();
     void   DrawDeleteQuestion(bool open); //!< Instead of the buttons
     Choice DrawButtons(const char* label, const char* label_without_saving, const char* label_with_saving, bool is_enabled, bool open);
@@ -82,9 +85,6 @@ private:
     char                    m_search[100] = {};
     NewMapRequest           m_new_map;
     char                    m_name[100] = {};
-    int                     m_water = WATER_NONE;
-    float                   m_lake_depth = 5.f;       //!< Meters from the ground to the water
-    float                   m_sea_depth = 10.f;       //!< Meters of water above the ground
 };
 
 } // namespace GUI
