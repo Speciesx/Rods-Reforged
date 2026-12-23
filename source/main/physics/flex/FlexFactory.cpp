@@ -28,6 +28,7 @@
 #include "Actor.h"
 #include "CacheSystem.h"
 #include "FlexBody.h"
+#include "FlexBodyDeform.h"
 #include "FlexMeshWheel.h"
 #include "GfxScene.h"
 #include "PlatformUtils.h"
@@ -60,6 +61,12 @@ FlexFactory::FlexFactory(ActorSpawner* rig_spawner):
     m_is_flexbody_cache_enabled(App::gfx_flexbody_cache->getBool()),
     m_flexbody_cache_next_index(0)
 {
+    static bool is_logged = false;
+    if (!is_logged)
+    {
+        is_logged = true;
+        LOG(fmt::format("[RoR|Flexbody] Deformation: {}", GetFlexbodyInstructionSet()));
+    }
 }
 
 FlexBody* FlexFactory::CreateFlexBody(

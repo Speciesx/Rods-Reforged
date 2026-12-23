@@ -24,6 +24,7 @@
 #include "Application.h"
 #include "ApproxMath.h"
 #include "Console.h"
+#include "FlexBodyDeform.h"
 #include "SimData.h"
 #include "FlexFactory.h"
 #include "GfxActor.h"
@@ -633,24 +634,7 @@ void FlexBody::computeFlexbody()
         m_flexit_center = nodes[0].AbsPosition;
     }
 
-    for (int i=0; i<(int)m_vertex_count; i++)
-    {
-        Vector3 diffX = nodes[m_locators[i].nx].AbsPosition - nodes[m_locators[i].ref].AbsPosition;
-        Vector3 diffY = nodes[m_locators[i].ny].AbsPosition - nodes[m_locators[i].ref].AbsPosition;
-        Vector3 nCross = fast_normalise(diffX.crossProduct(diffY)); //nCross.normalise();
-
-        m_dst_pos[i].x = diffX.x * m_locators[i].coords.x + diffY.x * m_locators[i].coords.y + nCross.x * m_locators[i].coords.z;
-        m_dst_pos[i].y = diffX.y * m_locators[i].coords.x + diffY.y * m_locators[i].coords.y + nCross.y * m_locators[i].coords.z;
-        m_dst_pos[i].z = diffX.z * m_locators[i].coords.x + diffY.z * m_locators[i].coords.y + nCross.z * m_locators[i].coords.z;
-
-        m_dst_pos[i] += nodes[m_locators[i].ref].AbsPosition - m_flexit_center;
-
-        m_dst_normals[i].x = diffX.x * m_src_normals[i].x + diffY.x * m_src_normals[i].y + nCross.x * m_src_normals[i].z;
-        m_dst_normals[i].y = diffX.y * m_src_normals[i].x + diffY.y * m_src_normals[i].y + nCross.y * m_src_normals[i].z;
-        m_dst_normals[i].z = diffX.z * m_src_normals[i].x + diffY.z * m_src_normals[i].y + nCross.z * m_src_normals[i].z;
-
-        m_dst_normals[i] = fast_normalise(m_dst_normals[i]);
-    }
+    DeformFlexbody(nodes, m_locators, m_src_normals, m_flexit_center, m_vertex_count, m_dst_pos, m_dst_normals);
 }
 
 void FlexBody::updateFlexbodyVertexBuffers()

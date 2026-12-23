@@ -194,6 +194,7 @@ set(SOURCE_FILES
         physics/flex/Flexable.h
         physics/flex/FlexAirfoil.{h,cpp}
         physics/flex/FlexBody.{h,cpp}
+        physics/flex/FlexBodyDeform.{h,cpp}
         physics/flex/FlexFactory.{h,cpp}
         physics/flex/FlexMesh.{h,cpp}
         physics/flex/FlexMeshWheel.{h,cpp}
