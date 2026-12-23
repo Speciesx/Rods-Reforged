@@ -40,19 +40,6 @@ color Lighten(const color&in c, int d)
     return color(fmin(1.f, c.r + d / 255.f), fmin(1.f, c.g + d / 255.f), fmin(1.f, c.b + d / 255.f), c.a);
 }
 
-/// ImGui::Text() and friends use a format string: keep '%' as it is
-string Esc(const string&in s)
-{
-    string r;
-    for (uint i = 0; i < s.length(); i++)
-    {
-        r += s.substr(i, 1);
-        if (s[i] == 37) // '%'
-            r += "%";
-    }
-    return r;
-}
-
 inputEvents CommandEvent(int key) // commandkeys are indexed 1-MAX_COMMANDS
 {
     return inputEvents(int(EV_COMMANDS_01) + (key - 1));
@@ -246,7 +233,7 @@ void frameStep(float dt)
     if (ImGui::Begin("###TrainPanel", open, flags))
     {
         TrackWindowPlace();
-        ImGui::Text(Esc(thisActor.getTruckName()));
+        ImGui::Text(thisActor.getTruckName());
         NeedWidth(ImGui::CalcTextSize(thisActor.getTruckName()).x);
         ImGui::Separator();
         g_held_now.resize(0);
@@ -371,7 +358,7 @@ float DrawBar(const string&in id, const string&in label, float value, float show
     ImGui::TextColored(COL_MUTED, label);
     const string pct = formatFloat(shown * 100.f, "", 0, 0) + " %";
     ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(pct).x);
-    ImGui::Text(Esc(pct));
+    ImGui::Text(pct);
 
     const float w = ImGui::GetContentRegionAvail().x;
     const float h = 10.f * g_scale;
@@ -437,7 +424,7 @@ void Pulse(inputEvents ev)
 void KeyTooltip(inputEvents ev)
 {
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(Esc("Key: " + inputs.getEventCommandTrimmed(ev)));
+        ImGui::SetTooltip("Key: " + inputs.getEventCommandTrimmed(ev));
 }
 
 int g_toggle_col = 0;
@@ -543,52 +530,50 @@ void DrawSwitches()
 
 void DrawCouplings()
 {
-    const int num_hooks = thisActor.getHookCount();
-    if (num_hooks == 0)
+    if (thisActor.getHookCount() == 0)
         return;
 
     ImGui::Separator();
     ImGui::TextColored(COL_MUTED, "Couplings");
+    DrawCouplingsAt(true, "front");
+    DrawCouplingsAt(false, "rear");
+}
 
+/// The hooks at one end of the locomotive, side by side
+void DrawCouplingsAt(bool front, const string&in label)
+{
+    const int PER_ROW = 3;
+    const float gap = 8.f * g_scale;
+    const float btn_w = 90.f * g_scale;
+    const float btns_w = PER_ROW * btn_w + (PER_ROW - 1) * gap;
     const vector3 dir = thisActor.getDirection();
     const vector3 center = thisActor.getPosition();
-    const float btn_w = 90.f * g_scale;
 
-    for (int i = 0; i < num_hooks; i++)
+    int num_drawn = 0;
+    for (int i = 0; i < thisActor.getHookCount(); i++)
     {
         const int lock_state = thisActor.getHookLockState(i);
-        if (lock_state < 0)
-            continue;
-
         const int hook_node = thisActor.getHookNode(i);
-        if (hook_node < 0)
+        if (lock_state < 0 || hook_node < 0)
+            continue;
+        if (((thisActor.getNodePosition(hook_node) - center).dotProduct(dir) > 0.f) != front)
             continue;
 
-        const bool front = (thisActor.getNodePosition(hook_node) - center).dotProduct(dir) > 0.f;
-        string state;
-        if (lock_state == 2) // LOCKED
+        if (num_drawn % PER_ROW == 0)
         {
-            const string other = thisActor.getHookLockedActorName(i);
-            state = (other != "") ? "coupled (" + other + ")" : "coupled";
-        }
-        else if (lock_state == 1) // PRELOCK
-        {
-            state = "locking";
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text(label);
+            NeedWidth(ImGui::CalcTextSize(label).x + 16.f * g_scale + btns_w);
+            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btns_w);
         }
         else
         {
-            state = "open";
+            ImGui::SameLine(0.f, gap);
         }
+        num_drawn++;
 
-        ImGui::PushID(i + 1);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text(front ? "front" : "rear");
-        ImGui::SameLine();
-        ImGui::TextColored(COL_MUTED, Esc(state));
-        NeedWidth(ImGui::CalcTextSize((front ? "front  " : "rear  ") + state).x + 16.f * g_scale + btn_w);
-        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btn_w);
-        const bool locked = (lock_state != 0);
-        if (ColoredButton(locked ? "Uncouple" : "Couple", vector2(btn_w, 0.f), locked ? COL_BTN_RED : COL_BTN_BLUE))
+        const bool locked = (lock_state != 0); // Or about to be
+        if (ColoredButton((locked ? "Uncouple" : "Couple") + "##hook" + i, vector2(btn_w, 0.f), locked ? COL_BTN_RED : COL_BTN_BLUE))
         {
             // Same as clicking the hook node with the mouse
             game.pushMessage(MSG_SIM_ACTOR_LINKING_REQUESTED, {
@@ -598,7 +583,6 @@ void DrawCouplings()
                 {'hook_mousenode', hook_node}
             });
         }
-        ImGui::PopID();
     }
 }
 
@@ -627,7 +611,7 @@ void DrawCommands()
 
         ImGui::PushID(i + 1);
         ImGui::AlignTextToFramePadding();
-        ImGui::Text(Esc(desc));
+        ImGui::Text(desc);
         const float btns_w = cmd_btn_size.x * 2.f + 8.f * g_scale;
         NeedWidth(ImGui::CalcTextSize(desc).x + 16.f * g_scale + btns_w);
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btns_w);

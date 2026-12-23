@@ -42,19 +42,6 @@ float fmax(float a, float b) { return (a > b) ? a : b; }
 float clampf(float v, float lo, float hi) { return fmin(fmax(v, lo), hi); }
 int   round_i(float v) { return int(floor(v + 0.5f)); }
 
-/// ImGui::SetTooltip() and friends use a format string: keep '%' as it is
-string Esc(const string&in s)
-{
-    string r;
-    for (uint i = 0; i < s.length(); i++)
-    {
-        r += s.substr(i, 1);
-        if (s[i] == 37) // '%'
-            r += "%";
-    }
-    return r;
-}
-
 // ---- Texts (English and German; other languages use English) ----
 
 enum Txt
@@ -785,7 +772,7 @@ bool Button(float x, float y, float w, float h, const string&in label, int state
     c.Rect(x, y, w, h, fill, border, 4.f);
     c.Text(x + w * 0.5f, y + h * 0.5f, label, size, text);
     if (hovered && tooltip != "")
-        ImGui::SetTooltip(Esc(tooltip));
+        ImGui::SetTooltip(tooltip);
     return clicked;
 }
 
@@ -955,7 +942,7 @@ void TripResetButton(float x, float cy, float bs)
     c.dl.PathArcTo(c.P(rcx, cy), rad * c.k, (40.f - 90.f) * DEG2RAD, (320.f - 90.f) * DEG2RAD, 12);
     c.dl.PathStroke(COL_ACCENT, false, fmax(1.f, 0.5f * c.k));
     if (hov)
-        ImGui::SetTooltip(Esc(T(TX_TIP_TRIP_RESET)));
+        ImGui::SetTooltip(T(TX_TIP_TRIP_RESET));
 }
 
 void SpeedGauge(float cx, float cy, float R, bool dial, bool big_number, float num_size = 0.40f, bool odometer = false)
@@ -1279,7 +1266,7 @@ void TopButtons(float x_right, float y)
     c.Rect(x_right - 24.f, y, 24.f, 24.f, BgCol(), hov ? COL_TEXT : COL_ACCENT, 6.f);
     GearIcon(x_right - 12.f, y + 12.f, hov);
     if (hov)
-        ImGui::SetTooltip(Esc(T(TX_TIP_SETTINGS)));
+        ImGui::SetTooltip(T(TX_TIP_SETTINGS));
     if (g_show[SH_VIEWBTN])
     {
         const string label = T(TX_FULL_PANEL);
@@ -1573,7 +1560,7 @@ void DrawHeader(float x, float w)
         g_open_settings = true;
     const bool hov = ImGui::IsItemHovered();
     GearIcon(x + w - 15.f, 11.f, hov);
-    if (hov) ImGui::SetTooltip(Esc(T(TX_TIP_SETTINGS)));
+    if (hov) ImGui::SetTooltip(T(TX_TIP_SETTINGS));
     if (Area(x + w - 52.f, 0.f, 22.f, 22.f, active))
     {
         g_view = g_last_small_view;
@@ -1588,7 +1575,7 @@ void DrawHeader(float x, float w)
         c.Line(ix + 6.f, iy - 2.f, ix + 2.f, iy - 2.f, col, 1.5f); c.Line(ix + 2.f, iy - 6.f, ix + 2.f, iy - 2.f, col, 1.5f);
         c.Line(ix - 6.f, iy + 2.f, ix - 2.f, iy + 2.f, col, 1.5f); c.Line(ix - 2.f, iy + 6.f, ix - 2.f, iy + 2.f, col, 1.5f);
         c.Line(ix + 6.f, iy + 2.f, ix + 2.f, iy + 2.f, col, 1.5f); c.Line(ix + 2.f, iy + 6.f, ix + 2.f, iy + 2.f, col, 1.5f);
-        if (h2) ImGui::SetTooltip(Esc(T(TX_TIP_SMALL)));
+        if (h2) ImGui::SetTooltip(T(TX_TIP_SMALL));
     }
 }
 
@@ -2315,7 +2302,7 @@ void DrawSettings()
     ImGui::TextDisabled(T(TX_APPLIES));
     if (g_per_vehicle)
     {
-        ImGui::TextColored(COL_ACCENT, T(TX_THIS_VEHICLE) + ": " + Esc(thisActor.getTruckName()));
+        ImGui::TextColored(COL_ACCENT, T(TX_THIS_VEHICLE) + ": " + thisActor.getTruckName());
         ImGui::TextDisabled(T(TX_VEHICLE_HINT));
     }
     else
@@ -2330,17 +2317,17 @@ void DrawSettings()
             if (ImGui::Button(T(TX_SAVE_VEHICLE) + "##savevehicle", vector2(ImGui::GetContentRegionAvailWidth(), 0.f)))
                 SaveForVehicle();
             ImGui::PopStyleColor(3);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip(Esc(T(TX_TIP_SAVE_VEHICLE)));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(T(TX_TIP_SAVE_VEHICLE));
         }
         else
         {
             if (ImGui::Button(T(TX_MAKE_GLOBAL) + "##makeglobal", vector2(half, 0.f)))
                 MakeGlobal();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip(Esc(T(TX_TIP_MAKE_GLOBAL)));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(T(TX_TIP_MAKE_GLOBAL));
             ImGui::SameLine(0.f, 6.f);
             if (ImGui::Button(T(TX_USE_GLOBAL) + "##useglobal", vector2(half, 0.f)))
                 UseGlobalSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip(Esc(T(TX_TIP_USE_GLOBAL)));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(T(TX_TIP_USE_GLOBAL));
         }
     }
     ImGui::Separator();
