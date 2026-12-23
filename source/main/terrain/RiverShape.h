@@ -34,7 +34,8 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
-/// Changes along the river between both values, always in the same way for the same river. Only the depth changes evenly from one to the
+/// Changes along the river between both values, always in the same way for the same river. The banks are steep on the outside of bends, where
+/// the water would cut into them, and flat on the inside. Only the depth changes evenly from one to the
 /// other: ups and downs of the bed would look like waves
 struct RiverRange
 {
@@ -82,8 +83,12 @@ struct RiverHit
 
     bool IsNear() const { return beside != std::numeric_limits<float>::max(); }
     float GetBankHeight() const; //!< Of the bank without the ground
+    float GetBankPart(float ground) const; //!< How far up the bank this is: 0 = at the bed, 1 = where it meets the ground
     float Carve(float ground, float soft_edge) const; //!< Never higher than the ground
 };
+
+/// -1 to 1, changes over `length` meters and also over shorter distances. Always the same at the same place
+float GetGroundNoise(float x, float z, float length);
 
 /// Places in the world in rows and columns
 struct RiverGrid
@@ -137,6 +142,7 @@ public:
     std::vector<RiverHit> Measure(RiverGrid const& grid, std::vector<RiverShape const*> const& main_rivers) const;
 
 private:
+    void ComputeBanks(RiverSettings const& settings, float spacing, uint32_t seed);
     void ComputeCourse(std::vector<Ogre::Vector2> const& points);
     void ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground);
     void JoinRiver(RiverShape const& main);

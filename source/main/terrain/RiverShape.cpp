@@ -33,6 +33,8 @@ static const float SMOOTHING_LENGTH = 15.f;  //!< To both sides: small bumps of 
 static const float BANK_LENGTH = 40.f;       //!< Then it gets steeper ...
 static const float MAX_BANK_LENGTH = 80.f;   //!< ... and ends here at the latest
 static const float EDGE_MARGIN = 3.f;        //!< The ground isn't known everywhere
+static const float BANK_ROUGHNESS = 0.18f;   //!< Part of the distance to the bed
+static const float MAX_BANK_ROUGHNESS = 2.f;
 
 /// Where in its pattern the river is; each has its own rhythm
 enum RiverPattern { PATTERN_WIDTH_LEFT, PATTERN_WIDTH_RIGHT, PATTERN_ANGLE_LEFT, PATTERN_ANGLE_RIGHT, PATTERN_COUNT };
@@ -73,6 +75,20 @@ static float GetPattern(float along, float spacing, int pattern, uint32_t seed)
     return Math::Clamp(wave + detail * 0.08f, 0.f, 1.f);
 }
 
+float RoR::GetGroundNoise(float x, float z, float length)
+{
+    auto get_octave = [](float at_x, float at_z, int pattern)
+    {
+        const float column = std::floor(at_x), row = std::floor(at_z);
+        auto get_corner = [&](int c, int r) { return GetRandom(static_cast<int>(column) + c, pattern, static_cast<uint32_t>(static_cast<int>(row) + r)); };
+        const float part_x = Smooth(at_x - column), part_z = Smooth(at_z - row);
+        return Math::lerp(Math::lerp(get_corner(0, 0), get_corner(1, 0), part_x), Math::lerp(get_corner(0, 1), get_corner(1, 1), part_x), part_z) * 2.f - 1.f;
+    };
+    // The second one is turned, so that no grid shows
+    const float other_x = (x * 0.8f - z * 0.6f) * 2.7f, other_z = (x * 0.6f + z * 0.8f) * 2.7f;
+    return get_octave(x / length, z / length, 100) * 0.65f + get_octave(other_x / length, other_z / length, 101) * 0.35f;
+}
+
 static float GetStretchedLength(float beside) //!< As if the bank had the same slope everywhere
 {
     if (beside <= BANK_LENGTH)
@@ -86,15 +102,23 @@ float RiverHit::GetBankHeight() const
     return bed + GetStretchedLength(beside) * slope;
 }
 
+float RiverHit::GetBankPart(float ground) const
+{
+    return Math::Clamp((this->GetBankHeight() - bed) / std::max(ground - bed, 0.01f), 0.f, 1.f);
+}
+
 float RiverHit::Carve(float ground, float soft_edge) const
 {
+    static const float ROUNDNESS = 0.5f; // Hollow at the foot, bulging at the top
+
     if (!this->IsNear() || ground <= bed)
         return ground;
 
     const float bank = this->GetBankHeight();
     const float rounding = std::min(soft_edge * slope, ground - bed); // Doesn't reach down to the bed
     const float part = (rounding > 0.01f) ? std::max(0.f, 1.f - std::abs(ground - bank) / rounding) : 0.f;
-    return std::min(ground, bank) - part * part * rounding * 0.25f;
+    const float bank_part = this->GetBankPart(ground);
+    return bed + (ground - bed) * Math::lerp(bank_part, Smooth(bank_part), ROUNDNESS) - part * part * rounding * 0.25f;
 }
 
 RiverGrid RiverGrid::Crop(float left, float top, float step_x, float step_z, int size, Vector2 const& area_min, Vector2 const& area_max)
@@ -122,6 +146,26 @@ static Vector2 GetCurvePoint(std::array<Vector2, 4> const& p, float part)
     return mix(mix(a1, a2, t[0], t[2]), mix(a2, a3, t[1], t[3]), t[1], t[2]);
 }
 
+/// The mean of what is within the same distance to both sides, so the ends keep their value
+static std::vector<float> SmoothAlong(std::vector<RiverSection> const& sections, std::vector<float> const& values)
+{
+    const int count = static_cast<int>(values.size());
+    std::vector<float> smoothed(count);
+    for (int i = 0; i < count; i++)
+    {
+        float sum = values[i];
+        int num = 1;
+        for (int k = 1; i - k >= 0 && i + k < count
+            && sections[i].along - sections[i - k].along < SMOOTHING_LENGTH && sections[i + k].along - sections[i].along < SMOOTHING_LENGTH; k++)
+        {
+            sum += values[i - k] + values[i + k];
+            num += 2;
+        }
+        smoothed[i] = sum / num;
+    }
+    return smoothed;
+}
+
 RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const* surroundings)
 {
     this->ComputeCourse(points);
@@ -136,9 +180,7 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
     }
 
     // Wide rivers change more slowly
-    const float spacing = Math::Clamp(settings.width.to, 12.f, 60.f);
-    // Length per height changes evenly; flat banks would end in spikes if the angle did
-    const RiverRange run = { 1.f / std::tan(Math::DegreesToRadians(settings.angle.from)), 1.f / std::tan(Math::DegreesToRadians(settings.angle.to)) };
+    const float spacing = Math::Clamp(settings.width.to * 3.f, 40.f, 150.f);
     for (RiverSection& section : m_sections)
     {
         auto get_value = [&](RiverRange const& range, RiverPattern pattern, float spacing_factor)
@@ -146,9 +188,9 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
             return Math::lerp(range.from, range.to, GetPattern(section.mark, spacing * spacing_factor, pattern, seed));
         };
         section.half_width = { get_value(settings.width, PATTERN_WIDTH_LEFT, 1.f) * 0.5f, get_value(settings.width, PATTERN_WIDTH_RIGHT, 1.15f) * 0.5f };
-        section.slope = { 1.f / get_value(run, PATTERN_ANGLE_LEFT, 1.3f), 1.f / get_value(run, PATTERN_ANGLE_RIGHT, 1.5f) };
         section.edge = section.half_width;
     }
+    this->ComputeBanks(settings, spacing, seed);
 
     if (!surroundings)
         return;
@@ -164,6 +206,41 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
         m_open_ends[1] |= other->Locate(points.back()).hit.beside < 0.f;
     }
     this->ComputeEdges(settings, surroundings->get_ground);
+}
+
+void RiverShape::ComputeBanks(RiverSettings const& settings, float spacing, uint32_t seed)
+{
+    static const float BEND_LENGTH = 12.f; // To both sides; a bend begins and ends gradually
+
+    // Length per height changes evenly; flat banks would end in spikes if the angle did
+    const float flat_run = 1.f / std::tan(Math::DegreesToRadians(settings.angle.from));
+    const float steep_run = 1.f / std::tan(Math::DegreesToRadians(settings.angle.to));
+    const float tight_radius = std::max(40.f, settings.width.to * 3.f);
+    const int count = static_cast<int>(m_sections.size());
+    int before = 0, after = 0;
+    std::vector<float> bends(count); // 1: tight, to the right in the direction of the river (`slope[1]`)
+    std::vector<float> places;
+    for (RiverSection const& section : m_sections) { places.push_back(section.along); }
+    for (int i = 0; i < count; i++)
+    {
+        while (places[i] - places[before] > BEND_LENGTH) { before++; }
+        while (after + 1 < count && places[after + 1] - places[i] < BEND_LENGTH) { after++; }
+        Vector2 const& from = m_sections[before].direction;
+        Vector2 const& to = m_sections[after].direction;
+        const float turn = std::atan2(from.crossProduct(to), from.dotProduct(to));
+        bends[i] = Math::Clamp(turn / std::max(places[after] - places[before], 1.f) * tight_radius, -1.f, 1.f);
+    }
+    bends = SmoothAlong(m_sections, bends);
+    for (int i = 0; i < count; i++)
+    {
+        for (int side = 0; side < 2; side++)
+        {
+            const float outside = bends[i] * (side == 0 ? 0.5f : -0.5f);
+            const float pattern = GetPattern(m_sections[i].mark, spacing * (side == 0 ? 1.3f : 1.5f), side == 0 ? PATTERN_ANGLE_LEFT : PATTERN_ANGLE_RIGHT, seed);
+            const float steepness = Math::Clamp(0.5f + outside + (pattern - 0.5f) * (1.f - std::abs(outside)), 0.f, 1.f);
+            m_sections[i].slope[side] = 1.f / Math::lerp(flat_run, steep_run, steepness);
+        }
+    }
 }
 
 void RiverShape::ComputeCourse(std::vector<Vector2> const& points)
@@ -202,26 +279,6 @@ void RiverShape::ComputeCourse(std::vector<Vector2> const& points)
         const Vector3 path = m_sections[std::min(i + 1, last_section)].position - m_sections[std::max(i - 1, 0)].position;
         m_sections[i].direction = Vector2(path.x, path.z).normalisedCopy();
     }
-}
-
-/// The mean of what is within the same distance to both sides, so the ends keep their value
-static std::vector<float> SmoothAlong(std::vector<RiverSection> const& sections, std::vector<float> const& values)
-{
-    const int count = static_cast<int>(values.size());
-    std::vector<float> smoothed(count);
-    for (int i = 0; i < count; i++)
-    {
-        float sum = values[i];
-        int num = 1;
-        for (int k = 1; i - k >= 0 && i + k < count
-            && sections[i].along - sections[i - k].along < SMOOTHING_LENGTH && sections[i + k].along - sections[i].along < SMOOTHING_LENGTH; k++)
-        {
-            sum += values[i - k] + values[i + k];
-            num += 2;
-        }
-        smoothed[i] = sum / num;
-    }
-    return smoothed;
 }
 
 void RiverShape::ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground)
@@ -435,7 +492,12 @@ std::vector<RiverHit> RiverShape::Measure(RiverGrid const& grid, std::vector<Riv
             };
             if (distance <= std::max(GetReach(a), GetReach(b)))
             {
-                hits[index] = { distance - get_value(a.half_width, b.half_width), middle.y, get_value(a.slope, b.slope) };
+                float beside = distance - get_value(a.half_width, b.half_width);
+                if (beside > 0.f) // Not like pressed with a template
+                {
+                    beside += std::min(beside * BANK_ROUGHNESS, MAX_BANK_ROUGHNESS) * GetGroundNoise(grid.WorldX(column), grid.WorldZ(row), 11.f);
+                }
+                hits[index] = { beside, middle.y, get_value(a.slope, b.slope) };
             }
         }
     }

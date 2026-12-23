@@ -26,6 +26,7 @@
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
+#include "Wavefield.h"
 
 #include <Terrain/OgreTerrainGroup.h>
 #include <Terrain/OgreTerrainLayerBlendMap.h>
@@ -693,6 +694,29 @@ void TerrainRiverBuilder::CarvePage(Ogre::Terrain* page, State const& state, std
     }
 }
 
+static float Fade(float value, float start, float length)
+{
+    const float t = Math::Clamp((value - start) / length, 0.f, 1.f);
+    return 1.f - t * t * (3.f - 2.f * t);
+}
+
+/// Steep banks are bare up to the top. On flat ones what grows around the river reaches down until shortly above the water.
+static float GetBankCover(RiverHit const& hit, float ground, float x, float z)
+{
+    static const float FLAT = 0.4f, STEEP = 0.9f; // Height per length
+    static const float SHORE_HEIGHT = 0.3f, SHORE_LENGTH = 0.7f;
+
+    const float noise = GetGroundNoise(x, z, 7.f);
+    const float bare_part = Math::lerp(0.3f, 1.1f, Math::Clamp((hit.slope - FLAT) / (STEEP - FLAT), 0.f, 1.f));
+    float cover = Fade(hit.GetBankPart(ground), bare_part - 0.15f + noise * 0.2f, 0.3f);
+    if (Wavefield* water = App::GetGameContext()->GetTerrain()->getWater())
+    {
+        const float height = hit.Carve(ground, 0.f);
+        cover = std::max(cover, Fade(height - water->GetStaticWaterHeight(), SHORE_HEIGHT + noise * 0.25f, SHORE_LENGTH));
+    }
+    return cover;
+}
+
 void TerrainRiverBuilder::PaintPage(Ogre::Terrain* page, State const& state, std::vector<RiverShape const*> const& main_rivers, Edits const& edits, CarvedGround& ground, PaintBuffer& paint) const
 {
     const int num_layers = page->getLayerCount();
@@ -727,7 +751,7 @@ void TerrainRiverBuilder::PaintPage(Ogre::Terrain* page, State const& state, std
         const int index = (grid.first_row + row) * size + grid.first_column + column;
         const float height = GetGround(grid.WorldX(column), grid.WorldZ(row));
         const float depth = height - std::min(height, std::max(hits[i].bed, hits[i].GetBankHeight()));
-        const float bank = std::min(1.f, depth / BANK_BLEND_DEPTH);
+        const float bank = std::min(1.f, depth / BANK_BLEND_DEPTH) * GetBankCover(hits[i], height, grid.WorldX(column), grid.WorldZ(row));
         const float bed = std::min(bank, Math::Clamp(0.5f - hits[i].beside / BED_BLEND_LENGTH, 0.f, 1.f));
         if (bank <= 0.f || page_edits.count(index) > 0)
             continue;
