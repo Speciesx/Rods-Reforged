@@ -55,7 +55,9 @@ public:
         Ogre::Vector3 start_side, end_side; //!< From the centre line to the edge; not parallel in a bend
         bool          is_automatic_bridge = false;
         bool          is_railway = false;
+        float         ramp_start = 0.f, ramp_end = 0.f; //!< Behind an open end: how much of the ramp it is until there, 0 to 1
 
+        bool IsRamp() const { return ramp_start + ramp_end > 0.f; }
         float GetDistance(float x, float z) const; //!< From the edge of the road, negative on it
         float GetTreeClearance() const { return is_railway ? RAIL_TREE_CLEARANCE : TREE_CLEARANCE; }
     };
@@ -82,6 +84,10 @@ public:
         bool     collision = true;
         bool     auto_bridges = true;     //!< Of roads on the ground
         float    bridge_height = 3.f;     //!< Above the ground, from there on it's a bridge
+        bool     has_ramps = true;        //!< At open ends of roads on the ground
+        float    ramp_slope = 0.1f;
+
+        float GetRampSlope() const { return (has_ramps && !IsRailway(type)) ? ramp_slope : 0.f; }
     };
     Settings settings;
     bool     limit_slope = false;     //!< New and moved points get a height at which the road isn't steeper than this, cutting into hills or on a bank
@@ -191,6 +197,8 @@ private:
         std::vector<ProceduralPoint> points;
         int                          smoothing = 0;
         bool                         collision = true;
+        float                        ramp_slope = 0.f;
+        std::array<ProceduralRamp, 2> ramps;
     };
     struct RoadCommand;
     struct FittedGroundCommand;
@@ -202,7 +210,10 @@ private:
     static ProceduralObjectPtr MakeRoad(RoadState const& state);
     static RoadState Reverse(RoadState state); //!< Same road, built from the other end
     static void Refresh(ProceduralObjectPtr road);
-    void UpdateBridges(ProceduralObjectPtr road, PointRange range) const; //!< In the pieces leading to these points
+    void UpdateBridges(ProceduralObjectPtr road, PointRange range) const; //!< In the pieces leading to these points; and the ramps, which depend on them
+    void PlaceBridges(ProceduralObjectPtr road, PointRange range) const;
+    void PlaceRamps(ProceduralObjectPtr road) const;
+    static bool HasOtherRamps(ProceduralObjectPtr const& road, RoadState const& before);
     static PointRange GetChangedBridges(ProceduralObjectPtr const& road, RoadState const& before); //!< Same number of points
     static void ClearBridges(ProceduralObjectPtr road, PointRange range);
     static std::vector<float> FindJunctionPlaces(ProceduralObjectPtr const& road, std::vector<ProceduralBlock> const& blocks); //!< `ProceduralBlock::distance`

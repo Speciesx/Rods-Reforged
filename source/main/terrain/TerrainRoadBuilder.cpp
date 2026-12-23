@@ -31,6 +31,7 @@
 #include "Wavefield.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <tuple>
@@ -46,6 +47,7 @@ static const float HANDLE_RANGE = 800.f;  //!< Of the other roads
 static const int   MAX_BLOCKS = 850;      //!< See `ProceduralRoad::MAX_VERTEX`, with bridges and pillars
 static const float ROAD_HEIGHT = 0.2f;  //!< Surface above the ground
 static const float BED_DEPTH = 0.25f;    //!< Of the ground under it; deeper than the border, so that this isn't half covered
+static const float RAMP_END_DEPTH = 0.05f; //!< Of the surface, in the ground
 static const float RAIL_HEIGHT = 0.4f;   //!< Same for the top of the rails
 static const float RAIL_BED_DEPTH = 0.55f;
 static const float TURNOUT_LENGTH = 27.f; //!< See `GetRailPieces()`
@@ -107,6 +109,8 @@ TerrainRoadBuilder::RoadState TerrainRoadBuilder::CopyState(ProceduralObjectPtr 
     RoadState state;
     state.smoothing = road->smoothing_num_splits;
     state.collision = road->collision_enabled;
+    state.ramp_slope = road->ramp_slope;
+    state.ramps = road->ramps;
     for (ProceduralPointPtr const& point : road->points)
     {
         state.points.emplace_back(*point.GetRef());
@@ -118,6 +122,8 @@ void TerrainRoadBuilder::SetState(ProceduralObjectPtr road, RoadState const& sta
 {
     road->smoothing_num_splits = state.smoothing;
     road->collision_enabled = state.collision;
+    road->ramp_slope = state.ramp_slope;
+    road->ramps = state.ramps;
     road->points.clear();
     for (ProceduralPoint const& point : state.points)
     {
@@ -136,6 +142,7 @@ TerrainRoadBuilder::RoadState TerrainRoadBuilder::Reverse(RoadState state)
 {
     const RoadState original = state;
     const size_t count = original.points.size();
+    std::swap(state.ramps[0], state.ramps[1]);
     for (size_t i = 0; i < count; i++)
     {
         ProceduralPoint& point = state.points[i];
@@ -208,6 +215,29 @@ std::vector<TerrainRoadBuilder::Segment> TerrainRoadBuilder::GetSegments(Procedu
             a.rotation * Vector3(0.f, 0.f, a_width), b.rotation * Vector3(0.f, 0.f, b_width),
             !is_segment_on_ground && !road->points[b.point_index]->bridges.empty(), is_railway });
     }
+    for (bool is_start : {true, false})
+    {
+        const std::vector<ProceduralBlock> ramp = ProceduralManager::ComputeRamp(road->ramps[is_start ? 0 : 1], blocks, is_start);
+        if (ramp.empty())
+            continue;
+
+        ProceduralBlock previous = is_start ? blocks.front() : blocks.back();
+        for (size_t i = 0; i < ramp.size(); i++)
+        {
+            const float half_width = previous.width * 0.5f + previous.bwidth;
+            const Vector3 side = ramp[i].rotation * Vector3(0.f, 0.f, half_width);
+            Segment segment = { previous.position, ramp[i].position, half_width, /*is_on_ground:*/true, is_start ? 1 : road->getNumPoints() - 1, side, side };
+            segment.ramp_start = static_cast<float>(i) / ramp.size();
+            segment.ramp_end = static_cast<float>(i + 1) / ramp.size();
+            if (is_start) // In the direction of the road
+            {
+                std::swap(segment.start, segment.end);
+                std::swap(segment.ramp_start, segment.ramp_end);
+            }
+            segments.insert(is_start ? segments.begin() : segments.end(), segment);
+            previous = ramp[i];
+        }
+    }
     return segments;
 }
 
@@ -273,6 +303,87 @@ std::vector<float> TerrainRoadBuilder::FindJunctionPlaces(ProceduralObjectPtr co
 }
 
 void TerrainRoadBuilder::UpdateBridges(ProceduralObjectPtr road, PointRange range) const
+{
+    this->PlaceBridges(road, range);
+    this->PlaceRamps(road);
+}
+
+bool TerrainRoadBuilder::HasOtherRamps(ProceduralObjectPtr const& road, RoadState const& before)
+{
+    static const float TOLERANCE = 0.001f;
+
+    return !std::equal(road->ramps.begin(), road->ramps.end(), before.ramps.begin(), [](ProceduralRamp const& a, ProceduralRamp const& b)
+        { return std::abs(a.length - b.length) < TOLERANCE && std::abs(a.height - b.height) < TOLERANCE; });
+}
+
+void TerrainRoadBuilder::PlaceRamps(ProceduralObjectPtr road) const
+{
+    static const float MIN_LENGTH = 2.f, MAX_LENGTH = 40.f;
+    static const float STEP = 0.25f;
+    static const float SAME_PLACE = 1.f;
+    static const float LENGTH_TOLERANCE = 1.f, HEIGHT_TOLERANCE = 0.1f;
+    static const float MAX_ROAD_SLOPE = 0.3f;
+
+    const std::array<ProceduralRamp, 2> old_ramps = road->ramps;
+    road->ramps = {};
+    if (road->ramp_slope <= 0.f || road->getNumPoints() < 2 || ProceduralManager::IsRailway(road) || IsClosed(road))
+        return;
+
+    const std::vector<ProceduralBlock> blocks = ProceduralManager::ComputeBlocks(road);
+    ProceduralManagerPtr manager = App::GetGameContext()->GetTerrain()->getProceduralManager();
+    for (bool is_start : {true, false})
+    {
+        ProceduralPointPtr const& point = is_start ? road->points.front() : road->points.back();
+        ProceduralBlock const& end = is_start ? blocks.front() : blocks.back();
+        ProceduralBlock const& next = is_start ? blocks[1] : blocks[blocks.size() - 2];
+        if (point->joined_half_width > 0.f || !IsOnGround(end.type) || !IsOnGround(next.type) || end.type == RoadType::ROAD_AUTOMATIC)
+            continue;
+
+        bool goes_on = false; // As another road
+        for (int i = 0; i < manager->getNumObjects(); i++)
+        {
+            ProceduralObjectPtr other = manager->getObject(i);
+            if (other->getNumPoints() < 2 || other == road || ProceduralManager::IsRailway(other))
+                continue;
+            goes_on |= other->points.front()->position.distance(point->position) < SAME_PLACE || other->points.back()->position.distance(point->position) < SAME_PLACE;
+        }
+        if (goes_on)
+            continue;
+
+        // Its direction and how the road ends are found there
+        const std::vector<ProceduralBlock> straight = ProceduralManager::ComputeRamp({ 1.f, end.position.y }, blocks, is_start);
+        if (straight.empty())
+            continue;
+        Vector3 direction = straight.back().position - end.position;
+        direction.y = 0.f;
+        const Vector3 last_piece = end.position - next.position;
+        const float road_slope = std::min(MAX_ROAD_SLOPE, std::abs(last_piece.y) / std::max(0.1f, Ogre::Vector2(last_piece.x, last_piece.z).length()));
+        auto get_height = [&](float length)
+        {
+            const Vector3 place = end.position + direction * length;
+            return TerrainSculptor::GetOriginalHeight(place.x, place.z, m_fitted_ground) - RAMP_END_DEPTH;
+        };
+        ProceduralRamp& ramp = road->ramps[is_start ? 0 : 1];
+        for (float length = MIN_LENGTH; length <= MAX_LENGTH; length += STEP)
+        {
+            const float height = get_height(length);
+            if (std::abs(height - end.position.y) <= (road->ramp_slope + road_slope) * length)
+            {
+                ramp = { length, height };
+                break;
+            }
+        }
+        // The ground may already be fitted to it, so that it looks slightly different now
+        ProceduralRamp const& old_ramp = old_ramps[is_start ? 0 : 1];
+        if (ramp.length > 0.f && old_ramp.length > 0.f && std::abs(ramp.length - old_ramp.length) <= LENGTH_TOLERANCE
+            && std::abs(get_height(old_ramp.length) - old_ramp.height) < HEIGHT_TOLERANCE)
+        {
+            ramp = old_ramp;
+        }
+    }
+}
+
+void TerrainRoadBuilder::PlaceBridges(ProceduralObjectPtr road, PointRange range) const
 {
     static const float JUNCTION_LENGTH = 15.f; // To both sides
     static const float STEP = 1.f;
@@ -399,7 +510,8 @@ void TerrainRoadBuilder::UpdateAllBridges()
         ProceduralObjectPtr road = manager->getObject(i);
         const RoadState before = CopyState(road);
         this->UpdateBridges(road, { 1, road->getNumPoints() - 1 });
-        const PointRange changed = GetChangedBridges(road, before);
+        PointRange changed = GetChangedBridges(road, before);
+        if (HasOtherRamps(road, before)) { changed = { 0, road->getNumPoints() - 1 }; }
         if (changed.last >= changed.first)
             this->Commit(road, before, changed);
         else
@@ -668,7 +780,7 @@ TerrainRoadBuilder::Handle TerrainRoadBuilder::FindPiece(std::vector<ProceduralO
     {
         for (Segment const& segment : GetSegments(road))
         {
-            if (road == ignored.road && segment.point_index == ignored.point)
+            if ((road == ignored.road && segment.point_index == ignored.point) || segment.IsRamp()) // Building goes on there
                 continue;
 
             if (HitSegment(input.ray, segment, nearest_hit, position)) { piece = {road, segment.point_index, false}; }
@@ -1045,6 +1157,7 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
         {
             m_road = ProceduralObjectPtr(new ProceduralObject());
             m_road->collision_enabled = settings.collision;
+            m_road->ramp_slope = settings.GetRampSlope();
             m_builds_at_front = false;
             m_is_building = true;
             m_applied_settings = settings;
@@ -1174,6 +1287,8 @@ void TerrainRoadBuilder::SelectRoad(ProceduralObjectPtr road, int point)
     settings.auto_bridges = source->bridge_height > 0.f;
     if (settings.auto_bridges) { settings.bridge_height = source->bridge_height; }
     settings.collision = road->collision_enabled;
+    settings.has_ramps = road->ramp_slope > 0.f;
+    if (settings.has_ramps) { settings.ramp_slope = road->ramp_slope; }
     if (source->width > 0.f) // May be left out for the automatic type
     {
         settings.width = source->width;
@@ -1494,6 +1609,7 @@ void TerrainRoadBuilder::DeleteSelectedPiece()
         second->custom_material = m_road->custom_material;
         second->custom_groundmodel = m_road->custom_groundmodel;
         second->level_crossings = m_road->level_crossings;
+        second->ramps = {};
         AlignPoints(second, 0);
         RoadState nothing = back;
         nothing.points.clear();
@@ -1519,6 +1635,7 @@ void TerrainRoadBuilder::DeleteSelectedPiece()
     std::vector<ChangedRoad> changed = {{m_road, before}};
     if (parts.front().road != m_road) { changed.push_back({parts.front().road, nothing}); }
     this->MoveJoinedRoads(changed, parts, old_segments);
+    for (ChangedRoad const& road : changed) { this->PushBridges(road.road, { 0, -1 }); } // The new ends get ramps
     this->PrepareGround(parts, old_segments);
     m_history.EndGroup();
     RefreshAll(parts);
@@ -1567,6 +1684,12 @@ void TerrainRoadBuilder::ApplySettings()
     const RoadState before = CopyState(m_road);
     const bool had_sharp_bends = this->HasSharpBends();
     m_road->collision_enabled = settings.collision;
+    const bool has_new_ramps = std::abs(m_road->ramp_slope - settings.GetRampSlope()) > 0.0005f;
+    if (has_new_ramps)
+    {
+        m_road->ramp_slope = settings.GetRampSlope();
+        m_road->ramps = {};
+    }
     if (is_new_radius)
     {
         m_road->smoothing_num_splits = 0; // The curves replace it
@@ -1595,7 +1718,7 @@ void TerrainRoadBuilder::ApplySettings()
         settings = m_applied_settings = old_settings;
         return;
     }
-    this->Commit(m_road, before);
+    this->Commit(m_road, before, has_new_ramps ? PointRange{ 0, m_road->getNumPoints() - 1 } : PointRange{ 0, -1 });
 }
 
 bool TerrainRoadBuilder::HasSharpBends() const
@@ -1638,6 +1761,8 @@ TerrainRoadBuilder::Joined TerrainRoadBuilder::Join(RoadState const& road, bool 
 
     Joined joined;
     joined.state = first;
+    joined.state.ramp_slope = road.ramp_slope;
+    joined.state.ramps = { first.ramps[0], second.ramps[1] };
     joined.joint = static_cast<int>(first.points.size()) - 1;
     joined.state.points.insert(joined.state.points.end(), second.points.begin() + (is_same_point ? 1 : 0), second.points.end());
     this->RoundCorner(joined.state.points[joined.joint]);
@@ -1692,7 +1817,7 @@ void TerrainRoadBuilder::PushBridges(ProceduralObjectPtr road, PointRange range)
 {
     const RoadState before = CopyState(road);
     this->UpdateBridges(road, range);
-    if (GetChangedBridges(road, before).last > 0) { this->PushChange(road, before); }
+    if (GetChangedBridges(road, before).last > 0 || HasOtherRamps(road, before)) { this->PushChange(road, before); }
 }
 
 void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra)
@@ -1927,7 +2052,10 @@ void TerrainRoadBuilder::PrepareGround(std::vector<RoadPart> const& changed, std
         for (Segment const& s : segments)
         {
             Vector3 const& bed_depth = s.is_railway ? rail_depth : depth;
-            if (s.is_on_ground || with_bridges) { beds.push_back({ s.start - bed_depth, s.end - bed_depth, s.half_width, has_slopes, rank, !s.is_on_ground, s.is_automatic_bridge, road_index }); }
+            // At the end of a ramp the ground stays as it was
+            const Vector3 ramp_depth = bed_depth + Vector3(0.f, RAMP_END_DEPTH, 0.f);
+            const Vector3 start = s.start - bed_depth + ramp_depth * s.ramp_start, end = s.end - bed_depth + ramp_depth * s.ramp_end;
+            if (s.is_on_ground || with_bridges) { beds.push_back({ start, end, s.half_width, has_slopes, rank, !s.is_on_ground, s.is_automatic_bridge, road_index }); }
         }
     };
     auto contains = [](std::vector<ProceduralObjectPtr> const& roads, ProceduralObjectPtr const& road)

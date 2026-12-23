@@ -552,6 +552,53 @@ bool ProceduralManager::IsCurved(ProceduralObjectPtr const& po)
         && std::any_of(po->points.begin(), po->points.end(), [](ProceduralPointPtr const& pp) { return pp->curve_radius > 0.f; });
 }
 
+std::vector<ProceduralBlock> ProceduralManager::ComputeRamp(ProceduralRamp const& ramp, std::vector<ProceduralBlock> const& blocks, bool is_start)
+{
+    static const float BLOCK_LENGTH = 1.f;
+    static const int MIN_BLOCKS = 4;
+    static const float MIN_DISTANCE = 0.05f; // Smoothing repeats the first point
+    static const float MAX_ROAD_SLOPE = 0.3f;
+
+    std::vector<ProceduralBlock> result;
+    if (ramp.length <= 0.f || blocks.size() < 2)
+        return result;
+
+    const ProceduralBlock end = is_start ? blocks.front() : blocks.back();
+    Vector3 outwards = Vector3::ZERO;
+    for (size_t i = 1; i < blocks.size() && outwards == Vector3::ZERO; i++)
+    {
+        const Vector3 path = end.position - blocks[is_start ? i : blocks.size() - 1 - i].position;
+        if (Vector2(path.x, path.z).length() > MIN_DISTANCE) { outwards = path; }
+    }
+    if (outwards == Vector3::ZERO)
+        return result;
+
+    const float horizontal = Vector2(outwards.x, outwards.z).length();
+    const float road_slope = Math::Clamp(outwards.y / horizontal, -MAX_ROAD_SLOPE, MAX_ROAD_SLOPE);
+    // The last block of a bend already has the direction in which the road ends
+    Vector3 direction = end.rotation * Vector3::UNIT_X;
+    direction.y = 0.f;
+    direction.normalise();
+    const float same_way = direction.dotProduct(outwards) / horizontal;
+    direction = (std::abs(same_way) > 0.7f) ? direction * (same_way > 0.f ? 1.f : -1.f) : Vector3(outwards.x, 0.f, outwards.z) / horizontal;
+
+    // It begins as steep as the road
+    const float drop = ramp.height - end.position.y, start_tangent = road_slope * ramp.length, end_tangent = drop * 1.2f;
+    const int count = std::max(MIN_BLOCKS, static_cast<int>(std::ceil(ramp.length / BLOCK_LENGTH)));
+    for (int i = 1; i <= count; i++)
+    {
+        const float t = static_cast<float>(i) / count, t2 = t * t, t3 = t2 * t;
+        ProceduralBlock block = end;
+        block.position += direction * (ramp.length * t);
+        block.position.y = end.position.y + (t3 - 2.f * t2 + t) * start_tangent + (3.f * t2 - 2.f * t3) * drop + (t3 - t2) * end_tangent;
+        if (block.type != RoadType::ROAD_FLAT) { block.bheight *= 1.f - t; } // The kerb ends, too
+        block.pillartype = 0;
+        if (end.distance >= 0.f) { block.distance += (is_start ? -1.f : 1.f) * ramp.length * t; }
+        result.push_back(block);
+    }
+    return result;
+}
+
 std::vector<ProceduralBlock> ProceduralManager::ComputeBlocks(ProceduralObjectPtr po)
 {
     if (IsCurved(po))
@@ -903,15 +950,27 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
         }
         LevelCrossings::Apply(crossings, blocks);
     }
+    std::vector<ProceduralBlock> start_ramp, end_ramp;
+    if (road_start <= 0.f) { start_ramp = ComputeRamp(po->ramps[0], blocks, /*is_start:*/true); }
+    if (road_end >= length) { end_ramp = ComputeRamp(po->ramps[1], blocks, /*is_start:*/false); }
+    std::reverse(start_ramp.begin(), start_ramp.end());
+    blocks.insert(blocks.begin(), start_ramp.begin(), start_ramp.end());
+    blocks.insert(blocks.end(), end_ramp.begin(), end_ramp.end());
+    if (!start_ramp.empty() && blocks[0].distance < 0.f && blocks[start_ramp.size()].distance >= 0.f)
+    {
+        const float shift = std::ceil(-blocks[0].distance / 10.f) * 10.f; // The texture repeats after 10 m
+        for (ProceduralBlock& block : blocks) { block.distance += shift; }
+    }
 
     static const float TOLERANCE = 0.02f;
-    float along = 0.f;
+    float along = start_ramp.empty() ? 0.f : -po->ramps[0].length;
     for (size_t i = 0; i < blocks.size(); i++)
     {
         ProceduralBlock const& block = blocks[i];
+        const bool is_ramp = i < start_ramp.size() || i >= blocks.size() - end_ramp.size();
         const float previous = along;
         if (i > 0) { along += Vector2(block.position.x, block.position.z).distance(Vector2(blocks[i - 1].position.x, blocks[i - 1].position.z)); }
-        if (along < road_start - TOLERANCE || along > road_end + TOLERANCE)
+        if (!is_ramp && (along < road_start - TOLERANCE || along > road_end + TOLERANCE))
             continue;
 
         const float middle = (previous + along) * 0.5f;

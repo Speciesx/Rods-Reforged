@@ -205,6 +205,19 @@ bool TObjParser::ProcessCurrentLine()
         }
         return true;
     }
+    if (strncmp("ramps", m_cur_line_trimmed, 5) == 0)
+    {
+        if (m_in_procedural_road)
+        {
+            ProceduralObject& road = *m_cur_procedural_obj.GetRef();
+            if (sscanf(m_cur_line_trimmed, "ramps %f %f %f %f %f", &road.ramp_slope,
+                &road.ramps[0].length, &road.ramps[0].height, &road.ramps[1].length, &road.ramps[1].height) != 5)
+            {
+                LOG(fmt::format("[RoR|TObj] not enough parameters at line '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
+            }
+        }
+        return true;
+    }
     if (strncmp("custom_material", m_cur_line_trimmed, 15) == 0)
     {
         if (m_in_procedural_road)
@@ -671,6 +684,12 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
         if (procobj->level_crossings)
         {
             const std::string line = "    level_crossings true\n";
+            stream->write(line.c_str(), line.length());
+        }
+        if (procobj->ramp_slope > 0.f)
+        {
+            const std::string line = fmt::format("    ramps {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}\n", procobj->ramp_slope,
+                procobj->ramps[0].length, procobj->ramps[0].height, procobj->ramps[1].length, procobj->ramps[1].height);
             stream->write(line.c_str(), line.length());
         }
         if (!procobj->custom_material.empty())

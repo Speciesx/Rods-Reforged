@@ -27,6 +27,8 @@
 #include "ProceduralRoad.h"
 #include "RailTrack.h"
 
+#include <array>
+
 namespace RoR {
 
 /// @addtogroup Terrain
@@ -91,6 +93,13 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
     std::string comments; //!< Comment line(s) preceding the point-line in the .TOBJ file.
 };
 
+/// Behind an open end, where a road goes down (or up) to the ground
+struct ProceduralRamp
+{
+    float length = 0.f; //!< Seen from above; 0 = none
+    float height = 0.f; //!< Of its far end, slightly in the ground
+};
+
 struct ProceduralObject: public RefCountingObject<ProceduralObject>
 {
     virtual ~ProceduralObject() override {};
@@ -114,6 +123,8 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     std::string custom_material; //!< If empty, the default material is used.
     /// Opt-in for roads which don't use `curve_radius`: where they run across rails, those lie in the road. See `LevelCrossing`
     bool level_crossings = false;
+    float ramp_slope = 0.f; //!< Opt-in, if above 0 the terrain editor makes ramps at open ends, about this steep
+    std::array<ProceduralRamp, 2> ramps; //!< Start and end. Decided by the editor, because the ground is fitted to them
     std::string custom_groundmodel; //!< If empty, the default ground model ("asphalt" for roads, "concrete" for others) is used for collision triangles.
 };
 
@@ -181,6 +192,8 @@ public:
 
     /// What the mesh is made from: the points, with smoothing also blocks between them
     static std::vector<ProceduralBlock> ComputeBlocks(ProceduralObjectPtr po);
+    /// Goes on behind the first or last of the `blocks`, outwards
+    static std::vector<ProceduralBlock> ComputeRamp(ProceduralRamp const& ramp, std::vector<ProceduralBlock> const& blocks, bool is_start);
 
     /// One for each point
     static std::vector<ProceduralCorner> ComputeCorners(ProceduralObjectPtr po);

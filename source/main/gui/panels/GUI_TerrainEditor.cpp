@@ -1232,6 +1232,16 @@ void TerrainEditorPanel::DrawRoadWindow()
                 changed |= Slider(_LC("TerrainEditor", "Bridge from (above the ground)"), "##bridge_height", settings.bridge_height, 1.f, 15.f, "%.1f m");
             }
         }
+        if (is_road_on_ground)
+        {
+            changed |= ImGui::Checkbox(_LC("TerrainEditor", "Ramps at open ends"), &settings.has_ramps);
+            if (settings.has_ramps)
+            {
+                float percent = settings.ramp_slope * 100.f;
+                changed |= Slider(_LC("TerrainEditor", "Slope of the ramps"), "##ramp_slope", percent, 3.f, 25.f, "%.0f %%");
+                settings.ramp_slope = percent / 100.f;
+            }
+        }
         ImGui::Checkbox(_LC("TerrainEditor", "Limit the slope"), &builder.limit_slope);
         const float steepest = builder.GetSteepestSlope();
         if (road && road->getNumPoints() > 1)
