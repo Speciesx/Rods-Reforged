@@ -56,6 +56,7 @@
 #include <OgreMeshSerializer.h>
 
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <ctime>
@@ -478,6 +479,14 @@ bool AppContext::SetUpRendering()
 #endif
     OgreBites::WindowEventUtilities::_addRenderWindow(m_render_window);
     OgreBites::WindowEventUtilities::addWindowEventListener(m_render_window, this);
+
+    // By default, OGRE starts to unload unreferenced resources at the biggest number of an 'unsigned long' - on Windows,
+    // that's 4 GB only. Above it, icons of the GUI were loaded from the disk again in each frame. The driver knows better
+    // how much memory there is and which textures aren't in use. Managers exist once the render window does.
+    for (auto const& manager : Ogre::ResourceGroupManager::getSingleton().getResourceManagers())
+    {
+        manager.second->setMemoryBudget(std::numeric_limits<size_t>::max());
+    }
 
     this->SetRenderWindowIcon(m_render_window);
     m_render_window->setActive(true);
