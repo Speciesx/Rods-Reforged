@@ -116,6 +116,7 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
     actor->ar_initial_node_masses.resize(actor->ar_num_nodes);
 
     actor->UpdateBoundingBoxes(); // (records the unrotated dimensions for 'veh_aab_size')
+    const float center_along = actor->ar_bounding_box.getCenter().x - rq.asr_position.x; // From the origin of the definition file
 
     // Apply spawn position & spawn rotation
     for (int i = 0; i < actor->ar_num_nodes; i++)
@@ -140,7 +141,18 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
     {
         miny = rq.asr_spawnbox->relo.y + rq.asr_spawnbox->center.y;
     }
-    const Ogre::Vector3 vehicle_position = actor->placeAtSpawnPosition(rq.asr_position, miny);
+    Ogre::Vector3 vehicle_position;
+    if (rq.asr_spawnbox != nullptr && Ogre::StringUtil::endsWith(rq.asr_filename, ".train"))
+    {
+        // The flanges only have a few centimeters. The box around the rotated nodes isn't centered on the track unless that runs along
+        // the X or Z axis, but trains are made around their own X axis
+        vehicle_position = actor->ar_nodes[0].AbsPosition - rq.asr_rotation * Vector3(center_along, 0.f, 0.f);
+        actor->resetPosition(vehicle_position.x, vehicle_position.z, true, miny);
+    }
+    else
+    {
+        vehicle_position = actor->placeAtSpawnPosition(rq.asr_position, miny);
+    }
     if (!actor->m_has_fixed_nodes)
     {
         if (rq.asr_spawnbox != nullptr)
