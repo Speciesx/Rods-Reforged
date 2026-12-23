@@ -29,6 +29,8 @@
 #include <OgreResourceGroupManager.h>
 #include <OgreScriptCompiler.h>
 #include <rapidjson/document.h>
+#include <set>
+#include <string>
 
 namespace RoR {
 
@@ -77,6 +79,10 @@ public:
                        /// Loads resources if not already loaded
                        /// @param override_rg If not set, the ResourcePack's RG is used -> resources won't unload until shutdown
     void               AddResourcePack(ResourcePack const& resource_pack, std::string const& override_rgn = "");
+    /// For a group which is already initialised: parses the scripts (materials etc.) which came later
+    /// @param known Scripts of the group which were parsed before; the new ones are added
+    void               ParseNewScripts(std::string const& rg_name, std::set<std::string>& known);
+    static std::set<std::string> ListScripts(std::string const& rg_name);
     void               InitManagedMaterials(std::string const & rg_name);
     void               InitContentManager();
     void               InitModCache(CacheValidity validity);

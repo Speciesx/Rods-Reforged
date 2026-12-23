@@ -70,6 +70,9 @@ public:
     static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
     /// Folder 'editor_content' next to 'projects': own .odef files with meshes, materials and textures, also in subfolders and .zip files. Created and loaded once, at startup; returns the resource group.
     static std::string EnsureContentGroup();
+    void LoadNewContent(); //!< What was put into the folder since then
+    bool IsOwnObject(std::string const& name); //!< The .odef is in 'editor_content'
+    static const char* const BUILDINGS_FOLDER; //!< In 'editor_content'; the names of buildings often don't tell what they are
     static const char* const TREES_FOLDER;  //!< In 'editor_content'; species of the tree brush
     static const char* const BUSHES_FOLDER; //!< Same, listed separately
     /// The .odef files in a subfolder of 'editor_content' (also in its subfolders and .zip files), without extension, sorted
@@ -80,6 +83,7 @@ public:
 
     /// All .odef files available to this terrain, without extension, sorted
     std::vector<std::string> const& GetObjectNames();
+    int GetObjectListId() const { return m_object_list_id; } //!< Different for each list, also of other terrains
     static std::vector<std::string> const& GetRailNames();
 
 private:
@@ -105,6 +109,8 @@ private:
     void DestroyGhost();
 
     std::vector<std::string> m_object_names;
+    int                      m_object_list_id = 0;
+    std::set<std::string>    m_own_objects;
     Ogre::SceneNode*         m_ghost_node = nullptr;
     Ogre::Entity*            m_ghost_entity = nullptr;
     std::string              m_ghost_name;

@@ -19,6 +19,7 @@
 #include "TerrainObjectPlacer.h"
 
 #include "Application.h"
+#include "ContentManager.h"
 #include "GameContext.h"
 #include "GfxScene.h"
 #include "ODefFileFormat.h"
@@ -37,6 +38,7 @@
 using namespace RoR;
 using Ogre::Vector3;
 
+const char* const TerrainObjectPlacer::BUILDINGS_FOLDER = "Buildings";
 const char* const TerrainObjectPlacer::TREES_FOLDER = "Trees";
 const char* const TerrainObjectPlacer::BUSHES_FOLDER = "Bushes";
 static const float SNAP_DISTANCE = 15.f;      //!< Of the next piece
@@ -81,14 +83,67 @@ std::vector<std::string> const& TerrainObjectPlacer::GetRailNames()
     return names;
 }
 
+static const char* const CONTENT_GROUP = "TerrainEditorContent";
+static std::set<std::string> g_content_scripts; //!< Which were parsed
+
+/// OGRE lists the files of a folder when it's added, so it's added again if there are new ones
+/// @return True if there is something new
+static bool UpdateContentLocations(std::string const& folder)
+{
+    Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+    auto to_utf8 = [](std::filesystem::path const& path)
+    {
+        const auto utf8 = path.u8string();
+        return std::string(utf8.begin(), utf8.end());
+    };
+    auto has_new_files = [&](std::string const& path)
+    {
+        for (auto const& entry : std::filesystem::directory_iterator(std::filesystem::u8path(path)))
+        {
+            if (entry.is_regular_file() && !resources.resourceExists(CONTENT_GROUP, to_utf8(entry.path().filename())))
+                return true;
+        }
+        return false;
+    };
+    bool is_changed = false;
+    auto update = [&](std::string const& path, const char* type, bool is_folder)
+    {
+        try
+        {
+            if (resources.resourceLocationExists(path, CONTENT_GROUP))
+            {
+                if (!is_folder || !has_new_files(path))
+                    return;
+                resources.removeResourceLocation(path, CONTENT_GROUP);
+            }
+            resources.addResourceLocation(path, type, CONTENT_GROUP);
+            is_changed = true;
+        }
+        catch (...) // A damaged .zip file must not take the others along
+        {
+            RoR::HandleGenericException(fmt::format("Terrain editor content '{}'", path));
+        }
+    };
+
+    update(folder, "FileSystem", /*is_folder:*/true);
+    // OGRE's recursive mode prepends the folder to the resource names, but the content refers to bare filenames
+    for (auto const& entry : std::filesystem::recursive_directory_iterator(std::filesystem::u8path(folder)))
+    {
+        if (entry.is_directory())
+            update(to_utf8(entry.path()), "FileSystem", /*is_folder:*/true);
+        else if (entry.path().extension() == ".zip")
+            update(to_utf8(entry.path()), "Zip", /*is_folder:*/false);
+    }
+    return is_changed;
+}
+
 /// Own objects: a folder next to 'projects' with .odef files, meshes, materials and textures
 std::string TerrainObjectPlacer::EnsureContentGroup()
 {
-    static const char* GROUP = "TerrainEditorContent";
     Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
-    if (resources.resourceGroupExists(GROUP))
+    if (resources.resourceGroupExists(CONTENT_GROUP))
     {
-        return GROUP;
+        return CONTENT_GROUP;
     }
     try
     {
@@ -98,47 +153,53 @@ std::string TerrainObjectPlacer::EnsureContentGroup()
             CreateFolder(folder);
             const std::string readme = "Objects for the terrain editor.\r\n\r\n"
                 "Put .odef files here, with their meshes, materials and textures. Subfolders and .zip files work, too.\r\n"
-                "They are loaded when the game starts and show up in the object browser of the editor under 'All'.\r\n\r\n"
+                "They are loaded when the game starts or the editor is switched on, and show up in the object browser under 'Own'.\r\n\r\n"
+                "Objects whose .odef file is in the subfolder 'Buildings' are listed under 'Buildings', whatever their name is.\r\n\r\n"
                 "Objects in the subfolders 'Trees' and 'Bushes' are also species of the tree brush, named like the .odef file. Their meshes must stand upright along the Y axis;\r\n"
                 "for a mesh which stands along the Z axis, add an upright copy: 'Oak.mesh' -> 'OakPagedGeo.mesh' (same for collision meshes).\r\n";
             std::ofstream(std::filesystem::u8path(PathCombine(folder, "README.txt")), std::ios::binary) << readme;
         }
 
-        for (const char* name : {TREES_FOLDER, BUSHES_FOLDER})
+        for (const char* name : {BUILDINGS_FOLDER, TREES_FOLDER, BUSHES_FOLDER})
         {
-            const std::string plants_folder = PathCombine(folder, name);
-            if (!FolderExists(plants_folder))
+            const std::string subfolder = PathCombine(folder, name);
+            if (!FolderExists(subfolder))
             {
-                CreateFolder(plants_folder);
+                CreateFolder(subfolder);
             }
         }
 
-        resources.createResourceGroup(GROUP, /*inGlobalPool:*/true);
-        resources.addResourceLocation(folder, "FileSystem", GROUP);
-        // OGRE's recursive mode prepends the folder to the resource names, but the content refers to bare filenames
-        for (auto const& entry : std::filesystem::recursive_directory_iterator(std::filesystem::u8path(folder)))
-        {
-            const auto utf8 = entry.path().u8string();
-            const std::string path(utf8.begin(), utf8.end());
-            try
-            {
-                if (entry.is_directory())
-                    resources.addResourceLocation(path, "FileSystem", GROUP);
-                else if (entry.path().extension() == ".zip")
-                    resources.addResourceLocation(path, "Zip", GROUP);
-            }
-            catch (...) // A damaged .zip file must not take the others along
-            {
-                RoR::HandleGenericException(fmt::format("Terrain editor content '{}'", path));
-            }
-        }
-        resources.initialiseResourceGroup(GROUP);
+        resources.createResourceGroup(CONTENT_GROUP, /*inGlobalPool:*/true);
+        UpdateContentLocations(folder);
+        resources.initialiseResourceGroup(CONTENT_GROUP);
+        g_content_scripts = ContentManager::ListScripts(CONTENT_GROUP);
     }
     catch (...) // Keep what could be loaded
     {
         RoR::HandleGenericException("Terrain editor content folder");
     }
-    return resources.resourceGroupExists(GROUP) ? GROUP : "";
+    return resources.resourceGroupExists(CONTENT_GROUP) ? CONTENT_GROUP : "";
+}
+
+void TerrainObjectPlacer::LoadNewContent()
+{
+    if (EnsureContentGroup().empty())
+        return;
+
+    try
+    {
+        if (UpdateContentLocations(PathCombine(App::sys_user_dir->getStr(), "editor_content")))
+        {
+            App::GetContentManager()->ParseNewScripts(CONTENT_GROUP, g_content_scripts);
+        }
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Terrain editor content folder");
+    }
+    m_object_names.clear(); // Listed again when needed
+    m_map_objects.clear();
+    m_own_objects.clear();
 }
 
 std::vector<std::string> TerrainObjectPlacer::GetOwnObjectNames(std::string const& folder)
@@ -194,6 +255,13 @@ std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
             }
         }
         m_object_names.assign(names.begin(), names.end());
+        if (!own_group.empty())
+        {
+            Ogre::StringVectorPtr files = resources.findResourceNames(own_group, "*.odef");
+            for (std::string const& file : *files) { m_own_objects.insert(file.substr(0, file.size() - 5)); }
+        }
+        static int last_list_id = 0;
+        m_object_list_id = ++last_list_id;
     }
     return m_object_names;
 }
@@ -525,6 +593,12 @@ bool TerrainObjectPlacer::IsMapObject(std::string const& name)
 {
     this->GetObjectNames();
     return m_map_objects.count(name) > 0;
+}
+
+bool TerrainObjectPlacer::IsOwnObject(std::string const& name)
+{
+    this->GetObjectNames();
+    return m_own_objects.count(name) > 0;
 }
 
 bool TerrainObjectPlacer::IsRail(std::string const& name)

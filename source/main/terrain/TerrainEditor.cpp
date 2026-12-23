@@ -229,6 +229,7 @@ static void RememberRecentTerrain(CacheEntryPtr const& entry)
 
 void TerrainEditor::Enter()
 {
+    m_placer->LoadNewContent();
     m_placer->GetObjectNames(); // Takes a moment, better now than on the first use
     m_is_camera_switched = App::GetCameraManager()->StartFreeCamera();
     RememberRecentTerrain(this->GetSavedEntry());

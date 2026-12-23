@@ -129,26 +129,36 @@ static std::string LayerName(std::string const& texture)
     return name;
 }
 
-enum ObjectCategory { CATEGORY_ALL, CATEGORY_AIRPORT, CATEGORY_SIGNS, CATEGORY_RAIL, CATEGORY_ROAD,
-                      CATEGORY_HARBOUR, CATEGORY_SERVICE, CATEGORY_MAP, CATEGORY_COUNT };
+enum ObjectCategory { CATEGORY_ALL, CATEGORY_BUILDINGS, CATEGORY_AIRPORT, CATEGORY_SIGNS, CATEGORY_RAIL, CATEGORY_ROAD,
+                      CATEGORY_HARBOUR, CATEGORY_SERVICE, CATEGORY_OWN, CATEGORY_MAP, CATEGORY_COUNT };
 
 /// Guessed from the file name; objects of no group are only listed under 'All'
-static bool IsInCategory(TerrainObjectPlacer& placer, std::string const& name, int category)
+/// @param name Lowercase
+static bool IsInCategory(std::string const& name, int category)
 {
     auto has = [&name](std::initializer_list<const char*> words)
     {
         return std::any_of(words.begin(), words.end(), [&name](const char* w) { return name.find(w) != std::string::npos; });
     };
+    const bool is_sign = has({"sign", "speedlimit", "billboard", "trafficlight"});
     switch (category)
     {
-    case CATEGORY_AIRPORT: return has({"hangar", "runway", "taxiway", "tower", "airport", "apron", "windsock", "papi"});
-    case CATEGORY_SIGNS:   return has({"sign"});
+    case CATEGORY_BUILDINGS: return !is_sign
+        && !has({"fence", "lot", "sidewalk", "ground", "pylon", "-light", "light-", "parkinglight", "dumpster", "decal", "road", "bridge", "rail", "spawn", "construction"})
+        && has({"build", "bld", "house", "hall", "office", "store", "shop", "mall", "highrise", "skyscraper", "hospital", "school", "terminal", "hotel", "church",
+            "garage", "station", "depart", "dealer", "center", "hangar", "tower", "factory", "shack", "dome", "elevator", "home"});
+    case CATEGORY_AIRPORT:
+    {
+        const size_t size = name.find_first_not_of("0123456789x"); // '40mthreshold', '640x320mairportgrass'
+        return (size != 0 && size != std::string::npos && name[size] == 'm')
+            || has({"hangar", "runway", "taxiway", "tower", "airport", "apron", "windsock", "papi", "helipad"});
+    }
+    case CATEGORY_SIGNS:   return is_sign;
     case CATEGORY_RAIL:    return name.compare(0, 4, "rail") == 0;
-    case CATEGORY_ROAD:    return !has({"sign", "rail", "runway"}) && (has({"road", "bridge"}) || (!name.empty() && std::isdigit(static_cast<unsigned char>(name[0]))));
-    case CATEGORY_HARBOUR: return has({"dock", "marina", "crane", "buoy", "pier", "harbo"});
-    case CATEGORY_SERVICE: return has({"shop", "station", "garage", "fuel", "repair", "spawn", "load"});
-    case CATEGORY_MAP:     return placer.IsMapObject(name);
-    default:               return true;
+    case CATEGORY_ROAD:    return !is_sign && !has({"rail", "runway", "taxiway"}) && has({"road", "bridge", "highwaypiece", "offramp", "sidewalk"});
+    case CATEGORY_HARBOUR: return has({"dock", "marina", "crane", "buoy", "pier", "harbo", "ferry"});
+    case CATEGORY_SERVICE: return !is_sign && has({"shop", "station", "garage", "fuel", "repair", "spawn", "load", "dealer", "car-wash", "car_wash"});
+    default:               return false;
     }
 }
 
@@ -644,15 +654,46 @@ bool TerrainEditorPanel::Card(std::string const& id, std::string const& label, O
     return clicked;
 }
 
+void TerrainEditorPanel::UpdateObjectList()
+{
+    TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
+    std::vector<std::string> const& names = placer.GetObjectNames();
+    if (placer.GetObjectListId() == m_object_list_id)
+        return;
+
+    m_object_list_id = placer.GetObjectListId();
+    m_objects.clear();
+    m_objects_in_category.fill(0);
+    const std::vector<std::string> buildings = TerrainObjectPlacer::GetOwnObjectNames(TerrainObjectPlacer::BUILDINGS_FOLDER); // Sorted
+    for (std::string const& name : names)
+    {
+        Object object = { name, name, 0u };
+        Ogre::StringUtil::toLowerCase(object.search_text);
+        for (int c = 0; c < CATEGORY_COUNT; c++)
+        {
+            const bool is_in_category = c == CATEGORY_ALL || IsInCategory(object.search_text, c)
+                || (c == CATEGORY_BUILDINGS && std::binary_search(buildings.begin(), buildings.end(), name))
+                || (c == CATEGORY_OWN && placer.IsOwnObject(name))
+                || (c == CATEGORY_MAP && placer.IsMapObject(name));
+            if (is_in_category)
+            {
+                object.categories |= 1u << c;
+                m_objects_in_category[c]++;
+            }
+        }
+        m_objects.push_back(object);
+    }
+    std::sort(m_objects.begin(), m_objects.end(), [](Object const& a, Object const& b) { return a.search_text < b.search_text; });
+}
+
 void TerrainEditorPanel::DrawObjectBrowser()
 {
+    this->UpdateObjectList();
     static const int COLUMNS = 4, ROWS = 3; // Rows in view
     TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
     const float em = ImGui::GetFontSize();
-    std::vector<std::string> const& names = placer.GetObjectNames();
-
     const std::string title = fmt::format("{} - {} {}###terrain_objects",
-        std::string(_LC("TerrainEditor", "Object browser")), names.size(), std::string(_LC("TerrainEditor", "objects")));
+        std::string(_LC("TerrainEditor", "Object browser")), m_objects.size(), std::string(_LC("TerrainEditor", "objects")));
     if (this->BeginToolWindow(title.c_str(), 12.6f, 38.f, /*from_right:*/false))
     {
         ImGui::AlignTextToFramePadding();
@@ -663,15 +704,13 @@ void TerrainEditorPanel::DrawObjectBrowser()
         ImGui::PopItemWidth();
 
         const std::string categories[CATEGORY_COUNT] = {
-            _LC("TerrainEditor", "All"), _LC("TerrainEditor", "Airport"), _LC("TerrainEditor", "Signs"),
+            _LC("TerrainEditor", "All"), _LC("TerrainEditor", "Buildings"), _LC("TerrainEditor", "Airport"), _LC("TerrainEditor", "Signs"),
             _LC("TerrainEditor", "Rail"), _LC("TerrainEditor", "Road"), _LC("TerrainEditor", "Harbour"),
-            _LC("TerrainEditor", "Service"), _LC("TerrainEditor", "From this map") };
+            _LC("TerrainEditor", "Service"), _LC("TerrainEditor", "Own"), _LC("TerrainEditor", "From this map") };
         const float right_edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvailWidth();
         for (int c = 0; c < CATEGORY_COUNT; c++)
         {
-            const int count = static_cast<int>(std::count_if(names.begin(), names.end(),
-                [&placer, c](std::string const& name) { return IsInCategory(placer, name, c); }));
-            const std::string label = fmt::format("{} {}", categories[c], count);
+            const std::string label = fmt::format("{} {}", categories[c], m_objects_in_category[c]);
             const float width = ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.f;
             if (c > 0 && ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width < right_edge)
                 ImGui::SameLine();
@@ -682,12 +721,13 @@ void TerrainEditorPanel::DrawObjectBrowser()
         }
 
         std::vector<std::string const*> shown;
-        for (std::string const& name : names)
+        std::string search = m_search;
+        Ogre::StringUtil::toLowerCase(search);
+        for (Object const& object : m_objects)
         {
-            if (IsInCategory(placer, name, m_category)
-                && (m_search[0] == '\0' || name.find(m_search) != std::string::npos))
+            if ((object.categories & (1u << m_category)) && object.search_text.find(search) != std::string::npos)
             {
-                shown.push_back(&name);
+                shown.push_back(&object.name);
             }
         }
         // A scrolling grid; previews are made only for the rows in view

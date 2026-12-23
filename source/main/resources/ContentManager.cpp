@@ -458,6 +458,61 @@ void ContentManager::resourceGroupScriptingEnded(const Ogre::String& groupName)
         GetCgViaGlslVersion());
 }
 
+/// In the order in which they must be parsed
+static std::vector<Ogre::FileInfo> FindScripts(std::string const& rg_name)
+{
+    std::vector<Ogre::FileInfo> scripts;
+    Ogre::StringVector patterns = Ogre::ScriptCompilerManager::getSingleton().getScriptPatterns();
+    patterns.push_back("*.soundscript");
+    for (Ogre::String const& pattern : patterns)
+    {
+        Ogre::FileInfoListPtr files = Ogre::ResourceGroupManager::getSingleton().findResourceFileInfo(rg_name, pattern);
+        scripts.insert(scripts.end(), files->begin(), files->end());
+    }
+    return scripts;
+}
+
+static std::string GetScriptKey(Ogre::FileInfo const& script)
+{
+    return script.archive->getName() + "|" + script.filename;
+}
+
+std::set<std::string> ContentManager::ListScripts(std::string const& rg_name)
+{
+    std::set<std::string> list;
+    for (Ogre::FileInfo const& script : FindScripts(rg_name)) { list.insert(GetScriptKey(script)); }
+    return list;
+}
+
+void ContentManager::ParseNewScripts(std::string const& rg_name, std::set<std::string>& known)
+{
+    for (Ogre::FileInfo const& script : FindScripts(rg_name))
+    {
+        if (!known.insert(GetScriptKey(script)).second)
+            continue;
+
+        std::string extension = script.basename.substr(script.basename.rfind('.') + 1);
+        Ogre::StringUtil::toLowerCase(extension);
+        Ogre::ScriptLoader* loader = Ogre::ResourceGroupManager::getSingleton()._findScriptLoader("*." + extension);
+        if (loader == nullptr) // I.e. sounds are off
+            continue;
+
+        m_parsing_script = true;
+        try
+        {
+            Ogre::DataStreamPtr stream = script.archive->open(script.filename);
+            this->resourceStreamOpened(script.filename, rg_name, nullptr, stream);
+            loader->parseScript(stream, rg_name);
+        }
+        catch (...) // The others still count
+        {
+            RoR::HandleGenericException(fmt::format("Script '{}'", script.filename));
+        }
+        m_parsing_script = false;
+    }
+    this->resourceGroupScriptingEnded(rg_name);
+}
+
 static Ogre::ConcreteNodePtr MakeScriptNode(Ogre::ConcreteNode* parent, const Ogre::String& token, Ogre::ConcreteNodeType type)
 {
     Ogre::ConcreteNodePtr node = std::make_shared<Ogre::ConcreteNode>();

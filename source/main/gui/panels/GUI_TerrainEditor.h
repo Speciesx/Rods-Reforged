@@ -27,6 +27,7 @@
 #include "GUI_TerrainEditorThumbnails.h"
 #include "TerrainExporter.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,7 @@ private:
     void DrawRiverSection();     //!< Cut through the river at the selected point
     void DrawRiverHandles();
     void DrawPaintWindow();
+    void UpdateObjectList();
     void DrawObjectBrowser();
     void DrawPlacementWindow();
     void DrawVehicleBrowser();
@@ -96,6 +98,15 @@ private:
         std::string   search_text; //!< Lowercase
     };
     void UpdateVehicleList();
+    struct Object
+    {
+        std::string    name;
+        std::string    search_text; //!< Lowercase
+        unsigned       categories;  //!< Bits
+    };
+    std::vector<Object>     m_objects;                  //!< Sorted by name, regardless of the case
+    std::array<int, 16>     m_objects_in_category = {};
+    int                     m_object_list_id = 0;       //!< Of the placer's list it was made from
     std::vector<Vehicle>    m_vehicles;                 //!< Sorted by name
     size_t                  m_vehicles_cache_size = 0;  //!< Of the mod cache the list was made from
     CacheEntryPtr           m_vehicle;                  //!< To be placed
