@@ -21,6 +21,8 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "OgreStringConverter.h"
 
 #include <functional>
+#include <memory>
+#include <vector>
 
 
 namespace Forests {
@@ -180,6 +182,8 @@ public:
 
 	/** INTERNAL FUNCTION - DO NOT USE */
 	void loadPage(PageInfo &page);
+	void preparePage(const PageInfo &page) override;
+	void discardPreparedPage() override;
 	/** INTERNAL FUNCTION - DO NOT USE */
 	void unloadPage(PageInfo &page);
 	/** INTERNAL FUNCTION - DO NOT USE */
@@ -191,10 +195,24 @@ public:
 private:
 	friend class GrassLayer;
 
+	//The grass of one layer on one page
+	struct PreparedGrass
+	{
+		GrassLayer *layer;
+		std::vector<float> vertices;
+		unsigned int quadCount;
+		Ogre::Real minY, maxY;
+	};
+
 	//Helper functions
-	Ogre::Mesh *generateGrass_QUAD(PageInfo &page, GrassLayer *layer, const float *grassPositions, unsigned int grassCount);
-	Ogre::Mesh *generateGrass_CROSSQUADS(PageInfo &page, GrassLayer *layer, const float *grassPositions, unsigned int grassCount);
-	Ogre::Mesh *generateGrass_SPRITE(PageInfo &page, GrassLayer *layer, const float *grassPositions, unsigned int grassCount);
+	std::vector<PreparedGrass> calculateGrass(const PageInfo &page);
+	void generateGrass_QUAD(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const;
+	void generateGrass_CROSSQUADS(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const;
+	void generateGrass_SPRITE(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const;
+	Ogre::Mesh *createGrassMesh(const PageInfo &page, const PreparedGrass &grass) const;
+
+	std::vector<PreparedGrass> preparedGrass; //!< See preparePage()
+	std::unique_ptr<Ogre::Vector3> preparedCenter; //!< Of the page it belongs to, if any
 
 	//List of grass types
 	std::list<GrassLayer*> layerList;

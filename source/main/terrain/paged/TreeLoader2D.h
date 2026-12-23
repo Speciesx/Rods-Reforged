@@ -235,8 +235,22 @@ public:
    const TBounds &getBounds() const { return actualBounds; }
 
 	void loadPage(PageInfo &page);
+	void preparePage(const PageInfo &page) override;
+	void discardPreparedPage() override;
 
 private:
+	struct PreparedTree
+	{
+		Ogre::Entity *entity;
+		Ogre::Vector3 position;
+		Ogre::Quaternion rotation;
+		Ogre::Real scale;
+		Ogre::ColourValue color;
+	};
+	std::vector<PreparedTree> calculateTrees(PageInfo page);
+
+	std::vector<PreparedTree> preparedTrees; //!< See preparePage()
+	std::unique_ptr<Ogre::Vector3> preparedCenter; //!< Of the page they belong to, if any
 
 	struct TreeDef
 	{

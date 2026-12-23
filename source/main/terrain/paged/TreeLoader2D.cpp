@@ -306,15 +306,42 @@ void TreeLoader2D::setColorMap(Ogre::TexturePtr map, MapChannel channel)
 	}
 }
 
+void TreeLoader2D::preparePage(const PageInfo &page)
+{
+	preparedTrees = calculateTrees(page);
+	preparedCenter.reset(new Vector3(page.centerPoint));
+}
+
+void TreeLoader2D::discardPreparedPage()
+{
+	preparedTrees.clear();
+	preparedCenter.reset();
+}
+
 void TreeLoader2D::loadPage(PageInfo &page)
 {
+	const bool isPrepared = preparedCenter && *preparedCenter == page.centerPoint;
+	const std::vector<PreparedTree> trees = isPrepared ? std::move(preparedTrees) : calculateTrees(page);
+	if (isPrepared)
+		discardPreparedPage();
+
+	for (PreparedTree const& tree : trees)
+	{
+		addEntity(tree.entity, tree.position, tree.rotation, Vector3(tree.scale), tree.color);
+	}
+}
+
+std::vector<TreeLoader2D::PreparedTree> TreeLoader2D::calculateTrees(PageInfo page)
+{
+	std::vector<PreparedTree> trees;
+
 	//Calculate x/z indexes for the grid array
 	page.xIndex -= (int)Math::Floor(gridBounds.left / pageSize);
 	page.zIndex -= (int)Math::Floor(gridBounds.top / pageSize);
 
 	//Check if the requested page is in bounds
 	if (page.xIndex < 0 || page.zIndex < 0 || page.xIndex >= pageGridX || page.zIndex >= pageGridZ)
-		return;
+		return trees;
 
 	//For each tree type...
 	PageGridListIterator i;
@@ -346,10 +373,7 @@ void TreeLoader2D::loadPage(PageInfo &page)
 			Quaternion rot(angle, Vector3::UNIT_Y);
 
 			//Get scale
-			Vector3 scale;
-			scale.y = (Real)o->scale * (maximumScale / 65535) + minimumScale;
-			scale.x = scale.y;
-			scale.z = scale.y;
+			const Real scale = (Real)o->scale * (maximumScale / 65535) + minimumScale;
 
 			//Get color
 			ColourValue color;
@@ -358,9 +382,10 @@ void TreeLoader2D::loadPage(PageInfo &page)
 			else
 				color = ColourValue::White;
 
-			addEntity(entity, pos, rot, scale, color);
+			trees.push_back({ entity, pos, rot, scale, color });
 		}
 	}
+	return trees;
 }
 
 } // namespace Forests

@@ -141,6 +141,7 @@ GrassLayer *GrassLoader::addLayer(const String &material)
 
 void GrassLoader::deleteLayer(GrassLayer *layer)
 {
+	discardPreparedPage();
 	layerList.remove(layer);
 	delete layer;
 }
@@ -178,9 +179,48 @@ void GrassLoader::frameUpdate()
 	}
 }
 
+void GrassLoader::preparePage(const PageInfo &page)
+{
+	preparedGrass = calculateGrass(page);
+	preparedCenter.reset(new Vector3(page.centerPoint));
+}
+
+void GrassLoader::discardPreparedPage()
+{
+	preparedGrass.clear();
+	preparedCenter.reset();
+}
+
 void GrassLoader::loadPage(PageInfo &page)
 {
-	//Generate meshes
+	const bool isPrepared = preparedCenter && *preparedCenter == page.centerPoint;
+	const std::vector<PreparedGrass> layers = isPrepared ? std::move(preparedGrass) : calculateGrass(page);
+	if (isPrepared)
+		discardPreparedPage();
+
+	for (PreparedGrass const& grass : layers)
+	{
+		//NULL if no mesh could be built for this page
+		Mesh *mesh = createGrassMesh(page, grass);
+		if (mesh)
+		{
+			//Add the mesh to PagedGeometry
+			Entity *entity = geom->getCamera()->getSceneManager()->createEntity(getUniqueID(), mesh->getName());
+			entity->setRenderQueueGroup(renderQueue);
+			entity->setCastShadows(false);
+			entity->setVisibilityFlags(RoR::DEPTHMAP_VEGETATION); // alpha cards must not end up as solid quads in the Hydrax depth map
+			addEntity(entity, page.centerPoint, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
+
+			//Store the mesh pointer
+			page.meshList.push_back(mesh);
+		}
+	}
+}
+
+std::vector<GrassLoader::PreparedGrass> GrassLoader::calculateGrass(const PageInfo &page)
+{
+	std::vector<PreparedGrass> layers;
+
 	bool first = true;
 
 	std::list<GrassLayer*>::iterator it;
@@ -220,37 +260,28 @@ void GrassLoader::loadPage(PageInfo &page)
 
 		grassCount = removeExcludedGrass(layer, position, grassCount);
 
-		//Don't build a mesh unless it contains something
-		if (grassCount != 0){
-			Mesh *mesh = NULL;
-			switch (layer->renderTechnique){
-				case GRASSTECH_QUAD:
-					mesh = generateGrass_QUAD(page, layer, position, grassCount);
-					break;
-				case GRASSTECH_CROSSQUADS:
-					mesh = generateGrass_CROSSQUADS(page, layer, position, grassCount);
-					break;
-				case GRASSTECH_SPRITE:
-					mesh = generateGrass_SPRITE(page, layer, position, grassCount);
-					break;
-			}
-			//The generateGrass_*() functions return NULL if no mesh could be built for this page
-			if (mesh)
-			{
-				//Add the mesh to PagedGeometry
-				Entity *entity = geom->getCamera()->getSceneManager()->createEntity(getUniqueID(), mesh->getName());
-				entity->setRenderQueueGroup(renderQueue);
-				entity->setCastShadows(false);
-				entity->setVisibilityFlags(RoR::DEPTHMAP_VEGETATION); // alpha cards must not end up as solid quads in the Hydrax depth map
-				addEntity(entity, page.centerPoint, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
+		if (grassCount == 0)
+			continue;
 
-				//Store the mesh pointer
-				page.meshList.push_back(mesh);
-			}
+		PreparedGrass grass;
+		grass.layer = layer;
+		switch (layer->renderTechnique)
+		{
+			case GRASSTECH_QUAD:
+				generateGrass_QUAD(page, position, grassCount, grass);
+				break;
+			case GRASSTECH_CROSSQUADS:
+				generateGrass_CROSSQUADS(page, position, grassCount, grass);
+				break;
+			case GRASSTECH_SPRITE:
+				generateGrass_SPRITE(page, position, grassCount, grass);
+				break;
 		}
+		layers.push_back(std::move(grass));
 
 		//The position list is released automatically (positionStorage)
 	}
+	return layers;
 }
 
 /// The rest keeps its place
@@ -278,48 +309,12 @@ void GrassLoader::unloadPage(PageInfo &page)
 	// we unload the page in the page's destructor
 }
 
-Mesh *GrassLoader::generateGrass_QUAD(PageInfo &page, GrassLayer *layer, const float *grassPositions, unsigned int grassCount)
+void GrassLoader::generateGrass_QUAD(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const
 {
-	//Calculate the number of quads to be added
-	unsigned int quadCount;
-	quadCount = grassCount;
-
-	// check for overflows of the uint16's
-	unsigned int maxUInt16 = std::numeric_limits<uint16>::max();
-	if(grassCount > maxUInt16)
-	{
-		LogManager::getSingleton().logMessage("grass count overflow: you tried to use more than " + StringConverter::toString(maxUInt16) + " (thats the maximum) grass meshes for one page");
-		return 0;
-	}
-	if(quadCount > maxUInt16)
-	{
-		LogManager::getSingleton().logMessage("quad count overflow: you tried to use more than " + StringConverter::toString(maxUInt16) + " (thats the maximum) grass meshes for one page");
-		return 0;
-	}
-
-	//Create manual mesh to store grass quads
-	MeshPtr mesh = MeshManager::getSingleton().createManual(getUniqueID(), ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-	SubMesh *subMesh = mesh->createSubMesh();
-	subMesh->useSharedVertices = false;
-
-	//Setup vertex format information
-	subMesh->vertexData = new VertexData;
-	subMesh->vertexData->vertexStart = 0;
-	subMesh->vertexData->vertexCount = 4 * quadCount;
-
-	VertexDeclaration* dcl = subMesh->vertexData->vertexDeclaration;
-	size_t offset = 0;
-	dcl->addElement(0, offset, VET_FLOAT3, VES_POSITION);
-	offset += VertexElement::getTypeSize(VET_FLOAT3);
-	dcl->addElement(0, offset, VET_COLOUR, VES_DIFFUSE);
-	offset += VertexElement::getTypeSize(VET_COLOUR);
-	dcl->addElement(0, offset, VET_FLOAT2, VES_TEXTURE_COORDINATES);
-	offset += VertexElement::getTypeSize(VET_FLOAT2);
-
-	//Populate a new vertex buffer with grass
-	HardwareVertexBufferSharedPtr vbuf = HardwareBufferManager::getSingleton()
-		.createVertexBuffer(offset, subMesh->vertexData->vertexCount, HardwareBuffer::HBU_STATIC_WRITE_ONLY, false);
-	float* pReal = static_cast<float*>(vbuf->lock(HardwareBuffer::HBL_DISCARD));
+	const GrassLayer *layer = grass.layer;
+	grass.quadCount = grassCount;
+	grass.vertices.resize(grass.quadCount * 4 * 6); // Values per corner
+	float *pReal = grass.vertices.data();
 
 	//Calculate size variance
 	Ogre::Real rndWidth = layer->maxWidth - layer->minWidth;
@@ -401,72 +396,16 @@ Mesh *GrassLoader::generateGrass_QUAD(PageInfo &page, GrassLayer *layer, const f
       if (y2 + scaleY > maxY) maxY = y2 + scaleY;
 	}
 
-	vbuf->unlock();
-	subMesh->vertexData->vertexBufferBinding->setBinding(0, vbuf);
-
-	//Populate index buffer
-	createQuadIndexBuffer(subMesh->indexData, quadCount);
-
-	//Finish up mesh
-	AxisAlignedBox bounds(page.bounds.left - page.centerPoint.x, minY, page.bounds.top - page.centerPoint.z,
-		page.bounds.right - page.centerPoint.x, maxY, page.bounds.bottom - page.centerPoint.z);
-	mesh->_setBounds(bounds);
-	Vector3 temp = bounds.getMaximum() - bounds.getMinimum();
-	mesh->_setBoundingSphereRadius(temp.length() * 0.5f);
-
-	LogManager::getSingleton().setLogDetail(static_cast<LoggingLevel>(0));
-	mesh->load();
-	LogManager::getSingleton().setLogDetail(LL_NORMAL);
-
-	//Apply grass material to mesh
-	subMesh->setMaterialName(layer->material->getName());
-
-	//Return the mesh
-	return mesh.get();
+	grass.minY = minY;
+	grass.maxY = maxY;
 }
 
-Mesh *GrassLoader::generateGrass_CROSSQUADS(PageInfo &page, GrassLayer *layer, const float *grassPositions, unsigned int grassCount)
+void GrassLoader::generateGrass_CROSSQUADS(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const
 {
-	//Calculate the number of quads to be added
-	unsigned int quadCount;
-	quadCount = grassCount * 2;
-
-	// check for overflows of the uint16's
-	unsigned int maxUInt16 = std::numeric_limits<uint16>::max();
-	if(grassCount > maxUInt16)
-	{
-		LogManager::getSingleton().logMessage("grass count overflow: you tried to use more than " + StringConverter::toString(maxUInt16) + " (thats the maximum) grass meshes for one page");
-		return 0;
-	}
-	if(quadCount > maxUInt16)
-	{
-		LogManager::getSingleton().logMessage("quad count overflow: you tried to use more than " + StringConverter::toString(maxUInt16) + " (thats the maximum) grass meshes for one page");
-		return 0;
-	}
-
-	//Create manual mesh to store grass quads
-	MeshPtr mesh = MeshManager::getSingleton().createManual(getUniqueID(), ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-	SubMesh *subMesh = mesh->createSubMesh();
-	subMesh->useSharedVertices = false;
-
-	//Setup vertex format information
-	subMesh->vertexData = new VertexData;
-	subMesh->vertexData->vertexStart = 0;
-	subMesh->vertexData->vertexCount = 4 * quadCount;
-
-	VertexDeclaration* dcl = subMesh->vertexData->vertexDeclaration;
-	size_t offset = 0;
-	dcl->addElement(0, offset, VET_FLOAT3, VES_POSITION);
-	offset += VertexElement::getTypeSize(VET_FLOAT3);
-	dcl->addElement(0, offset, VET_COLOUR, VES_DIFFUSE);
-	offset += VertexElement::getTypeSize(VET_COLOUR);
-	dcl->addElement(0, offset, VET_FLOAT2, VES_TEXTURE_COORDINATES);
-	offset += VertexElement::getTypeSize(VET_FLOAT2);
-
-	//Populate a new vertex buffer with grass
-	HardwareVertexBufferSharedPtr vbuf = HardwareBufferManager::getSingleton()
-		.createVertexBuffer(offset, subMesh->vertexData->vertexCount, HardwareBuffer::HBU_STATIC_WRITE_ONLY, false);
-	float* pReal = static_cast<float*>(vbuf->lock(HardwareBuffer::HBL_DISCARD));
+	const GrassLayer *layer = grass.layer;
+	grass.quadCount = grassCount * 2;
+	grass.vertices.resize(grass.quadCount * 4 * 6); // Values per corner
+	float *pReal = grass.vertices.data();
 
 	//Calculate size variance
 	Ogre::Real rndWidth = layer->maxWidth - layer->minWidth;
@@ -598,75 +537,16 @@ Mesh *GrassLoader::generateGrass_CROSSQUADS(PageInfo &page, GrassLayer *layer, c
 		if (y4 + scaleY > maxY) maxY = y4 + scaleY;
 	}
 
-	vbuf->unlock();
-	subMesh->vertexData->vertexBufferBinding->setBinding(0, vbuf);
-
-	//Populate index buffer
-	createQuadIndexBuffer(subMesh->indexData, quadCount);
-
-
-	//Finish up mesh
-	AxisAlignedBox bounds(page.bounds.left - page.centerPoint.x, minY, page.bounds.top - page.centerPoint.z,
-		page.bounds.right - page.centerPoint.x, maxY, page.bounds.bottom - page.centerPoint.z);
-	mesh->_setBounds(bounds);
-	Vector3 temp = bounds.getMaximum() - bounds.getMinimum();
-	mesh->_setBoundingSphereRadius(temp.length() * 0.5f);
-
-	LogManager::getSingleton().setLogDetail(static_cast<LoggingLevel>(0));
-	mesh->load();
-	LogManager::getSingleton().setLogDetail(LL_NORMAL);
-
-	//Apply grass material to mesh
-	subMesh->setMaterialName(layer->material->getName());
-
-	//Return the mesh
-	return mesh.get();
+	grass.minY = minY;
+	grass.maxY = maxY;
 }
 
-Mesh *GrassLoader::generateGrass_SPRITE(PageInfo &page, GrassLayer *layer, const float *grassPositions, unsigned int grassCount)
+void GrassLoader::generateGrass_SPRITE(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const
 {
-	//Calculate the number of quads to be added
-	unsigned int quadCount;
-	quadCount = grassCount;
-
-	// check for overflows of the uint16's
-	unsigned int maxUInt16 = std::numeric_limits<uint16>::max();
-	if(grassCount > maxUInt16)
-	{
-		LogManager::getSingleton().logMessage("grass count overflow: you tried to use more than " + StringConverter::toString(maxUInt16) + " (thats the maximum) grass meshes for one page");
-		return 0;
-	}
-	if(quadCount > maxUInt16)
-	{
-		LogManager::getSingleton().logMessage("quad count overflow: you tried to use more than " + StringConverter::toString(maxUInt16) + " (thats the maximum) grass meshes for one page");
-		return 0;
-	}
-
-	//Create manual mesh to store grass quads
-	MeshPtr mesh = MeshManager::getSingleton().createManual(getUniqueID(), ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-	SubMesh *subMesh = mesh->createSubMesh();
-	subMesh->useSharedVertices = false;
-
-	//Setup vertex format information
-	subMesh->vertexData = new VertexData;
-	subMesh->vertexData->vertexStart = 0;
-	subMesh->vertexData->vertexCount = 4 * quadCount;
-
-	VertexDeclaration* dcl = subMesh->vertexData->vertexDeclaration;
-	size_t offset = 0;
-	dcl->addElement(0, offset, VET_FLOAT3, VES_POSITION);
-	offset += VertexElement::getTypeSize(VET_FLOAT3);
-	dcl->addElement(0, offset, VET_FLOAT4, VES_NORMAL);
-	offset += VertexElement::getTypeSize(VET_FLOAT4);
-	dcl->addElement(0, offset, VET_COLOUR, VES_DIFFUSE);
-	offset += VertexElement::getTypeSize(VET_COLOUR);
-	dcl->addElement(0, offset, VET_FLOAT2, VES_TEXTURE_COORDINATES);
-	offset += VertexElement::getTypeSize(VET_FLOAT2);
-
-	//Populate a new vertex buffer with grass
-	HardwareVertexBufferSharedPtr vbuf = HardwareBufferManager::getSingleton()
-		.createVertexBuffer(offset, subMesh->vertexData->vertexCount, HardwareBuffer::HBU_STATIC_WRITE_ONLY, false);
-	float* pReal = static_cast<float*>(vbuf->lock(HardwareBuffer::HBL_DISCARD));
+	const GrassLayer *layer = grass.layer;
+	grass.quadCount = grassCount;
+	grass.vertices.resize(grass.quadCount * 4 * 10); // Values per corner
+	float *pReal = grass.vertices.data();
 
 	//Calculate size variance
 	Ogre::Real rndWidth = layer->maxWidth - layer->minWidth;
@@ -726,15 +606,56 @@ Mesh *GrassLoader::generateGrass_SPRITE(PageInfo &page, GrassLayer *layer, const
 		if (y + scaleY > maxY) maxY = y + scaleY;
 	}
 
-	vbuf->unlock();
+	grass.minY = minY;
+	grass.maxY = maxY;
+}
+
+Mesh *GrassLoader::createGrassMesh(const PageInfo &page, const PreparedGrass &grass) const
+{
+	// check for overflows of the uint16's
+	const unsigned int maxUInt16 = std::numeric_limits<uint16>::max();
+	if (grass.quadCount > maxUInt16)
+	{
+		LogManager::getSingleton().logMessage("quad count overflow: you tried to use more than " + StringConverter::toString(maxUInt16) + " (thats the maximum) grass meshes for one page");
+		return 0;
+	}
+
+	//Create manual mesh to store grass quads
+	MeshPtr mesh = MeshManager::getSingleton().createManual(getUniqueID(), ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+	SubMesh *subMesh = mesh->createSubMesh();
+	subMesh->useSharedVertices = false;
+
+	//Setup vertex format information
+	subMesh->vertexData = new VertexData;
+	subMesh->vertexData->vertexStart = 0;
+	subMesh->vertexData->vertexCount = 4 * grass.quadCount;
+
+	VertexDeclaration* dcl = subMesh->vertexData->vertexDeclaration;
+	size_t offset = 0;
+	dcl->addElement(0, offset, VET_FLOAT3, VES_POSITION);
+	offset += VertexElement::getTypeSize(VET_FLOAT3);
+	if (grass.layer->renderTechnique == GRASSTECH_SPRITE)
+	{
+		dcl->addElement(0, offset, VET_FLOAT4, VES_NORMAL);
+		offset += VertexElement::getTypeSize(VET_FLOAT4);
+	}
+	dcl->addElement(0, offset, VET_COLOUR, VES_DIFFUSE);
+	offset += VertexElement::getTypeSize(VET_COLOUR);
+	dcl->addElement(0, offset, VET_FLOAT2, VES_TEXTURE_COORDINATES);
+	offset += VertexElement::getTypeSize(VET_FLOAT2);
+
+	HardwareVertexBufferSharedPtr vbuf = HardwareBufferManager::getSingleton()
+		.createVertexBuffer(offset, subMesh->vertexData->vertexCount, HardwareBuffer::HBU_STATIC_WRITE_ONLY, false);
+	ROR_ASSERT(vbuf->getSizeInBytes() == grass.vertices.size() * sizeof(float));
+	vbuf->writeData(0, vbuf->getSizeInBytes(), grass.vertices.data(), true);
 	subMesh->vertexData->vertexBufferBinding->setBinding(0, vbuf);
 
 	//Populate index buffer
-	createQuadIndexBuffer(subMesh->indexData, quadCount);
+	createQuadIndexBuffer(subMesh->indexData, grass.quadCount);
 
 	//Finish up mesh
-	AxisAlignedBox bounds(page.bounds.left - page.centerPoint.x, minY, page.bounds.top - page.centerPoint.z,
-		page.bounds.right - page.centerPoint.x, maxY, page.bounds.bottom - page.centerPoint.z);
+	AxisAlignedBox bounds(page.bounds.left - page.centerPoint.x, grass.minY, page.bounds.top - page.centerPoint.z,
+		page.bounds.right - page.centerPoint.x, grass.maxY, page.bounds.bottom - page.centerPoint.z);
 	mesh->_setBounds(bounds);
 	Vector3 temp = bounds.getMaximum() - bounds.getMinimum();
 	mesh->_setBoundingSphereRadius(temp.length() * 0.5f);
@@ -744,7 +665,7 @@ Mesh *GrassLoader::generateGrass_SPRITE(PageInfo &page, GrassLayer *layer, const
 	LogManager::getSingleton().setLogDetail(LL_NORMAL);
 
 	//Apply grass material to mesh
-	subMesh->setMaterialName(layer->material->getName());
+	subMesh->setMaterialName(grass.layer->material->getName());
 
 	//Return the mesh
 	return mesh.get();

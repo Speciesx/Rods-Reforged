@@ -1539,6 +1539,7 @@ bool TerrainObjectManager::UpdateTerrainObjects(float dt)
     {
         geom->update();
     }
+    Forests::StaticBillboardSet::updateAll(App::GetCameraManager()->GetCamera()->getDerivedDirection()); // Those of all together
 
     this->UpdateAnimatedObjects(dt);
     this->UpdateParticleEffectObjects();

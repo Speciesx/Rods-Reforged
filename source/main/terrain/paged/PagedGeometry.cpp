@@ -17,9 +17,11 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include <OgreCamera.h>
 #include <OgreVector.h>
 
+#include "Application.h"
 #include "PagedGeometry.h"
 #include "StaticBillboardSet.h"
 #include "PagedD3D11.h"
+#include "ThreadPool.h"
 
 using namespace Ogre;
 using namespace std;
@@ -60,12 +62,50 @@ m_nRenderQueue(queue)
 	geometryAllowedVisible = true;
 	tempdir=""; // empty for current working directory
 	shadersEnabled = true; // enable shaders by default
+
+	Root::getSingleton().addFrameListener(this);
 }
 
 PagedGeometry::~PagedGeometry()
 {
+	Root::getSingleton().removeFrameListener(this);
+	waitForPreparation();
+
 	//Remove all page managers and the geometry associated with them
 	removeDetailLevels();
+}
+
+bool PagedGeometry::frameStarted(const FrameEvent& evt)
+{
+	if (pageLoader != nullptr && preparedPage != nullptr && RoR::App::GetThreadPool() != nullptr)
+	{
+		PageLoader *loader = pageLoader;
+		const PageInfo info = preparedPageManager->_getPageInfo(preparedPage);
+		preparation = RoR::App::GetThreadPool()->RunTask([loader, info]() { loader->preparePage(info); });
+	}
+	return true;
+}
+
+bool PagedGeometry::frameEnded(const FrameEvent& evt)
+{
+	waitForPreparation();
+	return true;
+}
+
+void PagedGeometry::waitForPreparation()
+{
+	if (preparation != nullptr)
+	{
+		preparation->join();
+		preparation = nullptr;
+	}
+}
+
+void PagedGeometry::discardPreparation()
+{
+	waitForPreparation();
+	if (pageLoader != nullptr)
+		pageLoader->discardPreparedPage();
 }
 
 void PagedGeometry::setTempDir(Ogre::String dir)
@@ -75,6 +115,7 @@ void PagedGeometry::setTempDir(Ogre::String dir)
 
 void PagedGeometry::setPageLoader(PageLoader *loader)
 {
+	discardPreparation(); // Of the old one
 	pageLoader = loader;
 }
 
@@ -141,6 +182,9 @@ TBounds PagedGeometry::convertAABToTBounds( const Ogre::AxisAlignedBox & aab ) c
 
 void PagedGeometry::removeDetailLevels()
 {
+	waitForPreparation();
+	preparedPage = nullptr;
+
 	std::list<GeometryPageManager *>::iterator it;
 
 	//Delete all the page managers
@@ -181,6 +225,15 @@ void PagedGeometry::update()
 		//Update the PageLoader
 		pageLoader->frameUpdate();
 
+		//Put the page prepared since the last update into the scene
+		waitForPreparation();
+		if (preparedPage != nullptr)
+		{
+			if (!preparedPage->_loaded)
+				preparedPageManager->_loadPageAndRegister(preparedPage);
+			preparedPage = nullptr;
+		}
+
 		//Update all the page managers
 		bool enableCache = true;
 		std::list<GeometryPageManager *>::iterator it;
@@ -192,15 +245,13 @@ void PagedGeometry::update()
 			prevMgr = mgr;
 		}
 	}
-
-	//Update misc. subsystems
-	StaticBillboardSet::updateAll(sceneCam->getDerivedDirection());
 }
 
 void PagedGeometry::reloadGeometry()
 {
 	assert(pageLoader);
 
+	discardPreparation();
 	std::list<GeometryPageManager *>::iterator it;
 	for (it = managerList.begin(); it != managerList.end(); ++it){
 		GeometryPageManager *mgr = *it;
@@ -213,6 +264,7 @@ void PagedGeometry::reloadGeometryPage(const Vector3 &point)
 	if (!pageLoader)
 		return;
 
+	discardPreparation();
 	std::list<GeometryPageManager *>::iterator it;
 	for (it = managerList.begin(); it != managerList.end(); ++it)
 	{
@@ -226,6 +278,7 @@ void PagedGeometry::reloadGeometryPages(const Ogre::Vector3 &center, Real radius
 	if (!pageLoader)
 		return;
 
+	discardPreparation();
 	std::list<GeometryPageManager *>::iterator it;
 	for (it = managerList.begin(); it != managerList.end(); ++it)
 	{
@@ -239,6 +292,7 @@ void PagedGeometry::reloadGeometryPages(const TBounds & area)
 	if (!pageLoader)
 		return;
 
+	discardPreparation();
 	TBounds localArea = area;
 
 	if (localArea.left > localArea.right) std::swap(localArea.left, localArea.right);
@@ -399,9 +453,7 @@ void GeometryPageManager::update(unsigned long deltaTime, Vector3 &camPos, Vecto
 					//Test if the block's distance is between nearDist and farDist
 					if (distSq >= nearDistSq && distSq < farTransDistSq){
 						//If so, load the geometry immediately
-						_loadPage(blk);
-						loadedList.push_back(blk);
-						blk->_iter = (--loadedList.end());
+						_loadPageAndRegister(blk);
 
 						//And remove it from the pending list if necessary
 						if (blk->_pending){
@@ -463,14 +515,14 @@ void GeometryPageManager::update(unsigned long deltaTime, Vector3 &camPos, Vecto
 			i1 = pendingList.erase(i1);
 			blk->_pending = false;
 			
-			//If it's within the geometry cache radius, load it and break out of the loop
+			//If it's within the geometry cache radius, have it loaded and break out of the loop
 			Real dx = camPos.x - blk->_centerPoint.x;
 			Real dz = camPos.z - blk->_centerPoint.z;
 			Real distSq = dx * dx + dz * dz;
 			if (distSq <= cacheDistSq){
-				_loadPage(blk);
-				loadedList.push_back(blk);
-				blk->_iter = (--loadedList.end());
+				//Most of the work is done while the scene is rendered, the rest in the next update
+				mainGeom->preparedPageManager = this;
+				mainGeom->preparedPage = blk;
 
 				enableCache = false;
 				break;
@@ -740,11 +792,8 @@ void GeometryPageManager::resetPreloadedGeometry()
 }
 
 
-//Loads the given page of geometry immediately
-//Note: _loadPage() does add the page to loadedList, so that will have to be done manually
-void GeometryPageManager::_loadPage(GeometryPage *page)
+PageInfo GeometryPageManager::_getPageInfo(const GeometryPage *page) const
 {
-	//Calculate page info
 	PageInfo info;
 	Real halfPageSize = mainGeom->getPageSize() * 0.5f;
 
@@ -755,6 +804,22 @@ void GeometryPageManager::_loadPage(GeometryPage *page)
 	info.centerPoint = page->_centerPoint;
 	info.xIndex = page->_xIndex;
 	info.zIndex = page->_zIndex;
+	return info;
+}
+
+void GeometryPageManager::_loadPageAndRegister(GeometryPage *page)
+{
+	_loadPage(page);
+	loadedList.push_back(page);
+	page->_iter = (--loadedList.end());
+}
+
+//Loads the given page of geometry immediately
+//Note: _loadPage() does add the page to loadedList, so that will have to be done manually
+void GeometryPageManager::_loadPage(GeometryPage *page)
+{
+	//Calculate page info
+	PageInfo info = _getPageInfo(page);
 
 	//Check if page needs unloading (if a delayed unload has been issued)
 	if (page->_needsUnload){
@@ -784,16 +849,7 @@ void GeometryPageManager::_loadPage(GeometryPage *page)
 void GeometryPageManager::_unloadPage(GeometryPage *page)
 {
 	//Calculate boundaries to unload
-	PageInfo info;
-	Real halfPageSize = mainGeom->getPageSize() * 0.5f;
-
-	info.bounds.left = page->_centerPoint.x - halfPageSize;
-	info.bounds.right = page->_centerPoint.x + halfPageSize;
-	info.bounds.top = page->_centerPoint.z - halfPageSize;
-	info.bounds.bottom = page->_centerPoint.z + halfPageSize;
-	info.centerPoint = page->_centerPoint;
-	info.xIndex = page->_xIndex;
-	info.zIndex = page->_zIndex;
+	PageInfo info = _getPageInfo(page);
 
 	//Unload the page
 	page->removeEntities();

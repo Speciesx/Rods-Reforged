@@ -27,6 +27,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include <memory>
 
 #include <OgreRoot.h>
+#include <OgreFrameListener.h>
 #include <OgrePrerequisites.h>
 #include <OgreRenderSystem.h>
 #include <OgreEntity.h>
@@ -36,8 +37,11 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include <OgreTimer.h>
 #include <OgreMesh.h>
 
+namespace RoR { class Task; }
+
 namespace Forests {
 
+class GeometryPage;
 class GeometryPageManager;
 class PageLoader;
 
@@ -66,8 +70,11 @@ See the documentation for the PageLoader class for more information about this.
 \note Always remember to call each PagedGeometry object's update() function every
 frame; otherwise the geometry you're trying to display will not appear correctly.
 See PagedGeometry::update() for more information.
+
+Pages which come into reach soon are calculated on another thread while the scene is rendered, when nothing changes
+the ground, the roads or the trees. The next update() only has to put them into the scene.
 */
-class PagedGeometry
+class PagedGeometry: public Ogre::FrameListener
 {
 public:
 	/**
@@ -596,6 +603,17 @@ protected:
 	//The assigned PageLoader used to load entities
 	PageLoader *pageLoader;
 
+	friend class GeometryPageManager;
+	bool frameStarted(const Ogre::FrameEvent& evt) override;
+	bool frameEnded(const Ogre::FrameEvent& evt) override;
+	void waitForPreparation();
+	void discardPreparation(); //!< What the page consists of has changed
+
+	//The page to load in the next update()
+	GeometryPageManager *preparedPageManager = nullptr;
+	GeometryPage *preparedPage = nullptr;
+	std::shared_ptr<RoR::Task> preparation; //!< Only while rendering
+
 	//The bounds and page size
 	TBounds m_bounds;
 	//The page size
@@ -671,6 +689,7 @@ and is not recommended for learning how GeometryPage's work).
 class GeometryPage
 {
 	friend class GeometryPageManager;
+	friend class PagedGeometry;
 
 public:
 	/**
@@ -1021,6 +1040,17 @@ public:
 	virtual void loadPage(PageInfo &page) = 0;
 
 	/**
+	\brief The part of loadPage() which only calculates. This may be overridden (optional).
+
+	This runs on another thread while the scene is rendered, so it must not use OGRE objects. The result is to be kept
+	for the call of loadPage() with the same page, but there might be none: loadPage() must also work without.
+	*/
+	virtual void preparePage(const PageInfo &page) {}
+
+	/** \brief Forget the result of preparePage(), it is outdated. */
+	virtual void discardPreparedPage() {}
+
+	/**
 	\brief This may be overridden (optional) to unload custom data associated with a page.
 	\param page A PageInfo variable which includes boundary information and other useful values.
 
@@ -1298,7 +1328,10 @@ private:
 	}
 
 	//Utility functions for loading/unloading geometry pages (see source for detailed descriptions)
+	friend class PagedGeometry;
+	PageInfo _getPageInfo(const GeometryPage *page) const;
 	void _loadPage(GeometryPage *page);
+	void _loadPageAndRegister(GeometryPage *page);
 	void _unloadPage(GeometryPage *page);
 	void _unloadPageDelayed(GeometryPage *page);
 
