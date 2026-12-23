@@ -1010,7 +1010,7 @@ void TerrainEditorPanel::DrawRoadHandles()
     else
         DrawRoadPiece(drawlist, preview.segments, yellow, IM_COL32(255, 210, 60, 45));
 
-    if (!preview.segments.empty())
+    if (!preview.segments.empty() || preview.refusal != TerrainRoadBuilder::Refusal::NONE)
     {
         std::string text = builder.IsRailMode()
             ? fmt::format("{} {:.1f} \xE2\x80\xB0", std::string(_LC("TerrainEditor", "Slope")), preview.slope * 1000.f)
@@ -1023,6 +1023,10 @@ void TerrainEditorPanel::DrawRoadHandles()
                 std::string(_LC("TerrainEditor", "possible from")), builder.settings.curve_radius);
         if (preview.is_too_steep)
             text += std::string("\n") + _LC("TerrainEditor", "Too steep");
+        else if (preview.refusal == TerrainRoadBuilder::Refusal::CROSSING)
+            text += std::string("\n") + _LC("TerrainEditor", "No level crossing possible here (height or angle)");
+        else if (preview.refusal == TerrainRoadBuilder::Refusal::NO_STRAIGHT_TRACK)
+            text += std::string("\n") + _LC("TerrainEditor", "A turnout needs 27 m of straight track on the ground");
         else if (!preview.is_possible)
             text += std::string("\n") + _LC("TerrainEditor", "Not enough room");
         const ImVec2 pos(ImGui::GetIO().MousePos.x + ImGui::GetFontSize() * 2.f, ImGui::GetIO().MousePos.y);

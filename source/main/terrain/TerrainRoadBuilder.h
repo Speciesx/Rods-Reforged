@@ -42,6 +42,9 @@ class TerrainTreePainter;
 class TerrainRoadBuilder: public TerrainTool
 {
 public:
+    static constexpr float TREE_CLEARANCE = 1.f; //!< Between the edge of a road and a trunk
+    static constexpr float RAIL_TREE_CLEARANCE = 5.f; //!< Trains are wide and high, the branches must not reach over the rails
+
     /// Between two blocks of the road mesh
     struct Segment
     {
@@ -54,10 +57,9 @@ public:
         bool          is_railway = false;
 
         float GetDistance(float x, float z) const; //!< From the edge of the road, negative on it
+        float GetTreeClearance() const { return is_railway ? RAIL_TREE_CLEARANCE : TREE_CLEARANCE; }
     };
     static std::vector<Segment> GetSegments(ProceduralObjectPtr road);
-
-    static constexpr float TREE_CLEARANCE = 1.f; //!< Between the edge of a road and a trunk
 
     TerrainRoadBuilder(TerrainEditHistory& history, TerrainBrush& brush, TerrainSculptor& sculptor, TerrainTreePainter& tree_painter):
         TerrainTool(history, brush), m_sculptor(sculptor), m_tree_painter(tree_painter) { this->SetRailMode(true); this->SetRailClass(m_rail_class); this->SetRailMode(false); }
@@ -140,7 +142,7 @@ public:
     std::vector<Handle> const& GetHandles() const { return m_handles; }
     bool IsHovered(Handle const& handle) const { return handle == m_hovered_point; }
     bool IsActiveEnd(Handle const& handle) const; //!< Building goes on here
-    bool IsMouseOnRoad() const { return m_hovered_point.road || m_hovered_piece.road || m_junction_target.main || m_drag_point >= 0; }
+    bool IsMouseOnRoad() const { return m_hovered_point.road || m_hovered_piece.road || m_junction_target.main || m_join_road || m_drag_point >= 0; }
     std::vector<Segment> GetSelectedPiece() const { return GetPiece(m_road, m_selected_piece); }
     std::vector<Segment> GetHoveredPiece() const { return GetPiece(m_hovered_piece.road, m_hovered_piece.point); }
 
@@ -155,6 +157,8 @@ public:
     std::vector<ProfilePoint> GetProfile() const;
     static float GetBridgeLength(std::vector<Segment> const& segments);
 
+    enum class Refusal { NONE, SLOPE, CROSSING, NO_ROOM, NO_STRAIGHT_TRACK };
+
     /// The road as the next click would build it
     struct Preview
     {
@@ -165,6 +169,7 @@ public:
         bool                 snaps = false; //!< Connects to the end or side of another road
         std::vector<Ogre::Vector3> refused; //!< Railways: the way to the mouse, if it needs a tighter curve than allowed
         float                refused_radius = 0.f;
+        Refusal              refusal = Refusal::NONE; //!< Why a railway isn't possible
     };
     Preview const& GetPreview() const { return m_preview; }
 
@@ -252,8 +257,33 @@ private:
         bool             is_possible = false;
         bool             is_wanted_target = false;
         std::vector<int> points; //!< The new ones
+        Refusal          refusal = Refusal::NONE;
     };
     Extension ExtendRailway(ProceduralObjectPtr road, bool at_front, Ogre::Vector3 const& target, Ogre::Vector3 const& target_heading = Ogre::Vector3::ZERO) const;
+    struct RoadCrossing
+    {
+        Ogre::Vector2 place = Ogre::Vector2::ZERO;
+        int           piece = 0; //!< Of the railway
+        float         rail_height = 0.f, road_height = 0.f;
+        ProceduralObjectPtr road;
+
+        float GetWantedRailHeight() const; //!< For a level crossing, unless one of them is well above the other
+        bool IsLevel() const;
+    };
+    static bool CanBuildLevelCrossings(ProceduralObjectPtr const& railway, std::vector<RoadCrossing> const& crossings);
+    static std::vector<RoadCrossing> FindRoadCrossings(ProceduralObjectPtr const& railway, PointRange pieces);
+    struct Turnout
+    {
+        float           start = 0.f; //!< Meters along the track
+        ProceduralBlock from, to;    //!< Of the track, which it replaces
+        bool            to_left = false, is_reversed = false;
+        std::string     odef_name;
+        Ogre::Vector3   position = Ogre::Vector3::ZERO, rotation = Ogre::Vector3::ZERO;
+        TrackEnd        branch;
+    };
+    std::vector<Turnout> FindTurnouts(ProceduralObjectPtr const& road, Ogre::Vector3 const& place) const; //!< At the nearest straight part: both sides and directions
+    void InsertTurnout(ProceduralObjectPtr road, Turnout const& turnout);
+    void JoinWithTurnout(); //!< The current track ends in the side of `m_join_road`
     void UpdateRailPreview(TerrainEditorInput const& input);
     bool PressRail(TerrainEditorInput const& input, bool is_deselected);
     void StartRailway(TrackEnd const& start);
@@ -319,6 +349,9 @@ private:
     std::map<std::string, std::vector<FoundRailEnd>> m_ends_in_meshes; //!< By name and size
     Ogre::Vector3       m_mouse_position = Ogre::Vector3::ZERO;
     TrackEnd            m_track_end;                  //!< Under the mouse
+    ProceduralObjectPtr m_join_road;                  //!< Its side is under the mouse
+    Ogre::Vector3       m_join_place = Ogre::Vector3::ZERO;
+    Turnout             m_join_turnout;               //!< See `UpdateRailPreview()`
     Ogre::Vector3       m_selected_place = Ogre::Vector3::ZERO; //!< Where the selected piece was clicked
 
     Settings            m_applied_settings;           //!< Of `m_road`

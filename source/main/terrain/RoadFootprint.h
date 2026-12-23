@@ -36,15 +36,17 @@ namespace RoR {
 class RoadFootprint
 {
 public:
-    static constexpr float MAX_CLEARANCE = 2.f;
+    static constexpr float MAX_CLEARANCE = 5.f;
 
     struct Area { float min_x, min_z, max_x, max_z; };
 
-    void AddStrip(Ogre::Vector3 const& start, Ogre::Vector3 const& end, float half_width);
-    void AddTriangle(Ogre::Vector3 const& a, Ogre::Vector3 const& b, Ogre::Vector3 const& c, float margin);
+    /// @param tree_clearance Between its edge and the trunk of a tree, up to `MAX_CLEARANCE`
+    void AddStrip(Ogre::Vector3 const& start, Ogre::Vector3 const& end, float half_width, float tree_clearance);
+    void AddTriangle(Ogre::Vector3 const& a, Ogre::Vector3 const& b, Ogre::Vector3 const& c, float margin, float tree_clearance);
 
     /// @param clearance Also this far beside the road, up to `MAX_CLEARANCE`
     bool Covers(float x, float z, float clearance) const;
+    bool CoversTree(float x, float z) const;
     /// Around everything that only one of them has
     std::vector<Area> GetDifferences(RoadFootprint const& other) const;
 
@@ -53,6 +55,7 @@ private:
     {
         std::array<Ogre::Vector2, 3> corners; //!< A strip is a triangle without area
         float                        margin = 0.f;
+        float                        tree_clearance = 0.f;
 
         float GetDistance(Ogre::Vector2 const& point) const; //!< From the triangle, 0 inside
         Area  GetArea(float clearance) const;

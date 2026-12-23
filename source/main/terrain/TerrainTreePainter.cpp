@@ -272,7 +272,7 @@ void TerrainTreePainter::Remove(Vector3 const& center)
 static bool IsOnRoad(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& road)
 {
     return std::any_of(road.begin(), road.end(),
-        [x, z](TerrainRoadBuilder::Segment const& segment) { return segment.GetDistance(x, z) < TerrainRoadBuilder::TREE_CLEARANCE; });
+        [x, z](TerrainRoadBuilder::Segment const& segment) { return segment.GetDistance(x, z) < segment.GetTreeClearance(); });
 }
 
 bool TerrainTreePainter::CanGrowAt(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& roads) const

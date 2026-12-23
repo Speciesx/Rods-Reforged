@@ -379,7 +379,7 @@ void TerrainObjectManager::ProcessTree(
     treeLoader->setMaximumScale(scaleto);
     geom->setPageLoader(treeLoader);
     treeLoader->setHeightFunction(&getTerrainHeight);
-    treeLoader->setExclusionFunction([this](float x, float z) { return m_road_footprint.Covers(x, z, TerrainRoadBuilder::TREE_CLEARANCE); });
+    treeLoader->setExclusionFunction([this](float x, float z) { return m_road_footprint.CoversTree(x, z); });
     if (String(ColorMap) != "none")
     {
         treeLoader->setColorMap(ColorMap);
@@ -1327,7 +1327,7 @@ RoadFootprint TerrainObjectManager::BuildRoadFootprint()
         {
             if (segment.is_on_ground && (is_on_ground(segment.start) || is_on_ground(segment.end)))
             {
-                footprint.AddStrip(segment.start, segment.end, segment.half_width);
+                footprint.AddStrip(segment.start, segment.end, segment.half_width, segment.GetTreeClearance());
             }
         }
     }
@@ -1337,7 +1337,7 @@ RoadFootprint TerrainObjectManager::BuildRoadFootprint()
         std::vector<Vector3> const& outline = junction.mouth->outline;
         for (std::array<int, 3> const& triangle : junction.mouth->triangles)
         {
-            footprint.AddTriangle(outline[triangle[0]], outline[triangle[1]], outline[triangle[2]], joined_end->bwidth);
+            footprint.AddTriangle(outline[triangle[0]], outline[triangle[1]], outline[triangle[2]], joined_end->bwidth, TerrainRoadBuilder::TREE_CLEARANCE);
         }
     }
     return footprint;
@@ -1366,7 +1366,7 @@ void TerrainObjectManager::ClearRoads()
     for (MapTree& tree : m_map_trees)
     {
         const bool was_left_out = tree.is_left_out;
-        tree.is_left_out = m_road_footprint.Covers(tree.position.x, tree.position.z, TerrainRoadBuilder::TREE_CLEARANCE);
+        tree.is_left_out = m_road_footprint.CoversTree(tree.position.x, tree.position.z);
         if (tree.is_left_out && !was_left_out)
         {
             for (int tri : tree.collision_tris)

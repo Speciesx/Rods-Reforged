@@ -1201,8 +1201,7 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
         Vector3 v1, v2;
         v1 = covertices[tris[i * 3 + 1]].vertex - covertices[tris[i * 3]].vertex;
         v2 = covertices[tris[i * 3 + 2]].vertex - covertices[tris[i * 3]].vertex;
-        v1 = v1.crossProduct(v2);
-        v1.normalise();
+        v1 = v1.crossProduct(v2); // Larger triangles count more; the direction of a sliver is only rounding error
         covertices[tris[i * 3]].normal += v1;
         covertices[tris[i * 3 + 1]].normal += v1;
         covertices[tris[i * 3 + 2]].normal += v1;

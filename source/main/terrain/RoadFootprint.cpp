@@ -74,21 +74,22 @@ bool RoadFootprint::Shape::operator<(Shape const& other) const
 {
     auto get_values = [](Shape const& s)
     {
-        return std::make_tuple(s.corners[0].x, s.corners[0].y, s.corners[1].x, s.corners[1].y, s.corners[2].x, s.corners[2].y, s.margin);
+        return std::make_tuple(s.corners[0].x, s.corners[0].y, s.corners[1].x, s.corners[1].y, s.corners[2].x, s.corners[2].y, s.margin, s.tree_clearance);
     };
     return get_values(*this) < get_values(other);
 }
 
-void RoadFootprint::AddStrip(Vector3 const& start, Vector3 const& end, float half_width)
+void RoadFootprint::AddStrip(Vector3 const& start, Vector3 const& end, float half_width, float tree_clearance)
 {
-    this->AddTriangle(start, end, end, half_width);
+    this->AddTriangle(start, end, end, half_width, tree_clearance);
 }
 
-void RoadFootprint::AddTriangle(Vector3 const& a, Vector3 const& b, Vector3 const& c, float margin)
+void RoadFootprint::AddTriangle(Vector3 const& a, Vector3 const& b, Vector3 const& c, float margin, float tree_clearance)
 {
     Shape shape;
     shape.corners = { Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z) };
     shape.margin = margin;
+    shape.tree_clearance = std::min(tree_clearance, MAX_CLEARANCE);
     this->AddShape(shape);
 }
 
@@ -117,6 +118,17 @@ bool RoadFootprint::Covers(float x, float z, float clearance) const
     const float reach = std::min(clearance, MAX_CLEARANCE);
     return std::any_of(cell->second.begin(), cell->second.end(),
         [this, &point, reach](int index) { return m_shapes[index].GetDistance(point) < m_shapes[index].margin + reach; });
+}
+
+bool RoadFootprint::CoversTree(float x, float z) const
+{
+    const auto cell = m_cells.find(GetCellKey(GetCell(x), GetCell(z)));
+    if (cell == m_cells.end())
+        return false;
+
+    const Vector2 point(x, z);
+    return std::any_of(cell->second.begin(), cell->second.end(),
+        [this, &point](int index) { return m_shapes[index].GetDistance(point) < m_shapes[index].margin + m_shapes[index].tree_clearance; });
 }
 
 std::vector<RoadFootprint::Area> RoadFootprint::GetDifferences(RoadFootprint const& other) const
