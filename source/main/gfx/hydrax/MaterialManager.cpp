@@ -64,6 +64,13 @@ Contributors:
 
 namespace Hydrax
 {
+	/// RoR: What the reflection and refraction show already lies in the fog, over the whole way from the camera. The water gets
+	/// the fog of the way to its surface, that share is taken out of them - else they'd have it twice. Shader code (Cg and GLSL).
+	static Ogre::String WithoutFog(const Ogre::String& sample)
+	{
+		return "clamp((" + sample + ".xyz - fogColour.xyz * (1.0 - fogf)) / max(fogf, 0.004), 0.0, 1.0)";
+	}
+
 	MaterialManager::MaterialManager(Hydrax *h)
 		: mCreated(false)
 		, mComponents(HYDRAX_COMPONENTS_NONE)
@@ -917,9 +924,16 @@ namespace Hydrax
 								"fresnel-=uGlobalTransparency;\n" +
                                 "fresnel=saturate(fresnel);\n" +
                                     UnderwaterProjectionFlip() + // OpenGL: reversing projection if underwater
+								// RoR: scene fog, like the FFP/RTSS fog of the rest of the scene
+								"float fogDist = length(iPosition.xyz - uEyePosition);\n" +
+								"float fogf = 1;\n" +
+								"if (fogMode == 1) fogf = exp(-fogParams.x * fogDist);\n" +
+								"else if (fogMode == 2) { float fogE = fogParams.x * fogDist; fogf = exp(-fogE * fogE); }\n" +
+								"else if (fogMode == 3) fogf = (fogParams.z - fogDist) * fogParams.w;\n" +
+								"fogf = saturate(fogf);\n" +
 								// Get the reflection/refraction pixels. Make sure to disturb the texcoords by pixelnormal
-								"float3 reflection=tex2D(uReflectionMap,ProjectionCoord.xy+pixelNormalModified);\n" +
-								"float3 refraction=tex2D(uRefractionMap,ProjectionCoord.xy-pixelNormalModified);\n";
+								"float3 reflection=" + WithoutFog("tex2D(uReflectionMap,ProjectionCoord.xy+pixelNormalModified)") + ";\n" +
+								"float3 refraction=" + WithoutFog("tex2D(uRefractionMap,ProjectionCoord.xy-pixelNormalModified)") + ";\n";
 
 						if (cDepth)
 						{
@@ -963,18 +977,12 @@ namespace Hydrax
 						if (cSmooth)
 						{
 							FragmentProgramData +=
-								"oColor.xyz = lerp(tex2D(uRefractionMap,ProjectionCoord.xy).xyz,oColor.xyz,saturate((1-tex2D(uDepthMap,ProjectionCoord.xy).r)*uSmoothPower));\n";
+								"oColor.xyz = lerp(" + WithoutFog("tex2D(uRefractionMap,ProjectionCoord.xy)") + ",oColor.xyz,saturate((1-tex2D(uDepthMap,ProjectionCoord.xy).r)*uSmoothPower));\n";
 						}
 
 						FragmentProgramData +=
 							"oColor.xyz *= uBrightness;\n"
-							// RoR: scene fog, like the FFP/RTSS fog of the rest of the scene
-							"float fogDist = length(iPosition.xyz - uEyePosition);\n"
-							"float fogf = 1;\n"
-							"if (fogMode == 1) fogf = exp(-fogParams.x * fogDist);\n"
-							"else if (fogMode == 2) { float fogE = fogParams.x * fogDist; fogf = exp(-fogE * fogE); }\n"
-							"else if (fogMode == 3) fogf = (fogParams.z - fogDist) * fogParams.w;\n"
-							"oColor.xyz = lerp(fogColour.xyz, oColor.xyz, saturate(fogf));\n"
+							"oColor.xyz = lerp(fogColour.xyz, oColor.xyz, fogf);\n"
 							"}\n";
 					}
 					break;
@@ -1135,9 +1143,16 @@ namespace Hydrax
 								// Decrease the transparency and saturate
 								"fresnel -= uGlobalTransparency;\n" +
                                 "fresnel =  clamp(fresnel*fresnel, 0.0, 1.0);\n" +
+								// RoR: scene fog, like the FFP/RTSS fog of the rest of the scene
+								"float fogDist = length(Position_.xyz - uEyePosition);\n" +
+								"float fogf = 1.0;\n" +
+								"if (fogMode == 1.0) fogf = exp(-fogParams.x * fogDist);\n" +
+								"else if (fogMode == 2.0) { float fogE = fogParams.x * fogDist; fogf = exp(-fogE * fogE); }\n" +
+								"else if (fogMode == 3.0) fogf = (fogParams.z - fogDist) * fogParams.w;\n" +
+								"fogf = clamp(fogf, 0.0, 1.0);\n" +
 								// Get the reflection/refraction pixels. Make sure to disturb the texcoords by pixelnormal
-								"vec3 reflection=texture2D(uReflectionMap,ProjectionCoord.xy+pixelNormalModified).xyz;\n" +
-								"vec3 refraction=texture2D(uRefractionMap,ProjectionCoord.xy-pixelNormalModified).xyz;\n";
+								"vec3 reflection=" + WithoutFog("texture2D(uReflectionMap,ProjectionCoord.xy+pixelNormalModified)") + ";\n" +
+								"vec3 refraction=" + WithoutFog("texture2D(uRefractionMap,ProjectionCoord.xy-pixelNormalModified)") + ";\n";
                                 if (cDepth)
                                 {
                                     if (cCaustics)
@@ -1177,17 +1192,11 @@ namespace Hydrax
                                 if (cSmooth)
                                 {
                                     FragmentProgramData +=
-                                        "gl_FragColor.xyz = mix(texture2D(uRefractionMap,ProjectionCoord.xy).xyz,gl_FragColor.xyz,clamp((1.0-texture2D(uDepthMap,ProjectionCoord.xy).x)*uSmoothPower, 0.0, 1.0));\n";
+                                        "gl_FragColor.xyz = mix(" + WithoutFog("texture2D(uRefractionMap,ProjectionCoord.xy)") + ",gl_FragColor.xyz,clamp((1.0-texture2D(uDepthMap,ProjectionCoord.xy).x)*uSmoothPower, 0.0, 1.0));\n";
                                 }
                             FragmentProgramData +=
 							"gl_FragColor.xyz *= uBrightness;\n"
-							// RoR: scene fog, like the FFP/RTSS fog of the rest of the scene
-							"float fogDist = length(Position_.xyz - uEyePosition);\n"
-							"float fogf = 1.0;\n"
-							"if (fogMode == 1.0) fogf = exp(-fogParams.x * fogDist);\n"
-							"else if (fogMode == 2.0) { float fogE = fogParams.x * fogDist; fogf = exp(-fogE * fogE); }\n"
-							"else if (fogMode == 3.0) fogf = (fogParams.z - fogDist) * fogParams.w;\n"
-							"gl_FragColor.xyz = mix(fogColour.xyz, gl_FragColor.xyz, clamp(fogf, 0.0, 1.0));\n"
+							"gl_FragColor.xyz = mix(fogColour.xyz, gl_FragColor.xyz, fogf);\n"
 							"}\n";
 					break;
 				}

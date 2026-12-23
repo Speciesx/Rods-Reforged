@@ -341,9 +341,8 @@ namespace Hydrax
         RT_Texture_Viewport->setClearEveryFrame(true);
         RT_Texture_Viewport->setBackgroundColour(BackgroundColour);
         RT_Texture_Viewport->setOverlaysEnabled(false);
-		// No shadows in the water RTTs (all render systems): they share the camera with the main view, so re-rendering the
-		// shadow textures for them (with the custom clip plane) breaks the shadows of the main view, costs 3 extra PSSM
-		// passes per RTT and makes textured objects white on D3D11. In reflection/refraction they are barely visible.
+		// The water RTTs don't draw the shadow maps again, their scene uses those of the main view. They share its camera: drawn
+		// again (with the custom clip plane), the shadows of the main view would break, and it'd cost 3 extra PSSM passes per RTT.
 		(void)ShadowsEnabled;
 		RT_Texture_Viewport->setShadowsEnabled(false);
 		if (MaterialScheme != "")
