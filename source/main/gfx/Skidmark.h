@@ -73,10 +73,9 @@ private:
     struct SkidmarkSegment //!< Also reffered to as 'bucket'
     {
         Ogre::ManualObject* obj;
-        Ogre::MaterialPtr material;
+        Ogre::String texture;
         std::vector<Ogre::Vector3> points;
         std::vector<Ogre::Real> faceSizes;
-        std::vector<Ogre::String> groundTexture;
         Ogre::Vector3 lastPointAv;
         int pos;
         int facecounter;
@@ -85,8 +84,8 @@ private:
     void PopSegment();
     void LimitObjects();
     void AddObject(Ogre::Vector3 start, Ogre::String texture);
-    void SetPointInt(unsigned short index, const Ogre::Vector3& value, Ogre::Real fsize, Ogre::String texture);
-    void AddPoint(const Ogre::Vector3& value, Ogre::Real fsize, Ogre::String texture);
+    void SetPointInt(unsigned short index, const Ogre::Vector3& value, Ogre::Real fsize);
+    void AddPoint(const Ogre::Vector3& value, Ogre::Real fsize);
     void UpdatePoint(Ogre::Vector3 contact_point, int index, float slip, Ogre::String ground_model_name);
 
     static int           m_instance_counter;

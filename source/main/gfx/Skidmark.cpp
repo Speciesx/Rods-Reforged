@@ -131,38 +131,42 @@ RoR::Skidmark::~Skidmark()
     this->reset();
 }
 
+/// All skidmarks with the same texture share a material: each new one would need its own shaders from the RTSS.
+static Ogre::MaterialPtr FetchSkidmarkMaterial(Ogre::String const& texture)
+{
+    const Ogre::String name = "mat-skidmark-" + texture;
+    Ogre::MaterialPtr material = Ogre::MaterialManager::getSingleton().getByName(name, Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+    if (!material)
+    {
+        material = Ogre::MaterialManager::getSingleton().create(name, Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+        Ogre::Pass* p = material->getTechnique(0)->getPass(0);
+        p->createTextureUnitState(texture);
+        p->setSceneBlending(Ogre::SBT_TRANSPARENT_ALPHA);
+        p->setLightingEnabled(false);
+        p->setDepthWriteEnabled(false);
+        p->setDepthBias(3, 3);
+        p->setCullingMode(Ogre::CULL_NONE);
+    }
+    return material;
+}
+
 void RoR::Skidmark::AddObject(Ogre::Vector3 start, Ogre::String texture)
 {
     SkidmarkSegment skid;
     skid.pos = 0;
     skid.lastPointAv = start;
     skid.facecounter = 0;
-
-    // new material
-    char bname[256] = "";
-    sprintf(bname, "mat-skidmark-%d", m_instance_counter);
-    skid.material = Ogre::MaterialManager::getSingleton().create(bname, Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-    Ogre::Pass* p = skid.material->getTechnique(0)->getPass(0);
-
-    p->createTextureUnitState(texture);
-    p->setSceneBlending(Ogre::SBT_TRANSPARENT_ALPHA);
-    p->setLightingEnabled(false);
-    p->setDepthWriteEnabled(false);
-    p->setDepthBias(3, 3);
-    p->setCullingMode(Ogre::CULL_NONE);
-
+    skid.texture = texture;
     skid.points.resize(m_length);
     skid.faceSizes.resize(m_length);
-    skid.groundTexture.resize(m_length);
     skid.obj = App::GetGfxScene()->GetSceneManager()->createManualObject("skidmark" + TOSTRING(m_instance_counter++));
     skid.obj->setDynamic(true);
     skid.obj->setRenderingDistance(800); // 800m view distance
-    skid.obj->begin(bname, Ogre::RenderOperation::OT_TRIANGLE_STRIP);
+    skid.obj->begin(FetchSkidmarkMaterial(texture), Ogre::RenderOperation::OT_TRIANGLE_STRIP);
     for (int i = 0; i < m_length; i++)
     {
         skid.points[i] = start;
         skid.faceSizes[i] = 0;
-        skid.groundTexture[i] = "0.png";
         skid.obj->position(start);
         skid.obj->textureCoord(0, 0);
     }
@@ -177,10 +181,6 @@ void RoR::Skidmark::AddObject(Ogre::Vector3 start, Ogre::String texture)
 void RoR::Skidmark::PopSegment()
 {
     SkidmarkSegment& skid = m_objects.front();
-    skid.points.clear();
-    skid.faceSizes.clear();
-    Ogre::MaterialManager::getSingleton().remove(skid.material->getName());
-    skid.material.reset();
     App::GetGfxScene()->GetSceneManager()->destroyManualObject(skid.obj);
     m_objects.pop();
 }
@@ -193,11 +193,10 @@ void RoR::Skidmark::LimitObjects()
     }
 }
 
-void RoR::Skidmark::SetPointInt(unsigned short index, const Ogre::Vector3& value, Ogre::Real fsize, Ogre::String texture)
+void RoR::Skidmark::SetPointInt(unsigned short index, const Ogre::Vector3& value, Ogre::Real fsize)
 {
     m_objects.back().points[index] = value;
     m_objects.back().faceSizes[index] = fsize;
-    m_objects.back().groundTexture[index] = texture;
 
     m_is_dirty = true;
 }
@@ -231,7 +230,7 @@ void RoR::Skidmark::UpdatePoint(Ogre::Vector3 contact_point, int index, float sl
     else
     {
         // check existing buckets
-        SkidmarkSegment skid = m_objects.back();
+        SkidmarkSegment const& skid = m_objects.back();
 
         distance = skid.lastPointAv.distance(thisPointAV);
         // too near to update?
@@ -242,7 +241,7 @@ void RoR::Skidmark::UpdatePoint(Ogre::Vector3 contact_point, int index, float sl
         }
 
         // change ground texture if required
-        if (skid.pos > 0 && skid.groundTexture[0] != texture)
+        if (skid.pos > 0 && skid.texture != texture)
         {
             // new object with new texture
             if (distance > maxDist)
@@ -256,8 +255,8 @@ void RoR::Skidmark::UpdatePoint(Ogre::Vector3 contact_point, int index, float sl
                 Ogre::Vector3 lp1 = m_objects.back().points[m_objects.back().pos - 1];
                 Ogre::Vector3 lp2 = m_objects.back().points[m_objects.back().pos - 2];
                 this->AddObject(lp1, texture);
-                this->AddPoint(lp2, distance, texture);
-                this->AddPoint(lp1, distance, texture);
+                this->AddPoint(lp2, distance);
+                this->AddPoint(lp1, distance);
             }
         }
         else
@@ -278,8 +277,8 @@ void RoR::Skidmark::UpdatePoint(Ogre::Vector3 contact_point, int index, float sl
                     Ogre::Vector3 lp1 = m_objects.back().points[m_objects.back().pos - 1];
                     Ogre::Vector3 lp2 = m_objects.back().points[m_objects.back().pos - 2];
                     this->AddObject(lp1, texture);
-                    this->AddPoint(lp2, distance, texture);
-                    this->AddPoint(lp1, distance, texture);
+                    this->AddPoint(lp2, distance);
+                    this->AddPoint(lp1, distance);
                 }
             }
             else if (distance > m_max_distance)
@@ -292,20 +291,20 @@ void RoR::Skidmark::UpdatePoint(Ogre::Vector3 contact_point, int index, float sl
 
     const float overaxis = 0.2f;
 
-    this->AddPoint(contact_point - (axis * overaxis), distance, texture);
-    this->AddPoint(contact_point + axis + (axis * overaxis), distance, texture);
+    this->AddPoint(contact_point - (axis * overaxis), distance);
+    this->AddPoint(contact_point + axis + (axis * overaxis), distance);
 
     // save as last point (in the middle of the m_wheel)
     m_objects.back().lastPointAv = thisPointAV;
 }
 
-void RoR::Skidmark::AddPoint(const Ogre::Vector3& value, Ogre::Real fsize, Ogre::String texture)
+void RoR::Skidmark::AddPoint(const Ogre::Vector3& value, Ogre::Real fsize)
 {
     if (m_objects.back().pos >= m_length)
     {
         return;
     }
-    this->SetPointInt(m_objects.back().pos, value, fsize, texture);
+    this->SetPointInt(m_objects.back().pos, value, fsize);
     m_objects.back().pos++;
 }
 
@@ -322,7 +321,7 @@ void RoR::Skidmark::update(Ogre::Vector3 contact_point, int index, float slip, O
         return;
     if (!m_objects.size())
         return;
-    SkidmarkSegment skid = m_objects.back();
+    SkidmarkSegment const& skid = m_objects.back();
     Ogre::Vector3 vaabMin = skid.points[0];
     Ogre::Vector3 vaabMax = skid.points[0];
     skid.obj->beginUpdate(0);
