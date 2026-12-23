@@ -149,6 +149,10 @@ namespace Hydrax
 			return mTextures[static_cast<int>(Rtt)];
 		}
 
+		/** RoR: Pause a Rtt or go on with it, the texture keeps its picture. A new Rtt is always active.
+		 */
+		void setActive(RttType Rtt, bool Active);
+
 		inline Ogre::SceneNode* getPlanesSceneNode()
 		{
 			return mPlanesSceneNode;

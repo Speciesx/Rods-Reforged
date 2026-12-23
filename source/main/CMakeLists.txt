@@ -57,6 +57,7 @@ set(SOURCE_FILES
         gfx/SnowCover.{h,cpp}
         gfx/Snowflakes.{h,cpp}
         gfx/SnowTracks.{h,cpp}
+        gfx/WaterProbe.{h,cpp}
         gfx/WetSurface.{h,cpp}
         gfx/SurveyMapTextureCreator.{h,cpp}
         gfx/GfxWater.{h,cpp}

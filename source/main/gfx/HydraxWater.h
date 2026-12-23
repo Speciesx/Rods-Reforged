@@ -26,6 +26,7 @@
 #include "IGfxWater.h"
 #include "Perlin.h"
 #include "ProjectedGrid.h"
+#include "WaterProbe.h"
 
 #include <Ogre.h>
 #include <atomic>
@@ -123,6 +124,7 @@ protected:
     void CaptureSettings(WaterSettings& out_settings);
     void ApplySettings(const WaterSettings& settings, bool is_water_level_applied);
     Hydrax::Hydrax* mHydrax;
+    std::unique_ptr<WaterProbe> mProbe; //!< Its pictures are only drawn while the water is seen
     float waveHeight;
     float waterHeight;
     Hydrax::Noise::Perlin* waternoise;

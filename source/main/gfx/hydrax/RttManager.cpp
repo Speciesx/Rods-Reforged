@@ -125,6 +125,16 @@ namespace Hydrax
 		}
 	}
 
+	void RttManager::setActive(RttType Rtt, bool Active)
+	{
+		Ogre::TexturePtr &Tex = mTextures[Rtt];
+
+		if (Tex && Tex->isLoaded() && (Tex->getUsage() & Ogre::TU_RENDERTARGET))
+		{
+			Tex->getBuffer()->getRenderTarget()->setActive(Active);
+		}
+	}
+
 	void RttManager::remove(const RttType& Rtt)
 	{
 		Ogre::TexturePtr &Tex = mTextures[Rtt];

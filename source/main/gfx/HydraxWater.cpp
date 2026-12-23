@@ -65,6 +65,7 @@ HydraxWater::HydraxWater(float water_height, Ogre::String conf_file):
 
 HydraxWater::~HydraxWater()
 {
+    mProbe.reset();
     // ~Hydrax() calls remove() and also deletes the module (ProjectedGrid) and its noise (Perlin)
     delete mHydrax;
     mHydrax = nullptr;
@@ -141,6 +142,8 @@ void HydraxWater::InitHydrax()
 
     mHydrax->create();
     mHydrax->setPosition(Ogre::Vector3(0, waterHeight, 0));
+
+    mProbe.reset(new WaterProbe(mHydrax));
 
     this->CaptureSettings(mMapDefaults);
 }
@@ -734,6 +737,7 @@ void HydraxWater::FrameStepWater(float dt)
         }
         this->UpdateWakes(dt);
         mHydrax->update(dt);
+        mProbe->Update();
     }
     this->UpdateWater();
 }
