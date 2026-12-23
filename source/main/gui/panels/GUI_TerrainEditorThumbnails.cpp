@@ -161,7 +161,7 @@ static Ogre::Image DecodeBlockCompressed(Ogre::Image const& src, size_t side)
     // Own the memory: the image is created from a copy
     uint8_t* copy = OGRE_ALLOC_T(uint8_t, pixels.size(), Ogre::MEMCATEGORY_GENERAL);
     memcpy(copy, pixels.data(), pixels.size());
-    result.loadDynamicImage(copy, side, side, 1, Ogre::PF_R8G8B8, true);
+    result.loadDynamicImage(copy, side, side, 1, Ogre::PF_BYTE_RGB, true); // In the order of the bytes, not PF_R8G8B8
     return result;
 }
 

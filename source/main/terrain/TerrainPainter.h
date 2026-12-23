@@ -55,7 +55,7 @@ public:
     void MarkSaved() { m_unsaved.clear(); }
 
     struct Pixel { int index; float value; }; //!< Of a blend map, row by row
-    typedef std::map<MapKey, std::vector<Pixel>> Changes; //!< Sorted by index
+    typedef std::map<MapKey, std::vector<Pixel>> Changes;
     void ApplyChanges(Changes const& changes); //!< Computed by another tool. One undo step
 
 private:

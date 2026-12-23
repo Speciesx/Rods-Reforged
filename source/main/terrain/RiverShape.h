@@ -65,6 +65,7 @@ struct RiverSection
     Ogre::Vector3        position = Ogre::Vector3::ZERO;  //!< On the bed
     Ogre::Vector2        direction = Ogre::Vector2::ZERO; //!< X, Z
     float                along = 0.f;      //!< Meters from the first point
+    float                mark = 0.f;       //!< Same, but in the pattern
     float                ground = 0.f;     //!< Height before
     std::array<float, 2> half_width = {};
     std::array<float, 2> slope = {};       //!< Of the bank, height per length
@@ -101,12 +102,27 @@ class RiverShape
 public:
     typedef std::function<float(float x, float z)> GetHeight;
 
+    struct Surroundings
+    {
+        GetHeight get_natural_ground; //!< Before there were any rivers: decides about the height
+        GetHeight get_ground;         //!< As it is now
+        std::vector<RiverShape const*> main_rivers;  //!< Where this one meets them, it takes on their height
+        std::vector<RiverShape const*> other_rivers; //!< An end in one of these is open, without a bank around it. Includes `main_rivers`
+    };
+    /// The nearest place of a river
+    struct Place
+    {
+        Ogre::Vector2 middle = Ogre::Vector2::ZERO; //!< X, Z
+        RiverHit      hit;            //!< `beside` is also set far away
+        bool          is_inside = false; //!< On the bed or its banks
+    };
+
     RiverShape() {}
     /// @param points X, Z; at least two
     /// @param seed Another river changes its width, depth and banks in another way
-    /// @param start Meters: where in this pattern the first point is
-    /// @param get_ground Empty: only the course and width, for a preview
-    RiverShape(std::vector<Ogre::Vector2> const& points, RiverSettings const& settings, uint32_t seed, float start, GetHeight const& get_ground);
+    /// @param marks For each point, where in this pattern it is, in meters. So the rest of a river stays as it is when a point moves
+    /// @param surroundings Null: only the course and width, for a preview
+    RiverShape(std::vector<Ogre::Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const* surroundings);
 
     std::vector<RiverSection> const& GetSections() const { return m_sections; }
     RiverSection const& GetSectionAt(int point) const { return m_sections[m_point_sections[point]]; }
@@ -114,15 +130,20 @@ public:
     float GetSlope() const; //!< Of the bed, height per length
 
     void GetArea(Ogre::Vector2& min, Ogre::Vector2& max) const; //!< X, Z
-    std::vector<RiverHit> Measure(RiverGrid const& grid) const; //!< Row by row
+    Place Locate(Ogre::Vector2 const& position) const;
+    /// @param main_rivers Near their beds the height goes over into theirs
+    /// @return Row by row
+    std::vector<RiverHit> Measure(RiverGrid const& grid, std::vector<RiverShape const*> const& main_rivers) const;
 
 private:
     void ComputeCourse(std::vector<Ogre::Vector2> const& points);
     void ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground, std::vector<float> const& depths);
+    void JoinRiver(RiverShape const& main);
     void ComputeEdges(RiverSettings const& settings, GetHeight const& get_ground);
 
     std::vector<RiverSection> m_sections;
     std::vector<int>          m_point_sections;
+    std::array<bool, 2>       m_open_ends = {}; //!< First, last
 };
 
 /// @} // addtogroup Terrain
