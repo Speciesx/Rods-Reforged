@@ -70,6 +70,15 @@ float g_pos_x = -1.f, g_pos_y = -1.f; // saved window position, -1 = default pla
 bool  g_pos_dirty = false;
 LocalStorageClass@ g_storage;
 float g_scale = 1.f;
+float g_width = 0.f;               // of the window content in this frame
+float g_needed_width = 0.f;        // of the widest text line, for the next frame
+
+/// The levers and buttons fill the window. Its width must come from the texts alone: a window which fits itself around items
+/// that fill it never gets narrower again.
+void NeedWidth(float w)
+{
+    g_needed_width = fmax(g_needed_width, w);
+}
 
 bool Contains(const array<int>&in a, int v)
 {
@@ -226,6 +235,9 @@ void frameStep(float dt)
     CVarClass@ ui_scale = console.cVarFind("ui_scale_factor");
     g_scale = (ui_scale !is null) ? ui_scale.getFloat() : 1.f;
     SetWindowPlace();
+    g_width = ceil(fmax(g_needed_width, BASE_WIDTH * g_scale));
+    g_needed_width = 0.f;
+    ImGui::SetNextWindowContentSize(vector2(g_width, 0.f)); // 0 = the height fits the content
     bool open = true;
     // No title bar: it would come with a close button (the binding always passes `p_open`), and a control desk
     // must not disappear. The name is shown as the first line; the window is moved by dragging its background.
@@ -235,6 +247,7 @@ void frameStep(float dt)
     {
         TrackWindowPlace();
         ImGui::Text(Esc(thisActor.getTruckName()));
+        NeedWidth(ImGui::CalcTextSize(thisActor.getTruckName()).x);
         ImGui::Separator();
         g_held_now.resize(0);
 
@@ -255,9 +268,6 @@ void frameStep(float dt)
         DrawSwitches();
         DrawCouplings();
         DrawCommands();
-
-        // Minimum width only - the window grows with its content (long names, big fonts)
-        ImGui::Dummy(vector2(BASE_WIDTH * g_scale, 0.f));
 
         // Buttons released this frame: hand the event back to the keyboard.
         for (uint i = 0; i < g_held.length(); i++)
@@ -575,6 +585,7 @@ void DrawCouplings()
         ImGui::Text(front ? "front" : "rear");
         ImGui::SameLine();
         ImGui::TextColored(COL_MUTED, Esc(state));
+        NeedWidth(ImGui::CalcTextSize((front ? "front  " : "rear  ") + state).x + 16.f * g_scale + btn_w);
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btn_w);
         const bool locked = (lock_state != 0);
         if (ColoredButton(locked ? "Uncouple" : "Couple", vector2(btn_w, 0.f), locked ? COL_BTN_RED : COL_BTN_BLUE))
@@ -617,7 +628,9 @@ void DrawCommands()
         ImGui::PushID(i + 1);
         ImGui::AlignTextToFramePadding();
         ImGui::Text(Esc(desc));
-        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - cmd_btn_size.x * 2.f - 8.f * g_scale);
+        const float btns_w = cmd_btn_size.x * 2.f + 8.f * g_scale;
+        NeedWidth(ImGui::CalcTextSize(desc).x + 16.f * g_scale + btns_w);
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btns_w);
         HoldButton("-", CommandEvent(key1), cmd_btn_size, COL_BTN_GREY);
         KeyTooltip(CommandEvent(key1));
         ImGui::SameLine();
