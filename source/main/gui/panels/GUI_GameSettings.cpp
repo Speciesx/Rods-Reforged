@@ -427,6 +427,12 @@ void GameSettings::DrawGraphicsSettings()
     {
         DrawGCombo(App::gfx_shadow_quality, _LC("GameSettings", "Shadow quality (requires restart)"),
             "Low\0Medium\0High\0Ultra\0\0");
+        DrawGIntSlider(App::gfx_tree_shadow_distance, _LC("GameSettings", "Detailed tree shadows up to (meters)"), 0, 400);
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("%s", _LC("GameSettings", "Trees further away have a coarser shadow, which is faster.\n"
+                "Trees which are only drawn as a picture have none, see 'LOD range factor'."));
+        }
     }
 
     DrawGCombo(App::gfx_sky_mode, _LC("GameSettings", "Sky gfx"),

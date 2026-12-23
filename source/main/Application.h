@@ -804,6 +804,7 @@ extern CVar* gfx_flares_mode;
 extern CVar* gfx_polygon_mode;
 extern CVar* gfx_shadow_type;
 extern CVar* gfx_shadow_quality;
+extern CVar* gfx_tree_shadow_distance;
 extern CVar* gfx_extcam_mode;
 extern CVar* gfx_sky_mode;
 extern CVar* gfx_sky_time_cycle;

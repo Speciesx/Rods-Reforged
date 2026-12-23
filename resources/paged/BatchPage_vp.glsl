@@ -27,6 +27,13 @@ IN(vec4 colour, COLOR)
 #endif
 
 IN(vec4 uv0, TEXCOORD0)
+#ifdef INSTANCED
+// where this tree stands: rows of a matrix, and its colour. See InstancedPage.h
+IN(vec4 uv4, TEXCOORD4)
+IN(vec4 uv5, TEXCOORD5)
+IN(vec4 uv6, TEXCOORD6)
+IN(vec4 uv7, TEXCOORD7)
+#endif
 #ifdef ANIMATE
 IN(vec4 uv1, TEXCOORD1)
 IN(vec4 uv2, TEXCOORD2)
@@ -48,18 +55,28 @@ MAIN_DECLARATION
 #else
     oColour = vec4(1.0, 1.0, 1.0, 1.0);
 #endif
+#ifdef INSTANCED
+    oColour.rgb *= uv7.rgb;
+    vec4 position = vec4(dot(uv4, vertex), dot(uv5, vertex), dot(uv6, vertex), 1.0);
+#else
+    vec4 position = vertex;
+#endif
 #ifdef LIGHTING
+#ifdef INSTANCED
+    oNormal = vec3(dot(uv4.xyz, normal), dot(uv5.xyz, normal), dot(uv6.xyz, normal));
+#else
     oNormal = normal;
+#endif
 #endif
 
 #ifdef FADE
     //Fade out in the distance
-    float dist = distance(camPos.xz, vertex.xz);
+    float dist = distance(camPos.xz, position.xz);
     oColour.a *= (invisibleDist - dist) / fadeGap;
 #endif
 
     oUV = uv0;
-	vec4 tmpPos = vertex;
+	vec4 tmpPos = position;
 #ifdef ANIMATE
     vec4 params = uv1;
     vec4 originPos = uv2;
@@ -89,6 +106,6 @@ MAIN_DECLARATION
     gl_Position = mul(worldViewProj, tmpPos);
     oFogCoord = gl_Position.z;
 #ifdef LIGHTING
-    oPosition = vec4(vertex.xyz, gl_Position.w);
+    oPosition = vec4(position.xyz, gl_Position.w);
 #endif
 }

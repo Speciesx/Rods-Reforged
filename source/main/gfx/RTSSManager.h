@@ -103,6 +103,8 @@ public:
     static constexpr float CASTER_DEPTH_BIAS = -3.f;
     static constexpr float CASTER_SLOPE_SCALE_BIAS = -6.f;
 
+    static const char* const ALPHA_CASTER_SUFFIX; //!< Names of casters with alpha test end with it
+
     Ogre::PSSMShadowCameraSetup* pssmSetup = nullptr;
     Ogre::String shadow_filter = "pcf4"; //!< PCF filter of the shadow quality preset, for all receivers incl. terrain
 

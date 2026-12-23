@@ -245,6 +245,7 @@ CVar* gfx_flares_mode;
 CVar* gfx_polygon_mode;
 CVar* gfx_shadow_type;
 CVar* gfx_shadow_quality;
+CVar* gfx_tree_shadow_distance;
 CVar* gfx_extcam_mode;
 CVar* gfx_sky_mode;
 CVar* gfx_sky_time_cycle;

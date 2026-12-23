@@ -61,9 +61,9 @@ Physically based ground, wet surfaces and 3D snow need Direct3D 11 or OpenGL 3+.
 
 **Performance**
 * Soft-body beams batched into one draw call per material
-* Trees with the same material are drawn together
+* Trees are drawn with hardware instancing, and their distant shadows are simpler (adjustable)
 * Distant shadows are only drawn in every second frame
-* Optional batching of static terrain objects
+* Static terrain objects are batched
 * One particle system per effect pool instead of one per slot
 * Wave heights computed on multiple cores, with SSE2
 * Mirrors and video cameras render without shadows, with less detail and on alternating frames

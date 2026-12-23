@@ -55,6 +55,7 @@
 // PagedGeometry
 #include "TreeLoader2D.h"
 #include "BatchPage.h"
+#include "InstancedPage.h"
 #include "GrassLoader.h"
 #include "ImpostorPage.h"
 
@@ -306,6 +307,19 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
     m_tobj_grouping_node = nullptr;
 }
 
+/// The nearest one: with their real shape
+static void AddTreeDetailLevel(PagedGeometry* geom, float range, float transition)
+{
+    if (InstancedTrees::IsSupported())
+    {
+        geom->addDetailLevel<InstancedPage>(range, transition, Ogre::Any(std::make_shared<InstancedTrees>(geom)));
+    }
+    else
+    {
+        geom->addDetailLevel<BatchPage>(range, transition);
+    }
+}
+
 void TerrainObjectManager::ProcessTree(
     float yawfrom, float yawto,
     float scalefrom, float scaleto,
@@ -348,7 +362,7 @@ void TerrainObjectManager::ProcessTree(
     float min = minDist * terrainManager->getPagedDetailFactor() * lod_range;
     if (min < 10)
         min = 10;
-    geom->addDetailLevel<BatchPage>(min, min / 2);
+    AddTreeDetailLevel(geom, min, min / 2);
     float max = maxDist * terrainManager->getPagedDetailFactor() * lod_range;
     if (max < 10)
         max = 10;
@@ -1837,7 +1851,7 @@ void TerrainObjectManager::CreatePaintedVegetation()
     m_painted_vegetation->setCamera(App::GetCameraManager()->GetCamera());
     m_painted_vegetation->setInfinite();
     m_painted_vegetation->setBounds(bounds);
-    m_painted_vegetation->addDetailLevel<BatchPage>(batch_range, 50.f);
+    AddTreeDetailLevel(m_painted_vegetation, batch_range, 50.f);
     m_painted_vegetation->addDetailLevel<ImpostorPage>(impostor_range, 50.f);
     this->AddTreeRanges(m_painted_vegetation);
 

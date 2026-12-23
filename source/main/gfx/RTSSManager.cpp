@@ -37,11 +37,13 @@
 using namespace Ogre;
 using namespace RoR;
 
+const char* const RTSSManager::ALPHA_CASTER_SUFFIX = "/RoRShadowCaster";
+
 namespace {
 
 const char* NO_SHADOW_CASTER_MAT = "RoR/NoShadowCaster";
 const char* SHADOW_CASTER_MAT = "RoR/ShadowCaster";
-const char* ALPHA_CASTER_SUFFIX = "/RoRShadowCaster";
+const char* ALPHA_CASTER_SUFFIX = RTSSManager::ALPHA_CASTER_SUFFIX;
 
 /// Shadow caster that draws nothing (writes neither colour nor depth)
 MaterialPtr GetNoShadowCaster()
