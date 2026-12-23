@@ -528,61 +528,77 @@ void DrawSwitches()
     }
 }
 
+/// A coupling is often built of several hooks. The one which holds the other vehicle doesn't lock to its own (that's how a
+/// chain is put away) and mostly has a group; hooks without one may also be eyes for a crane. The outermost is the coupling.
+/// @return Index of the hook, -1 = none at this end
+int FindCoupling(bool front)
+{
+    const vector3 dir = thisActor.getDirection();
+    const vector3 center = thisActor.getPosition();
+    int found = -1;
+    bool found_has_group = false;
+    float found_distance = 0.f;
+    for (int i = 0; i < thisActor.getHookCount(); i++)
+    {
+        const int hook_node = thisActor.getHookNode(i);
+        if (hook_node < 0 || thisActor.isHookSelfLocking(i))
+            continue;
+        const float distance = (thisActor.getNodePosition(hook_node) - center).dotProduct(dir) * (front ? 1.f : -1.f);
+        if (distance <= 0.f) // At the other end
+            continue;
+
+        const bool has_group = (thisActor.getHookGroup(i) != -1);
+        if (found == -1 || (has_group && !found_has_group) || (has_group == found_has_group && distance > found_distance))
+        {
+            found = i;
+            found_has_group = has_group;
+            found_distance = distance;
+        }
+    }
+    return found;
+}
+
 void DrawCouplings()
 {
-    if (thisActor.getHookCount() == 0)
+    const int front = FindCoupling(true);
+    const int rear = FindCoupling(false);
+    if (front == -1 && rear == -1)
         return;
 
     ImGui::Separator();
     ImGui::TextColored(COL_MUTED, "Couplings");
-    DrawCouplingsAt(true, "front");
-    DrawCouplingsAt(false, "rear");
+    DrawCoupling("front", front);
+    DrawCoupling("rear", rear);
 }
 
-/// The hooks at one end of the locomotive, side by side
-void DrawCouplingsAt(bool front, const string&in label)
+void DrawCoupling(const string&in label, int hook)
 {
-    const int PER_ROW = 3;
-    const float gap = 8.f * g_scale;
+    if (hook == -1)
+        return;
+
     const float btn_w = 90.f * g_scale;
-    const float btns_w = PER_ROW * btn_w + (PER_ROW - 1) * gap;
-    const vector3 dir = thisActor.getDirection();
-    const vector3 center = thisActor.getPosition();
+    const int lock_state = thisActor.getHookLockState(hook);
+    const bool locked = (lock_state != 0);
+    string state = "open";
+    if (lock_state == 1)
+        state = "locking";
+    else if (lock_state == 2)
+        state = "coupled";
 
-    int num_drawn = 0;
-    for (int i = 0; i < thisActor.getHookCount(); i++)
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text(label);
+    ImGui::SameLine();
+    ImGui::TextColored(COL_MUTED, state);
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btn_w);
+    if (ColoredButton((locked ? "Uncouple" : "Couple") + "##" + label, vector2(btn_w, 0.f), locked ? COL_BTN_RED : COL_BTN_BLUE))
     {
-        const int lock_state = thisActor.getHookLockState(i);
-        const int hook_node = thisActor.getHookNode(i);
-        if (lock_state < 0 || hook_node < 0)
-            continue;
-        if (((thisActor.getNodePosition(hook_node) - center).dotProduct(dir) > 0.f) != front)
-            continue;
-
-        if (num_drawn % PER_ROW == 0)
-        {
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text(label);
-            NeedWidth(ImGui::CalcTextSize(label).x + 16.f * g_scale + btns_w);
-            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - btns_w);
-        }
-        else
-        {
-            ImGui::SameLine(0.f, gap);
-        }
-        num_drawn++;
-
-        const bool locked = (lock_state != 0); // Or about to be
-        if (ColoredButton((locked ? "Uncouple" : "Couple") + "##hook" + i, vector2(btn_w, 0.f), locked ? COL_BTN_RED : COL_BTN_BLUE))
-        {
-            // Same as clicking the hook node with the mouse
-            game.pushMessage(MSG_SIM_ACTOR_LINKING_REQUESTED, {
-                {'instance_id', thisActor.getInstanceId()},
-                {'type', ACTORLINKINGREQUESTTYPE_HOOK_MOUSE_TOGGLE},
-                {'hook_group', thisActor.getHookGroup(i)},
-                {'hook_mousenode', hook_node}
-            });
-        }
+        // Same as clicking the hook node with the mouse
+        game.pushMessage(MSG_SIM_ACTOR_LINKING_REQUESTED, {
+            {'instance_id', thisActor.getInstanceId()},
+            {'type', ACTORLINKINGREQUESTTYPE_HOOK_MOUSE_TOGGLE},
+            {'hook_group', thisActor.getHookGroup(hook)},
+            {'hook_mousenode', thisActor.getHookNode(hook)}
+        });
     }
 }
 

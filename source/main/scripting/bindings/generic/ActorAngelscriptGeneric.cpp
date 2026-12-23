@@ -170,6 +170,7 @@ void RoR::RegisterActorGeneric(asIScriptEngine *engine)
     result = engine->RegisterObjectMethod("BeamClass", "int getHookGroup(int)", WRAP_MFN(Actor, getHookGroup), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "int getHookNode(int)", WRAP_MFN(Actor, getHookNode), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "int getHookLockState(int)", WRAP_MFN(Actor, getHookLockState), asCALL_GENERIC); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("BeamClass", "bool isHookSelfLocking(int)", WRAP_MFN(Actor, isHookSelfLocking), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "string getHookLockedActorName(int)", WRAP_MFN(Actor, getHookLockedActorName), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "bool getSpeedLimiterEnabled()", WRAP_MFN(Actor, getSpeedLimiterEnabled), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "float getSpeedLimit()", WRAP_MFN(Actor, getSpeedLimit), asCALL_GENERIC); ROR_ASSERT(result >= 0);

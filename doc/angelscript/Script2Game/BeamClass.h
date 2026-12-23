@@ -644,6 +644,11 @@ public:
     int getHookLockState(int index);
 
     /**
+     * @return True if the hook may lock to its own vehicle (option 'self-lock'), e.g. the rest position of a coupling chain.
+     */
+    bool isHookSelfLocking(int index);
+
+    /**
      * @return Name of the vehicle the hook is locked to, or an empty string.
      */
     string getHookLockedActorName(int index);

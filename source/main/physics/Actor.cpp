@@ -5167,6 +5167,11 @@ int Actor::getHookLockState(int index)
     return (index >= 0 && index < (int)ar_hooks.size()) ? (int)ar_hooks[index].hk_locked : -1;
 }
 
+bool Actor::isHookSelfLocking(int index)
+{
+    return index >= 0 && index < (int)ar_hooks.size() && ar_hooks[index].hk_selflock;
+}
+
 std::string Actor::getHookLockedActorName(int index)
 {
     if (index < 0 || index >= (int)ar_hooks.size() || !ar_hooks[index].hk_locked_actor)

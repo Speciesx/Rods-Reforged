@@ -332,6 +332,7 @@ public:
     int               getHookGroup(int index);             //!< Hook group (as in the truck file); -1 = invalid index.
     int               getHookNode(int index);              //!< Hook node number; -1 = invalid index.
     int               getHookLockState(int index);         //!< 0 = unlocked, 1 = prelock, 2 = locked; -1 = invalid index.
+    bool              isHookSelfLocking(int index);        //!< May it lock to its own vehicle? False = invalid index.
     std::string       getHookLockedActorName(int index);
     bool              getSpeedLimiterEnabled() const { return sl_enabled; }
     float             getSpeedLimit() const { return sl_speed_limit; } //!< [m/s]
