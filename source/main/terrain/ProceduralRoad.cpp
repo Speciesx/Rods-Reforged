@@ -27,6 +27,7 @@
 #include "ContentManager.h"
 #include "GameContext.h"
 #include "GfxScene.h"
+#include "LevelCrossing.h"
 #include "ProceduralJunction.h"
 #include "Terrain.h"
 #include "RTSSManager.h"
@@ -59,6 +60,7 @@ ProceduralRoad::~ProceduralRoad()
 {
     if (snode)
     {
+        snode->destroyAllChildrenAndObjects();
         App::GetGfxScene()->GetSceneManager()->destroySceneNode(snode);
         snode = nullptr;
     }
@@ -80,6 +82,7 @@ ProceduralRoad::~ProceduralRoad()
 
 void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::string& materialName)
 {
+    m_grooves = nullptr;
     Vector3 pts[8];
     computePoints(pts, lastpos, lastrot, lasttype, lastwidth, lastbwidth, lastbheight);
     addQuad(pts[7], pts[6], pts[5], pts[4], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
@@ -96,6 +99,22 @@ void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::strin
     for (size_t i = 0; i < m_materials.size(); i++)
     {
         ec->getSubEntity(i)->setMaterial(m_materials[i]);
+    }
+
+    if (!ResourceGroupManager::getSingleton().resourceExists(ContentManager::ResourcePack::MESHES.resource_group_name, PROROAD_CROSSING_SIGN_MESH))
+    {
+        m_crossing_signs.clear(); // Older resources; the road works without
+    }
+    for (std::pair<Vector3, Vector3> const& sign : m_crossing_signs)
+    {
+        MeshPtr sign_mesh = MeshManager::getSingleton().load(PROROAD_CROSSING_SIGN_MESH, ContentManager::ResourcePack::MESHES.resource_group_name);
+        Entity* sign_entity = App::GetGfxScene()->GetSceneManager()->createEntity(sign_mesh);
+        for (SubEntity* subentity : sign_entity->getSubEntities())
+        {
+            App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(subentity->getMaterial());
+            WetSurface::Enable(subentity->getMaterial());
+        }
+        snode->createChildSceneNode(sign.first, Vector3::NEGATIVE_UNIT_Z.getRotationTo(sign.second, Vector3::UNIT_Y))->attachObject(sign_entity);
     }
 
     if (collision)
@@ -569,8 +588,168 @@ void ProceduralRoad::addQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Tex
     this->addTexturedQuad({ p1, p2, p3, p4 }, texf, texfit, flip);
 }
 
+/// Keeps the part of a convex polygon with a positive distance. `interpolate(a, b, part)`: the vertex on an edge
+template <class T, class Distance, class Interpolate>
+static std::vector<T> CutPolygon(std::vector<T> const& polygon, Distance get_distance, Interpolate interpolate)
+{
+    std::vector<T> cut;
+    for (size_t i = 0; i < polygon.size(); i++)
+    {
+        T const& a = polygon[i];
+        T const& b = polygon[(i + 1) % polygon.size()];
+        const float distance_a = get_distance(a), distance_b = get_distance(b);
+        if (distance_a >= 0.f) { cut.push_back(a); }
+        if ((distance_a > 0.f && distance_b < 0.f) || (distance_a < 0.f && distance_b > 0.f))
+        {
+            cut.push_back(interpolate(a, b, distance_a / (distance_a - distance_b)));
+        }
+    }
+    return cut;
+}
+
+/// Seen from above, to the left or right of the line depending on `side`
+static float GetLineSide(Vector2 const& start, Vector2 const& end, float side, Vector3 const& point)
+{
+    return (end - start).normalisedCopy().crossProduct(Vector2(point.x, point.z) - start) * side;
+}
+
+void ProceduralRoad::addGroovedTriangle(std::array<SurfaceVertex, 3> const& triangle, TextureFit texfit)
+{
+    typedef std::vector<SurfaceVertex> Polygon;
+    auto interpolate = [](SurfaceVertex const& a, SurfaceVertex const& b, float part)
+    {
+        return SurfaceVertex{ a.position + (b.position - a.position) * part, a.texcoord + (b.texcoord - a.texcoord) * part };
+    };
+
+    const Vector3 normal = (triangle[1].position - triangle[0].position).crossProduct(triangle[2].position - triangle[0].position).normalisedCopy();
+    const bool faces_up = normal.y > 0.3f;
+
+    std::vector<Polygon> polygons = { { triangle.begin(), triangle.end() } };
+    for (RailGroove const& groove : *m_grooves)
+    {
+        const float side = ((groove.corners[1] - groove.corners[0]).crossProduct(groove.corners[2] - groove.corners[0]) > 0.f) ? 1.f : -1.f;
+        std::vector<Polygon> remaining;
+        for (Polygon const& polygon : polygons)
+        {
+            // What is outside of one edge stays, the rest goes on to the next one
+            Polygon inside = polygon;
+            std::vector<Polygon> outside;
+            for (int i : {1, 3, 0, 2}) // First the ends, so that the long sides are as long as the groove
+            {
+                Vector2 const& start = groove.corners[i];
+                Vector2 const& end = groove.corners[(i + 1) % 4];
+                const Polygon part = CutPolygon(inside, [&](SurfaceVertex const& v) { return -GetLineSide(start, end, side, v.position); }, interpolate);
+                if (part.size() > 2) { outside.push_back(part); }
+                inside = CutPolygon(inside, [&](SurfaceVertex const& v) { return GetLineSide(start, end, side, v.position); }, interpolate);
+                if (inside.size() < 3)
+                    break;
+            }
+            if (inside.size() < 3)
+            {
+                remaining.push_back(polygon); // Not touched
+                continue;
+            }
+            remaining.insert(remaining.end(), outside.begin(), outside.end());
+            if (faces_up) { this->addGrooveSides(inside, groove); }
+        }
+        polygons.swap(remaining);
+    }
+    for (Polygon const& polygon : polygons)
+    {
+        this->addPolygon(polygon, texfit);
+    }
+}
+
+void ProceduralRoad::addPolygon(std::vector<SurfaceVertex> const& polygon, TextureFit texfit)
+{
+    static const float MIN_AREA = 0.0001f;
+
+    const int num_vertices = static_cast<int>(polygon.size());
+    Vector3 area = Vector3::ZERO;
+    for (int i = 2; i < num_vertices; i++)
+    {
+        area += (polygon[i - 1].position - polygon[0].position).crossProduct(polygon[i].position - polygon[0].position) * 0.5f;
+    }
+    if (area.length() < MIN_AREA || vertexcount + num_vertices > static_cast<int>(MAX_VERTEX) || tricount + num_vertices - 2 > static_cast<int>(MAX_TRIS))
+        return;
+
+    const int first_vertex = vertexcount;
+    for (SurfaceVertex const& v : polygon)
+    {
+        vertex[vertexcount] = v.position;
+        tex[vertexcount] = v.texcoord;
+        vertexcount++;
+    }
+    for (int i = 2; i < num_vertices; i++)
+    {
+        tris[tricount * 3] = static_cast<uint16_t>(first_vertex);
+        tris[tricount * 3 + 1] = static_cast<uint16_t>(first_vertex + i - 1);
+        tris[tricount * 3 + 2] = static_cast<uint16_t>(first_vertex + i);
+        tricount++;
+        if (collision)
+        {
+            const int tri_id = App::GetGameContext()->GetTerrain()->GetCollisions()->addCollisionTri(
+                polygon[0].position, polygon[i - 1].position, polygon[i].position, this->getGroundModel(texfit));
+            if (tri_id >= 0) { registeredCollTris.push_back(tri_id); }
+        }
+    }
+}
+
+void ProceduralRoad::addGrooveSides(std::vector<SurfaceVertex> const& polygon, RailGroove const& groove)
+{
+    static const Vector3 DEPTH(0.f, 0.2f, 0.f); // Down to the ballast
+    static const float TOLERANCE = 0.001f;
+    static const float TOP = 0.496f; // Concrete, see `textureFit()`
+    static const float BOTTOM = TOP + DEPTH.y * 0.25f / 4.5f;
+
+    for (size_t i = 0; i < polygon.size(); i++)
+    {
+        SurfaceVertex const& a = polygon[i];
+        SurfaceVertex const& b = polygon[(i + 1) % polygon.size()];
+        for (int side : {0, 2})
+        {
+            Vector2 const& start = groove.corners[side];
+            Vector2 const& end = groove.corners[side + 1];
+            if (std::abs(GetLineSide(start, end, 1.f, a.position)) > TOLERANCE || std::abs(GetLineSide(start, end, 1.f, b.position)) > TOLERANCE
+                || a.position.squaredDistance(b.position) < TOLERANCE * TOLERANCE)
+                continue;
+
+            // The front faces into the groove. Only to look at: the rails are what wheels run against
+            const Vector2 inwards = groove.corners[3 - side] - groove.corners[side];
+            std::vector<SurfaceVertex> wall = {
+                { a.position, Vector2(a.texcoord.x, TOP) }, { b.position, Vector2(b.texcoord.x, TOP) },
+                { b.position - DEPTH, Vector2(b.texcoord.x, BOTTOM) }, { a.position - DEPTH, Vector2(a.texcoord.x, BOTTOM) } };
+            const Vector3 normal = (wall[1].position - wall[0].position).crossProduct(wall[2].position - wall[0].position);
+            if (normal.x * inwards.x + normal.z * inwards.y < 0.f) { std::reverse(wall.begin(), wall.end()); }
+
+            const bool had_collision = collision;
+            collision = false;
+            this->addPolygon(wall, TextureFit::TEXFIT_CONCRETEWALLI);
+            collision = had_collision;
+        }
+    }
+}
+
+ground_model_t* ProceduralRoad::getGroundModel(TextureFit texfit) const
+{
+    if (m_customGroundmodel)
+        return m_customGroundmodel;
+
+    const bool is_tarmac = texfit == TextureFit::TEXFIT_ROAD || texfit == TextureFit::TEXFIT_ROADS1 || texfit == TextureFit::TEXFIT_ROADS2
+        || texfit == TextureFit::TEXFIT_ROADS3 || texfit == TextureFit::TEXFIT_ROADS4;
+    return App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString(is_tarmac ? "asphalt" : "concrete");
+}
+
 void ProceduralRoad::addTexturedQuad(std::array<Vector3, 4> const& p, Vector2 const* texf, TextureFit texfit, bool flip)
 {
+    if (m_grooves)
+    {
+        const SurfaceVertex v[4] = { { p[0], texf[0] }, { p[1], texf[1] }, { p[2], texf[2] }, { p[3], texf[3] } };
+        this->addGroovedTriangle({ v[0], v[1], flip ? v[3] : v[2] }, texfit);
+        this->addGroovedTriangle({ flip ? v[1] : v[0], v[2], v[3] }, texfit);
+        return;
+    }
+
     if (vertexcount + 3 >= MAX_VERTEX || tricount * 3 + 3 + 2 >= MAX_TRIS * 3)
         return;
     //vertexes
@@ -603,15 +782,7 @@ void ProceduralRoad::addTexturedQuad(std::array<Vector3, 4> const& p, Vector2 co
     }
     if (collision)
     {
-        ground_model_t* gm = m_customGroundmodel;
-        if (!gm)
-        {
-            if (texfit == TextureFit::TEXFIT_ROAD || texfit == TextureFit::TEXFIT_ROADS1 || texfit == TextureFit::TEXFIT_ROADS2 || texfit == TextureFit::TEXFIT_ROADS3 || texfit == TextureFit::TEXFIT_ROADS4)
-                gm = App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString("asphalt");
-            else
-                gm = App::GetGameContext()->GetTerrain()->GetCollisions()->getGroundModelByString("concrete");
-        }
-        addCollisionQuad(p[0], p[1], p[2], p[3], gm, flip);
+        addCollisionQuad(p[0], p[1], p[2], p[3], this->getGroundModel(texfit), flip);
     }
     tricount += 2;
     vertexcount += 4;

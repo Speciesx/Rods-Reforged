@@ -34,6 +34,7 @@ namespace RoR {
 
 struct ProceduralBlock;
 struct ProceduralMouth;
+struct RailGroove;
 
 enum class RoadType
 {
@@ -62,6 +63,7 @@ enum class TextureFit
 };
 
 static constexpr const char* PROROAD_DEFAULT_MATERIAL = "road2";
+static constexpr const char* PROROAD_CROSSING_SIGN_MESH = "railcrossing-sign.mesh"; //!< Upright, seen when looking along -Z
 static constexpr const char* PROROAD_MOUTH_MATERIAL = "road2_junction"; //!< Tarmac without lines, see `ProceduralRoad::addMouth()`
 
 // dynamic roads
@@ -77,6 +79,10 @@ public:
     void setDistance(float meters_from_start) { m_distance = meters_from_start; }
     /// Before `addBlock()`: the piece leading to it has no border, edge line and outer strip of tarmac on that side (local -Z, +Z)
     void setOpenSides(bool negative, bool positive) { m_open_sides[0] = negative; m_open_sides[1] = positive; }
+    /// Before `addBlock()`: these are cut out of the piece leading to it. Must stay valid until changed; null = none
+    void setRailGrooves(std::vector<RailGroove> const* grooves) { m_grooves = grooves; }
+    /// Warns of a level crossing. `direction`: in which those drive who should see it
+    void addCrossingSign(Ogre::Vector3 const& position, Ogre::Vector3 const& direction) { m_crossing_signs.push_back({ position, direction }); }
     /// The surface between this road and the main one. `main`: the main road where the mouth begins and ends
     void addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main);
     /// Automatic roads get their type and size from the ground
@@ -102,6 +108,15 @@ private:
     void textureFitContinuous(std::array<Ogre::Vector3, 4> corners, TextureFit texfit, Ogre::Vector2* texc, Ogre::Vector3 pos, float width); //!< See `setDistance()`
     void addTarmac(Ogre::Vector3 const* pts, Ogre::Vector3 const* lpts, Ogre::Vector3 pos, float width); //!< Leaves out the strips at open sides
     void addTexturedQuad(std::array<Ogre::Vector3, 4> const& p, Ogre::Vector2 const* texf, TextureFit texfit, bool flip);
+    struct SurfaceVertex
+    {
+        Ogre::Vector3 position;
+        Ogre::Vector2 texcoord;
+    };
+    void addGroovedTriangle(std::array<SurfaceVertex, 3> const& triangle, TextureFit texfit); //!< Without the grooves, but with their sides
+    void addPolygon(std::vector<SurfaceVertex> const& polygon, TextureFit texfit); //!< Convex
+    void addGrooveSides(std::vector<SurfaceVertex> const& polygon, RailGroove const& groove);
+    ground_model_t* getGroundModel(TextureFit texfit) const;
     /// Turned so that its front faces `direction`
     void addFacingQuad(std::array<Ogre::Vector3, 4> const& p, std::array<Ogre::Vector2, 4> const& texf, TextureFit texfit, Ogre::Vector3 const& direction);
     void addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut);
@@ -131,6 +146,8 @@ private:
     float m_last_distance = -1.f;
     bool m_is_adding_pillar = false;
     bool m_open_sides[2] = {};
+    std::vector<RailGroove> const* m_grooves = nullptr; //!< See `setRailGrooves()`
+    std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> m_crossing_signs; //!< Position, direction
     Ogre::Quaternion lastrot;
     Ogre::SceneNode* snode = nullptr;
     Ogre::Vector3 lastpos;

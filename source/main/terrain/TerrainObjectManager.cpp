@@ -48,6 +48,7 @@
 #include "TObjFileFormat.h"
 #include "Utils.h"
 #include "WriteTextToTexture.h"
+#include "RailTrack.h"
 #include "RTSSManager.h"
 #include "WetSurface.h"
 
@@ -581,6 +582,13 @@ void TerrainObjectManager::destroyObject(const String& instancename)
 
         this->RemoveObjectCollisions(object);
 
+        const auto rail = std::find(m_rails.begin(), m_rails.end(), object);
+        if (rail != m_rails.end())
+        {
+            m_rails.erase(rail);
+            m_are_rails_changed = true;
+        }
+
 #ifdef USE_OPENAL
         for (auto& pair : m_object_sounds)
         {
@@ -865,6 +873,11 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         && m_tobj_cache_active_id != -1 && (instancename.empty() || instancename.compare(0, 5, "auto^") == 0) && !uniquifyMaterial
         && odef->animations.empty() && odef->particle_systems.empty();
     m_editor_objects.push_back(object);
+    if (IsPlainTrack(name))
+    {
+        m_rails.push_back(object);
+        m_are_rails_changed = true;
+    }
 
     if (entity != nullptr && uniquifyMaterial && !instancename.empty())
     {
@@ -1350,6 +1363,55 @@ void TerrainObjectManager::ClearRoads()
     }
 }
 
+std::vector<std::pair<Vector3, Vector3>> TerrainObjectManager::GetRailPlaces() const
+{
+    std::vector<std::pair<Vector3, Vector3>> places;
+    for (TerrainEditorObjectPtr const& rail : m_rails) { places.push_back({ rail->position, rail->rotation }); }
+    return places;
+}
+
+void TerrainObjectManager::RefreshRailTracks()
+{
+    std::vector<RailTrack> tracks;
+    for (TerrainEditorObjectPtr const& rail : m_rails)
+    {
+        tracks.push_back(MakeRailTrack(rail->name, rail->position, CalcObjectOrientation(rail->rotation, /*mode_standard:*/true)));
+    }
+
+    if (App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
+    {
+        std::vector<RailTrack> const& old_tracks = m_procedural_manager->getRailTracks();
+        std::vector<RailTrack> new_tracks;
+        std::copy_if(tracks.begin(), tracks.end(), std::back_inserter(new_tracks),
+            [&old_tracks](RailTrack const& track) { return std::find(old_tracks.begin(), old_tracks.end(), track) == old_tracks.end(); });
+        m_procedural_manager->enableLevelCrossings(new_tracks);
+    }
+    m_procedural_manager->setRailTracks(tracks);
+    m_rail_places = this->GetRailPlaces();
+    m_are_rails_changed = false;
+}
+
+void TerrainObjectManager::UpdateRailTracks(float dt)
+{
+    const float DELAY = 0.1f; // Not while a piece is being moved
+
+    const std::vector<std::pair<Vector3, Vector3>> places = this->GetRailPlaces();
+    if (places != m_rail_places)
+    {
+        m_rail_places = places;
+        m_are_rails_changed = true;
+        m_rails_unchanged_time = 0.f;
+        return;
+    }
+    m_rails_unchanged_time += dt;
+    if (m_are_rails_changed && m_rails_unchanged_time >= DELAY)
+    {
+        App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the collisions
+        this->RefreshRailTracks();
+        m_procedural_manager->updateJunctions();
+    }
+}
+
 void TerrainObjectManager::UpdateRoads(float dt)
 {
     const float DELAY = 0.3f; // Vegetation is slow to build, so not while a road is being dragged
@@ -1365,6 +1427,7 @@ void TerrainObjectManager::UpdateRoads(float dt)
 
 bool TerrainObjectManager::UpdateTerrainObjects(float dt)
 {
+    this->UpdateRailTracks(dt);
     this->UpdateRoads(dt);
 
     for (auto geom : m_paged_geometry)

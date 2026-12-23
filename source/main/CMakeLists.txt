@@ -224,9 +224,11 @@ set(SOURCE_FILES
         system/Console.{h,cpp}
         system/ConsoleCmd.{h,cpp}
         system/CVar.{h,cpp}
+        terrain/LevelCrossing.{h,cpp}
         terrain/ProceduralJunction.{h,cpp}
         terrain/ProceduralManager.{h,cpp}
         terrain/ProceduralRoad.{h,cpp}
+        terrain/RailTrack.{h,cpp}
         terrain/RoadFootprint.{h,cpp}
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}

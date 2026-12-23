@@ -192,6 +192,19 @@ bool TObjParser::ProcessCurrentLine()
         }
         return true;
     }
+    if (strncmp("level_crossings", m_cur_line_trimmed, 15) == 0)
+    {
+        if (m_in_procedural_road)
+        {
+            char valuebuf[100] = {};
+            if (sscanf(m_cur_line_trimmed, "level_crossings %99s", valuebuf) != 1)
+            {
+                LOG(fmt::format("[RoR|TObj] not enough parameters at line '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
+            }
+            m_cur_procedural_obj->level_crossings = Ogre::StringConverter::parseBool(valuebuf, false);
+        }
+        return true;
+    }
     if (strncmp("custom_material", m_cur_line_trimmed, 15) == 0)
     {
         if (m_in_procedural_road)
@@ -638,6 +651,11 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
         std::string cline = fmt::format("    collision_enabled {}\n", procobj->collision_enabled);
         stream->write(cline.c_str(), cline.length());
 
+        if (procobj->level_crossings)
+        {
+            const std::string line = "    level_crossings true\n";
+            stream->write(line.c_str(), line.length());
+        }
         if (!procobj->custom_material.empty())
         {
             const std::string line = fmt::format("    custom_material {}\n", procobj->custom_material);

@@ -62,6 +62,7 @@ namespace ProceduralJunction {
 static const float EDGE_LINE_PART = 0.044f;
 
 float GetLength(std::vector<ProceduralBlock> const& blocks); //!< Horizontally
+ProceduralBlock GetBlockAt(std::vector<ProceduralBlock> const& blocks, float distance); //!< Interpolated
 /// Adds blocks at the given distances (horizontal meters from the first one). Returns the index of each.
 std::vector<int> InsertBlocks(std::vector<ProceduralBlock>& blocks, std::vector<float> const& distances);
 /// Horizontal distance to the centre line, and where that is

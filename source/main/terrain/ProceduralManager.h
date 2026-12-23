@@ -25,6 +25,7 @@
 
 #include "Application.h"
 #include "ProceduralRoad.h"
+#include "RailTrack.h"
 
 namespace RoR {
 
@@ -96,10 +97,12 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     std::string name;
     std::vector<ProceduralPointPtr> points;
     ProceduralRoadPtr road;
-    std::vector<float> built_junctions; //!< Shape of the junctions in the current mesh
+    std::vector<float> built_junctions; //!< Shape of the junctions and level crossings in the current mesh
     int smoothing_num_splits = 0; // 0=off
     bool collision_enabled = true; //!< Generate collision triangles?
     std::string custom_material; //!< If empty, the default material is used.
+    /// Opt-in for roads which don't use `curve_radius`: where they run across rails, those lie in the road. See `LevelCrossing`
+    bool level_crossings = false;
     std::string custom_groundmodel; //!< If empty, the default ground model ("asphalt" for roads, "concrete" for others) is used for collision triangles.
 };
 
@@ -126,6 +129,7 @@ struct ProceduralBlock
 };
 
 struct ProceduralMouth;
+struct LevelCrossing;
 
 class ProceduralManager: public RefCountingObject<ProceduralManager>
 {
@@ -174,8 +178,15 @@ public:
     };
     std::vector<Junction> findJunctions();
 
-    /// Rebuilds the meshes of roads whose junctions changed; to be called after all changes
+    /// Rebuilds the meshes of roads whose junctions or level crossings changed; to be called after all changes
     void updateJunctions();
+
+    /// The rails on the terrain; call `updateJunctions()` afterwards
+    void setRailTracks(std::vector<RailTrack> const& tracks) { m_rail_tracks = tracks; }
+    std::vector<RailTrack> const& getRailTracks() const { return m_rail_tracks; }
+
+    /// Roads which cross these tracks opt in for level crossings
+    void enableLevelCrossings(std::vector<RailTrack> const& tracks);
 
     /// Deletes the road mesh
     void deleteObjectMesh(ProceduralObjectPtr po);
@@ -189,9 +200,11 @@ public:
 private:
 
     void buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions);
-    static std::vector<float> DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions);
+    std::vector<LevelCrossing> findLevelCrossings(ProceduralObjectPtr po, std::vector<Junction> const& junctions) const;
+    static std::vector<float> DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions, std::vector<LevelCrossing> const& crossings);
 
     std::vector<ProceduralObjectPtr> pObjects;
+    std::vector<RailTrack> m_rail_tracks;
     int m_revision = 0;
     Ogre::SceneNode* pGroupingSceneNode = nullptr;
 };

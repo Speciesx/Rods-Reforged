@@ -1171,6 +1171,7 @@ void TerrainRoadBuilder::DeleteSelectedPiece()
         ProceduralObjectPtr second = MakeRoad(back);
         second->custom_material = m_road->custom_material;
         second->custom_groundmodel = m_road->custom_groundmodel;
+        second->level_crossings = m_road->level_crossings;
         AlignPoints(second, 0);
         RoadState nothing = back;
         nothing.points.clear();

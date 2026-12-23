@@ -102,6 +102,7 @@ public:
     void           LoadPredefinedActors();
     bool           HasPredefinedActors() { return m_has_predefined_actors; };
     bool           UpdateTerrainObjects(float dt);
+    void           RefreshRailTracks();  //!< Tells the roads where they run across rails; call `ProceduralManager::updateJunctions()` afterwards
     void           ClearRoads();         //!< Leaves out grass and trees of the .tobj files where procedural roads are
     void           BakeStaticObjects();                     //!< Batches the plain .tobj meshes into StaticGeometry (gfx_static_objects)
     void           UnbakeObject(TerrainEditorObject* obj);  //!< Takes an object out of its batch (it is being moved/destroyed)
@@ -158,6 +159,7 @@ protected:
 
     void           UpdateAnimatedObjects(float dt);
     void           UpdateParticleEffectObjects();
+    void           UpdateRailTracks(float dt); //!< Roads get or lose level crossings after rails were placed, moved or removed
     void           UpdateRoads(float dt); //!< Clears them after they were changed
 
     // Helpers
@@ -219,6 +221,12 @@ protected:
     int            m_road_revision = 0;          //!< `ProceduralManager::getRevision()` when it was last looked at
     int            m_road_footprint_revision = 0; //!< ... when the footprint was made
     float          m_road_unchanged_time = 0.f;
+
+    std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> GetRailPlaces() const; //!< Position, rotation
+    std::vector<TerrainEditorObjectPtr> m_rails; //!< Plain track, also in `m_editor_objects`
+    std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> m_rail_places; //!< When they were last looked at
+    bool           m_are_rails_changed = false;
+    float          m_rails_unchanged_time = 0.f;
 
     struct TreeLayer //!< Painted trees of one mesh
     {

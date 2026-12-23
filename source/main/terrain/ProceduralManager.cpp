@@ -22,6 +22,7 @@
 #include "ProceduralManager.h"
 
 #include "Application.h"
+#include "LevelCrossing.h"
 #include "ProceduralJunction.h"
 #include "ProceduralRoad.h"
 
@@ -552,9 +553,64 @@ std::vector<ProceduralManager::Junction> ProceduralManager::findJunctions()
     return junctions;
 }
 
-std::vector<float> ProceduralManager::DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions)
+/// Made with the terrain editor or enabled there; how older maps look and drive stays as their authors made it
+static bool HasLevelCrossings(ProceduralObjectPtr const& po)
+{
+    return po->level_crossings
+        || std::any_of(po->points.begin(), po->points.end(), [](ProceduralPointPtr const& point) { return point->curve_radius > 0.f; });
+}
+
+std::vector<LevelCrossing> ProceduralManager::findLevelCrossings(ProceduralObjectPtr po, std::vector<Junction> const& junctions) const
+{
+    if (m_rail_tracks.empty() || po->getNumPoints() < 2 || !HasLevelCrossings(po))
+        return {};
+
+    const std::vector<ProceduralBlock> blocks = ComputeResolvedBlocks(po);
+    const float length = ProceduralJunction::GetLength(blocks);
+    std::vector<LevelCrossings::Range> fixed;
+    for (Junction const& junction : junctions)
+    {
+        ProceduralMouth const& mouth = *junction.mouth;
+        if (junction.main == po)
+        {
+            if (mouth.main_start <= mouth.main_end)
+            {
+                fixed.push_back({ mouth.main_start, mouth.main_end });
+            }
+            else // Around the start of a ring
+            {
+                fixed.push_back({ mouth.main_start, length });
+                fixed.push_back({ 0.f, mouth.main_end });
+            }
+        }
+        if (junction.road == po)
+        {
+            fixed.push_back(junction.is_road_start ? LevelCrossings::Range{ 0.f, mouth.road_cut } : LevelCrossings::Range{ length - mouth.road_cut, length });
+        }
+    }
+    if (ProceduralJunction::IsRing(blocks)) // Both ends must fit together
+    {
+        fixed.push_back({ 0.f, 0.f });
+        fixed.push_back({ length, length });
+    }
+    return LevelCrossings::Find(blocks, m_rail_tracks, fixed);
+}
+
+void ProceduralManager::enableLevelCrossings(std::vector<RailTrack> const& tracks)
+{
+    for (ProceduralObjectPtr const& po : pObjects)
+    {
+        if (!HasLevelCrossings(po) && po->getNumPoints() > 1)
+        {
+            po->level_crossings = !LevelCrossings::Find(ComputeResolvedBlocks(po), tracks, {}).empty();
+        }
+    }
+}
+
+std::vector<float> ProceduralManager::DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions, std::vector<LevelCrossing> const& crossings)
 {
     std::vector<float> description;
+    LevelCrossings::Describe(crossings, description);
     for (Junction const& junction : junctions)
     {
         if (junction.main != po && junction.road != po)
@@ -578,7 +634,7 @@ void ProceduralManager::updateJunctions()
     const std::vector<Junction> junctions = this->findJunctions();
     for (ProceduralObjectPtr const& po : pObjects)
     {
-        if (DescribeJunctions(po, junctions) != po->built_junctions)
+        if (DescribeJunctions(po, junctions, this->findLevelCrossings(po, junctions)) != po->built_junctions)
         {
             this->buildMesh(po, junctions);
         }
@@ -616,7 +672,8 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
 
     po->road = new ProceduralRoad(po->custom_groundmodel);
     po->road->setCollisionEnabled(po->collision_enabled);
-    po->built_junctions = DescribeJunctions(po, junctions);
+    const std::vector<LevelCrossing> crossings = this->findLevelCrossings(po, junctions);
+    po->built_junctions = DescribeJunctions(po, junctions, crossings);
 
     std::vector<ProceduralBlock> blocks = ComputeBlocks(po);
     const float length = ProceduralJunction::GetLength(blocks);
@@ -634,6 +691,8 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
             (junction.is_road_start ? road_start : road_end) = junction.is_road_start ? junction.mouth->road_cut : length - junction.mouth->road_cut;
         }
     }
+    const std::vector<float> crossing_cuts = LevelCrossings::GetCuts(crossings);
+    cuts.insert(cuts.end(), crossing_cuts.begin(), crossing_cuts.end());
     if (!cuts.empty() && blocks[0].distance < 0.f) // Cutting a piece would start the texture anew
     {
         float distance = 0.f;
@@ -650,6 +709,14 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
     {
         FitTextureToEnds(blocks, blocks[cut_indices[cut_indices.size() - 2]].distance, blocks[cut_indices.back()].distance, road_start > 0.f, road_end < length);
     }
+    if (!crossings.empty())
+    {
+        for (ProceduralBlock& block : blocks) // While the road is at its own height
+        {
+            ProceduralRoad::ResolveType(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
+        }
+        LevelCrossings::Apply(crossings, blocks);
+    }
 
     static const float TOLERANCE = 0.02f;
     float along = 0.f;
@@ -661,10 +728,17 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
         if (along < road_start - TOLERANCE || along > road_end + TOLERANCE)
             continue;
 
+        const float middle = (previous + along) * 0.5f;
+        std::vector<RailGroove> const* grooves = nullptr;
+        for (LevelCrossing const& crossing : crossings)
+        {
+            if (crossing.Contains(middle)) { grooves = &crossing.grooves; }
+        }
+        po->road->setRailGrooves(grooves);
+
         bool is_open[2] = {}; // Local -Z, +Z
         for (Junction const& junction : junctions)
         {
-            const float middle = (previous + along) * 0.5f;
             if (junction.main == po && junction.mouth->Contains(middle))
             {
                 is_open[junction.mouth->main_side > 0 ? 1 : 0] = true;
@@ -673,6 +747,12 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
         po->road->setOpenSides(is_open[0], is_open[1]);
         po->road->setDistance(block.distance);
         po->road->addBlock(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight, block.pillartype);
+    }
+
+    po->road->setRailGrooves(nullptr);
+    for (LevelCrossing const& crossing : crossings)
+    {
+        for (LevelCrossing::Sign const& sign : crossing.signs) { po->road->addCrossingSign(sign.position, sign.direction); }
     }
 
     for (Junction const& junction : junctions)

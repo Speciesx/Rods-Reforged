@@ -22,6 +22,7 @@
 #include "GameContext.h"
 #include "GfxScene.h"
 #include "ODefFileFormat.h"
+#include "RailTrack.h"
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
 #include "PlatformUtils.h"
@@ -41,45 +42,6 @@ const char* const TerrainObjectPlacer::BUSHES_FOLDER = "Bushes";
 static const float SNAP_DISTANCE = 15.f;
 static const float DELETE_DISTANCE = 15.f;
 static const float RAIL_HEIGHT = 0.4f;   //!< Above the ground, for pieces which don't snap
-
-/// An end of a rail piece in the piece's own frame (the node's local frame: X, Z horizontal)
-struct RailEnd
-{
-    float x, z;
-    float heading; //!< Degrees, outward; 0 is +X, 90 is -Z
-};
-
-/// Ends measured from the meshes of the rail pieces shipped with the game
-static std::map<std::string, std::vector<RailEnd>> const& GetRailTable()
-{
-    static const std::map<std::string, std::vector<RailEnd>> table = []
-    {
-        std::map<std::string, std::vector<RailEnd>> t;
-        for (int length : {1, 5, 10, 50, 100})
-        {
-            const float half = length * 0.5f;
-            t[fmt::format("rail1t{}mstrt", length)] = { {half, 0.f, 0.f}, {-half, 0.f, 180.f} };
-        }
-        t["rail1t5mstrtbuffer"] = { {2.5f, 0.f, 0.f}, {-2.5f, 0.f, 180.f} };
-
-        // Curves: start position, radius and angle
-        struct Curve { const char* name; float start, radius, angle; };
-        for (Curve const& c : { Curve{"rail1t75r10d", 0.f, 75.f, 10.f}, Curve{"rail1t75r45d", 31.07f, 75.f, 45.f},
-                                Curve{"rail1t150r10d", 0.f, 150.f, 10.f}, Curve{"rail1t150r45d", 62.13f, 150.f, 45.f} })
-        {
-            const float rad = Ogre::Math::DegreesToRadians(c.angle);
-            t[c.name] = { {c.start, 0.f, 0.f},
-                          {c.start - c.radius * std::sin(rad), c.radius * (1.f - std::cos(rad)), 180.f + c.angle} };
-        }
-        t["rail1t500r10d"] = { {43.58f, 1.90f, -5.f}, {-43.58f, 1.90f, 185.f} };
-
-        // Turnouts: toe, straight end, diverging end
-        t["rail1tPnt190r634dL"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, 1.83f, 186.34f} };
-        t["rail1tPnt190r634dR"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, -1.83f, 173.66f} };
-        return t;
-    }();
-    return table;
-}
 
 static Ogre::Quaternion YawRotation(float degrees)
 {
@@ -112,7 +74,7 @@ std::vector<std::string> const& TerrainObjectPlacer::GetRailNames()
     static const std::vector<std::string> names = []
     {
         std::vector<std::string> list;
-        for (auto const& pair : GetRailTable()) { list.push_back(pair.first); }
+        for (auto const& pair : GetRailPieces()) { list.push_back(pair.first); }
         return list;
     }();
     return names;
@@ -355,7 +317,7 @@ void TerrainObjectPlacer::Place(Placement const& p)
 
 TerrainObjectPlacer::Placement TerrainObjectPlacer::SnapRail(Vector3 const& cursor) const
 {
-    auto const& table = GetRailTable();
+    auto const& table = GetRailPieces();
     std::vector<RailEnd> const& ends = table.at(rail_name);
     RailEnd const& attach = ends[rail_end % ends.size()];
 
@@ -513,5 +475,5 @@ bool TerrainObjectPlacer::IsMapObject(std::string const& name)
 
 bool TerrainObjectPlacer::IsRail(std::string const& name)
 {
-    return GetRailTable().count(name) > 0;
+    return GetRailPieces().count(name) > 0;
 }

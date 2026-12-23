@@ -1,0 +1,106 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "RailTrack.h"
+
+#include <OgreMath.h>
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace RoR;
+using Ogre::Vector3;
+
+static const char* const BUFFER_STOP = "rail1t5mstrtbuffer";
+
+/// Ends measured from the meshes
+std::map<std::string, std::vector<RailEnd>> const& RoR::GetRailPieces()
+{
+    static const std::map<std::string, std::vector<RailEnd>> table = []
+    {
+        std::map<std::string, std::vector<RailEnd>> t;
+        for (int length : {1, 5, 10, 50, 100})
+        {
+            const float half = length * 0.5f;
+            t[fmt::format("rail1t{}mstrt", length)] = { {half, 0.f, 0.f}, {-half, 0.f, 180.f} };
+        }
+        t[BUFFER_STOP] = { {2.5f, 0.f, 0.f}, {-2.5f, 0.f, 180.f} };
+
+        // Curves: start position, radius and angle
+        struct Curve { const char* name; float start, radius, angle; };
+        for (Curve const& c : { Curve{"rail1t75r10d", 0.f, 75.f, 10.f}, Curve{"rail1t75r45d", 31.07f, 75.f, 45.f},
+                                Curve{"rail1t150r10d", 0.f, 150.f, 10.f}, Curve{"rail1t150r45d", 62.13f, 150.f, 45.f} })
+        {
+            const float rad = Ogre::Math::DegreesToRadians(c.angle);
+            t[c.name] = { {c.start, 0.f, 0.f},
+                          {c.start - c.radius * std::sin(rad), c.radius * (1.f - std::cos(rad)), 180.f + c.angle} };
+        }
+        t["rail1t500r10d"] = { {43.58f, 1.90f, -5.f}, {-43.58f, 1.90f, 185.f} };
+
+        // Turnouts: toe, straight end, diverging end
+        t["rail1tPnt190r634dL"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, 1.83f, 186.34f} };
+        t["rail1tPnt190r634dR"] = { {10.2f, 0.f, 0.f}, {-16.8f, 0.f, 180.f}, {-16.8f, -1.83f, 173.66f} };
+        return t;
+    }();
+    return table;
+}
+
+bool RoR::IsPlainTrack(std::string const& odef_name)
+{
+    const auto found = GetRailPieces().find(odef_name);
+    return found != GetRailPieces().end() && found->second.size() == 2 && odef_name != BUFFER_STOP;
+}
+
+static Vector3 GetDirection(float heading)
+{
+    const float angle = Ogre::Math::DegreesToRadians(heading);
+    return Vector3(std::cos(angle), 0.f, -std::sin(angle));
+}
+
+RailTrack RoR::MakeRailTrack(std::string const& odef_name, Vector3 const& position, Ogre::Quaternion const& orientation)
+{
+    static const float STEP = 1.f; // The rails of the tightest curve are 2 mm beside such a chord
+
+    std::vector<RailEnd> const& ends = GetRailPieces().at(odef_name);
+    const Vector3 start(ends[0].x, 0.f, ends[0].z);
+    const Vector3 end(ends[1].x, 0.f, ends[1].z);
+
+    // All curves are arcs
+    const float turn = Ogre::Math::DegreesToRadians(std::remainder(ends[1].heading - ends[0].heading - 180.f, 360.f));
+    const float chord = start.distance(end);
+    RailTrack track = { start };
+    if (std::abs(turn) > 0.001f)
+    {
+        const float radius = chord * 0.5f / std::sin(std::abs(turn) * 0.5f);
+        const int num_steps = std::max(1, static_cast<int>(std::ceil(radius * std::abs(turn) / STEP)));
+        for (int i = 1; i < num_steps; i++)
+        {
+            const float part = turn * i / num_steps;
+            const float heading = ends[0].heading + 180.f + Ogre::Math::RadiansToDegrees(part * 0.5f);
+            track.push_back(start + GetDirection(heading) * (2.f * radius * std::sin(std::abs(part) * 0.5f)));
+        }
+    }
+    track.push_back(end);
+
+    for (Vector3& point : track)
+    {
+        point = position + orientation * point;
+    }
+    return track;
+}

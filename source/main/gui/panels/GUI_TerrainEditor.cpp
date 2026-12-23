@@ -891,42 +891,48 @@ void TerrainEditorPanel::DrawRailWindow()
     const float em = ImGui::GetFontSize();
     if (this->BeginToolWindow(_LC("TerrainEditor", "Rail kit"), 1.f, 20.f, /*from_right:*/true))
     {
-        const std::pair<const char*, std::string> pieces[] = {
-            {"rail1t10mstrt", _LC("TerrainEditor", "Straight 10 m")},
-            {"rail1t150r10d", _LC("TerrainEditor", "Curve 150 m, 10")},
-            {"rail1tPnt190r634dL", _LC("TerrainEditor", "Switch left")},
-            {"rail1tPnt190r634dR", _LC("TerrainEditor", "Switch right")},
-            {"railplatform1t10m", _LC("TerrainEditor", "Platform")},
-            {"rail1t5mstrtbuffer", _LC("TerrainEditor", "Buffer stop")},
-            {"rail1t1mstrt", _LC("TerrainEditor", "Straight 1 m")},
-            {"rail1t5mstrt", _LC("TerrainEditor", "Straight 5 m")},
-            {"rail1t50mstrt", _LC("TerrainEditor", "Straight 50 m")},
-            {"rail1t100mstrt", _LC("TerrainEditor", "Straight 100 m")},
-            {"rail1t75r10d", _LC("TerrainEditor", "Curve 75 m, 10")},
-            {"rail1t75r45d", _LC("TerrainEditor", "Curve 75 m, 45")},
-            {"rail1t150r45d", _LC("TerrainEditor", "Curve 150 m, 45")},
-            {"rail1t500r10d", _LC("TerrainEditor", "Curve 500 m, 10")} };
+        struct Piece { const char* odef; std::string label; };
+        struct Group { std::string title; std::vector<Piece> pieces; };
+        auto length = [](int meters) { return fmt::format("{} m", meters); };
+        auto curve = [](int radius, int angle) { return fmt::format("R {} m, {}\xC2\xB0", radius, angle); };
+        const Group groups[] = {
+            { _LC("TerrainEditor", "Straight track"), {
+                {"rail1t1mstrt", length(1)}, {"rail1t5mstrt", length(5)}, {"rail1t10mstrt", length(10)},
+                {"rail1t50mstrt", length(50)}, {"rail1t100mstrt", length(100)} } },
+            { _LC("TerrainEditor", "Curves"), {
+                {"rail1t75r10d", curve(75, 10)}, {"rail1t75r45d", curve(75, 45)}, {"rail1t150r10d", curve(150, 10)},
+                {"rail1t150r45d", curve(150, 45)}, {"rail1t500r10d", curve(500, 10)} } },
+            { _LC("TerrainEditor", "Switches"), {
+                {"rail1tPnt190r634dL", _LC("TerrainEditor", "Switch left")}, {"rail1tPnt190r634dR", _LC("TerrainEditor", "Switch right")} } },
+            { _LC("TerrainEditor", "Station and end of track"), {
+                {"railplatform1t10m", _LC("TerrainEditor", "Platform")}, {"rail1t5mstrtbuffer", _LC("TerrainEditor", "Buffer stop")} } } };
 
         ImGui::BeginChild("pieces", ImVec2(0.f, em * 18.f));
         const float width = ColumnWidth(2);
         const bool rails_active = editor->GetMode() == TerrainEditorMode::RAILS;
-        for (int i = 0; i < IM_ARRAYSIZE(pieces); i++)
+        for (Group const& group : groups)
         {
-            if (i % 2 != 0)
-                ImGui::SameLine();
-            const std::string name = pieces[i].first;
-            Ogre::TexturePtr preview;
-            if (ImGui::IsRectVisible(ImVec2(width, em * 6.f)))
-                preview = m_thumbnails.Get(name);
-            if (this->Card(name, pieces[i].second, preview, rails_active && placer.rail_name == name, width, em * 4.5f))
+            ImGui::TextDisabled("%s", group.title.c_str());
+            for (size_t i = 0; i < group.pieces.size(); i++)
             {
-                placer.rail_name = name;
-                editor->SetMode(TerrainEditorMode::RAILS);
+                if (i % 2 != 0)
+                    ImGui::SameLine();
+                const std::string name = group.pieces[i].odef;
+                Ogre::TexturePtr preview;
+                if (ImGui::IsRectVisible(ImVec2(width, em * 6.f)))
+                    preview = m_thumbnails.Get(name);
+                if (this->Card(name, group.pieces[i].label, preview, rails_active && placer.rail_name == name, width, em * 4.5f))
+                {
+                    placer.rail_name = name;
+                    editor->SetMode(TerrainEditorMode::RAILS);
+                }
             }
+            ImGui::Spacing();
         }
         ImGui::EndChild();
 
         ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Snaps to the end of a track"));
+        ImGui::TextDisabled("%s", _LC("TerrainEditor", "Across a road: becomes a level crossing"));
         Slider(_LC("TerrainEditor", "Rotation of a free piece"), "##rail_yaw", placer.yaw, 0.f, 360.f, "%.0f");
         const ImVec2 half(ColumnWidth(2), 0.f);
         if (ImGui::Button(_LC("TerrainEditor", "Mirror"), half))

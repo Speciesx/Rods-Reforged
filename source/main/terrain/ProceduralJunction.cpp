@@ -52,7 +52,7 @@ static ProceduralBlock Interpolate(ProceduralBlock const& a, ProceduralBlock con
     return block;
 }
 
-static ProceduralBlock GetBlockAt(std::vector<ProceduralBlock> const& blocks, float distance)
+ProceduralBlock ProceduralJunction::GetBlockAt(std::vector<ProceduralBlock> const& blocks, float distance)
 {
     float start = 0.f;
     for (size_t i = 1; i < blocks.size(); i++)
@@ -366,10 +366,10 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
     const float main_length = ProceduralJunction::GetLength(main);
 
     const ProceduralJunction::Nearest center = ProceduralJunction::FindNearest(main, road[0].position);
-    const Vector2 main_z = Flat(GetBlockAt(main, center.along).rotation * Vector3::UNIT_Z);
-    const float main_width = GetBlockAt(main, center.along).width;
+    const Vector2 main_z = Flat(ProceduralJunction::GetBlockAt(main, center.along).rotation * Vector3::UNIT_Z);
+    const float main_width = ProceduralJunction::GetBlockAt(main, center.along).width;
     const float reach = std::min(main_width, road_length);
-    const Vector2 leaving = Flat(GetBlockAt(road, reach).position) - Flat(road[0].position);
+    const Vector2 leaving = Flat(ProceduralJunction::GetBlockAt(road, reach).position) - Flat(road[0].position);
     mouth.main_side = leaving.dotProduct(main_z) >= 0.f ? 1 : -1;
     const EdgeLine main_edge(main, mouth.main_side);
 
@@ -388,7 +388,7 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
         corner.road_side = (i == 0) ? 1 : -1;
         auto get_center = [&](float distance)
         {
-            const ProceduralBlock block = GetBlockAt(road, distance);
+            const ProceduralBlock block = ProceduralJunction::GetBlockAt(road, distance);
             return Flat(block.position + block.rotation * Vector3(0.f, 0.f, corner.road_side * (block.width * 0.5f + CORNER_RADIUS)));
         };
         if (main_edge.Measure(get_center(0.f)).distance >= CORNER_RADIUS)
@@ -422,12 +422,12 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
         || mouth.road_cut > road_length - END_CLEARANCE)
         return false;
 
-    const Vector2 road_z = Flat(GetBlockAt(road, mouth.road_cut * 0.5f).rotation * Vector3::UNIT_Z);
+    const Vector2 road_z = Flat(ProceduralJunction::GetBlockAt(road, mouth.road_cut * 0.5f).rotation * Vector3::UNIT_Z);
     if (std::abs(road_z.dotProduct(main_z)) > MIN_ANGLE_SINE)
         return false;
 
     // The edges: along the side road, then around the corner
-    const ProceduralBlock cut = GetBlockAt(road, mouth.road_cut);
+    const ProceduralBlock cut = ProceduralJunction::GetBlockAt(road, mouth.road_cut);
     std::vector<ProceduralBlock> road_end = road; // Only this piece: further away it may pass by here again
     const int cut_index = ProceduralJunction::InsertBlocks(road_end, { mouth.road_cut })[0];
     road_end.resize(std::max(cut_index, 1) + 1);
@@ -440,7 +440,7 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
         for (int step = 0; step <= steps; step++)
         {
             const float distance = Ogre::Math::lerp(mouth.road_cut, corner.road_distance, static_cast<float>(step) / steps);
-            lines[i].push_back(GetTarmacEdge(GetBlockAt(road, distance), corner.road_side));
+            lines[i].push_back(GetTarmacEdge(ProceduralJunction::GetBlockAt(road, distance), corner.road_side));
         }
         const Vector3 from = lines[i].back();
         const Vector2 a = Flat(from) - corner.center;
