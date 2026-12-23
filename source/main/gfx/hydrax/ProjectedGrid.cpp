@@ -213,6 +213,8 @@ namespace Hydrax{namespace Module
 
                 Ogre::SceneNode* mProjectingCamera_snode = RoR::App::GetGfxScene()->GetSceneManager()->getRootSceneNode()->createChildSceneNode();
                 mProjectingCamera_snode->attachObject(mProjectingCamera);
+                // The projector stays upright, or its grid folds over the horizon when the view is tilted sideways
+                mProjectingCamera_snode->setFixedYawAxis(true);
 
 		HydraxLOG(getName() + " created.");
 	}
