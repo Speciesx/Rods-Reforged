@@ -1785,43 +1785,55 @@ bool TerrainObjectManager::RestoreEditorObject(int tobj_cache_id, const std::str
 static const float MIN_TREE_SCALE = 0.01f;
 static const float MAX_TREE_SCALE = 20.f;
 
-TerrainObjectManager::TreeLayer* TerrainObjectManager::GetTreeLayer(std::string const& mesh)
+void TerrainObjectManager::CreatePaintedVegetation()
+{
+    App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::PAGED);
+    const Vector3 size = terrainManager->getMaxTerrainSize();
+    const TBounds bounds(0, 0, size.x, size.z);
+    const float range = terrainManager->getPagedDetailFactor() * Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f);
+    const float batch_range = std::max(10.f, 150.f * range);
+    const float impostor_range = std::max(20.f, 700.f * range);
+
+    // Big pages: fewer batches. But pages which reach much further than the detail level waste triangles
+    const float page_size = (batch_range >= 100.f) ? 100.f : 50.f;
+    m_painted_vegetation = new PagedGeometry(nullptr, page_size, this->getGroupingSceneNode()->createChildSceneNode());
+    m_painted_vegetation->setTempDir(App::sys_cache_dir->getStr() + PATH_SLASH);
+    m_painted_vegetation->setCamera(App::GetCameraManager()->GetCamera());
+    m_painted_vegetation->setInfinite();
+    m_painted_vegetation->setBounds(bounds);
+    m_painted_vegetation->addDetailLevel<BatchPage>(batch_range, 50.f);
+    m_painted_vegetation->addDetailLevel<ImpostorPage>(impostor_range, 50.f);
+
+    m_painted_tree_loader = new TreeLoader2D(m_painted_vegetation, bounds);
+    m_painted_tree_loader->setMinimumScale(MIN_TREE_SCALE); // Range of the stored scale
+    m_painted_tree_loader->setMaximumScale(MAX_TREE_SCALE);
+    m_painted_tree_loader->setHeightFunction(&getTerrainHeight);
+    m_painted_vegetation->setPageLoader(m_painted_tree_loader);
+    m_paged_geometry.push_back(m_painted_vegetation);
+}
+
+Ogre::Entity* TerrainObjectManager::FetchTreeEntity(std::string const& mesh)
 {
     if (App::gfx_vegetation_mode->getEnum<GfxVegetation>() == GfxVegetation::NONE)
         return nullptr; // The trees are still kept and saved
 
-    auto found = m_tree_layers.find(mesh);
-    if (found != m_tree_layers.end())
-        return &found->second;
-
-    App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::PAGED);
-    const Vector3 size = terrainManager->getMaxTerrainSize();
-    TreeLayer layer;
-    layer.entity = App::GetGfxScene()->GetSceneManager()->createEntity(fmt::format("editor_tree_{}", m_tree_layers.size()), mesh);
-
-    layer.geom = new PagedGeometry(nullptr, 50, this->getGroupingSceneNode()->createChildSceneNode());
-    layer.geom->setTempDir(App::sys_cache_dir->getStr() + PATH_SLASH);
-    layer.geom->setCamera(App::GetCameraManager()->GetCamera());
-    layer.geom->setInfinite();
-    layer.geom->setBounds(TBounds(0, 0, size.x, size.z));
-    const float range = terrainManager->getPagedDetailFactor() * Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f);
-    layer.geom->addDetailLevel<BatchPage>(std::max(10.f, 150.f * range), 50.f);
-    layer.geom->addDetailLevel<ImpostorPage>(std::max(20.f, 700.f * range), 50.f);
-
-    layer.loader = new TreeLoader2D(layer.geom, TBounds(0, 0, size.x, size.z));
-    layer.loader->setMinimumScale(MIN_TREE_SCALE); // Range of the stored scale
-    layer.loader->setMaximumScale(MAX_TREE_SCALE);
-    layer.geom->setPageLoader(layer.loader);
-    layer.loader->setHeightFunction(&getTerrainHeight);
-    m_paged_geometry.push_back(layer.geom);
-
-    return &m_tree_layers.insert(std::make_pair(mesh, layer)).first->second;
+    Ogre::Entity* entity = this->GetTreeEntity(mesh);
+    if (entity == nullptr)
+    {
+        if (m_painted_vegetation == nullptr)
+        {
+            this->CreatePaintedVegetation();
+        }
+        entity = App::GetGfxScene()->GetSceneManager()->createEntity(fmt::format("editor_tree_{}", m_tree_entities.size()), mesh);
+        m_tree_entities[mesh] = entity;
+    }
+    return entity;
 }
 
 Ogre::Entity* TerrainObjectManager::GetTreeEntity(std::string const& mesh) const
 {
-    auto found = m_tree_layers.find(mesh);
-    return found != m_tree_layers.end() ? found->second.entity : nullptr;
+    auto found = m_tree_entities.find(mesh);
+    return found != m_tree_entities.end() ? found->second : nullptr;
 }
 
 int TerrainObjectManager::AddPaintedTree(TObjTreeInstance const& tree, int id)
@@ -1836,12 +1848,11 @@ int TerrainObjectManager::AddPaintedTree(TObjTreeInstance const& tree, int id)
 
     try
     {
-        TreeLayer* layer = this->GetTreeLayer(tree.mesh);
-        if (layer)
+        Ogre::Entity* entity = this->FetchTreeEntity(tree.mesh);
+        if (entity != nullptr)
         {
             const Vector3 pos(tree.x, 0.f, tree.z);
-            layer->loader->addTree(layer->entity, pos, Ogre::Degree(tree.yaw), Ogre::Math::Clamp(tree.scale, MIN_TREE_SCALE, MAX_TREE_SCALE));
-            layer->geom->reloadGeometryPage(pos);
+            m_painted_tree_loader->addTree(entity, pos, Ogre::Degree(tree.yaw), Ogre::Math::Clamp(tree.scale, MIN_TREE_SCALE, MAX_TREE_SCALE));
         }
         if (!tree.collision_mesh.empty())
         {
@@ -1863,10 +1874,10 @@ void TerrainObjectManager::RemovePaintedTree(int id)
     if (found == m_painted_trees.end())
         return;
 
-    auto layer = m_tree_layers.find(found->second.def.mesh); // None if the tree isn't shown
-    if (layer != m_tree_layers.end())
+    Ogre::Entity* entity = this->GetTreeEntity(found->second.def.mesh); // None if the tree isn't shown
+    if (entity != nullptr)
     {
-        layer->second.loader->deleteTrees(Vector3(found->second.def.x, 0.f, found->second.def.z), 0.01f); // Not the neighbours: a tree may be moved past them
+        m_painted_tree_loader->deleteTrees(Vector3(found->second.def.x, 0.f, found->second.def.z), 0.01f, entity); // Not the neighbours: a tree may be moved past them
     }
     for (int tri : found->second.collision_tris)
     {

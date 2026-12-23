@@ -229,15 +229,13 @@ protected:
     bool           m_are_rails_changed = false;
     float          m_rails_unchanged_time = 0.f;
 
-    struct TreeLayer //!< Painted trees of one mesh
-    {
-        Forests::PagedGeometry* geom = nullptr;
-        Forests::TreeLoader2D*  loader = nullptr;
-        Ogre::Entity*           entity = nullptr;
-    };
-    TreeLayer*     GetTreeLayer(std::string const& mesh);
-    std::map<std::string, TreeLayer> m_tree_layers;
-    std::map<int, PaintedTree>       m_painted_trees;
+    // All kinds of painted trees are paged together, then those with the same material are drawn at once
+    void           CreatePaintedVegetation();
+    Ogre::Entity*  FetchTreeEntity(std::string const& mesh); //!< Creates it if needed
+    Forests::PagedGeometry*              m_painted_vegetation = nullptr; //!< Also in `m_paged_geometry`
+    Forests::TreeLoader2D*               m_painted_tree_loader = nullptr;
+    std::map<std::string, Ogre::Entity*> m_tree_entities; //!< By mesh
+    std::map<int, PaintedTree>           m_painted_trees;
     int                              m_next_tree_id = 1;
     std::vector<std::pair<Ogre::SceneNode*, Ogre::SceneNode*>> m_paged_detached; //!< (node, parent) while detached
 

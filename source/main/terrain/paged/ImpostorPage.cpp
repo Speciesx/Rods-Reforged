@@ -208,7 +208,8 @@ void ImpostorPage::update()
 	Radian pitch = Math::ATan2(distY, distRelZ);
 
 	Radian yaw;
-	if (distRelZ > m_pPagedGeom->getPageSize() * 3)
+	const Ogre::Real MIN_DISTANCE = 150.f; // Closer, the trees of a page are seen from too different directions
+	if (distRelZ > MIN_DISTANCE)
    {
 		yaw = Math::ATan2(distX, distZ);
 	}

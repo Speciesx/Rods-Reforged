@@ -102,12 +102,20 @@ namespace Forests
 
          // internal fuctions
       private:
+         /// What a submesh has in its buffers. Reading it from the graphics card takes long, so it's done once for all equal trees
+         struct SourceData
+         {
+            std::vector<std::vector<Ogre::uchar>> vertexBuffers;
+            std::vector<Ogre::uchar> indices;
+         };
+         static SourceData _readSource(const Ogre::SubMesh *subMesh);
+
          /// Build vertex of QueuedMesh if it have identity orientation
-         static void _buildIdentiryOrientation(const QueuedMesh &queuedMesh, const Ogre::Vector3 &parentGeomCenter,
+         static void _buildIdentiryOrientation(const QueuedMesh &queuedMesh, const SourceData &source, const Ogre::Vector3 &parentGeomCenter,
             const std::vector<Ogre::VertexDeclaration::VertexElementList> &vertexBufferElements, std::vector<Ogre::uchar*> &vertexBuffers,
             Ogre::VertexData *dst);
          /// Build vertex of QueuedMesh if it have some orientation
-         static void _buildFullTransform(const QueuedMesh &queuedMesh, const Ogre::Vector3 &parentGeomCenter,
+         static void _buildFullTransform(const QueuedMesh &queuedMesh, const SourceData &source, const Ogre::Vector3 &parentGeomCenter,
             const std::vector<Ogre::VertexDeclaration::VertexElementList> &vertexBufferElements, std::vector<Ogre::uchar*> &vertexBuffers,
             Ogre::VertexData *dst);
 

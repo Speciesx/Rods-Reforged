@@ -619,56 +619,44 @@ void BatchedGeometry::SubBatch::build()
    }
 
    //For each queued mesh...
+   std::map<const SubMesh*, SourceData> sources;
    size_t indexOffset = 0;
    for (size_t iMesh = 0, cntMeshes = m_queueMesh.size(); iMesh < cntMeshes; ++iMesh)
    {
       const QueuedMesh &queuedMesh = m_queueMesh[iMesh]; // <-- std::vector
 
+      auto itSource = sources.find(queuedMesh.subMesh);
+      if (itSource == sources.end())
+         itSource = sources.insert(std::make_pair(queuedMesh.subMesh, _readSource(queuedMesh.subMesh))).first;
+      const SourceData &source = itSource->second;
+
       // If orientation identity we can skip many operation in vertex processing
       if (queuedMesh.orientation == Ogre::Quaternion::IDENTITY)
-         _buildIdentiryOrientation(queuedMesh, m_pParentGeom->m_vecCenter, vertexBufferElements, vertexBuffers, m_pVertexData);
+         _buildIdentiryOrientation(queuedMesh, source, m_pParentGeom->m_vecCenter, vertexBufferElements, vertexBuffers, m_pVertexData);
       else
-         _buildFullTransform(queuedMesh, m_pParentGeom->m_vecCenter, vertexBufferElements, vertexBuffers, m_pVertexData);
+         _buildFullTransform(queuedMesh, source, m_pParentGeom->m_vecCenter, vertexBufferElements, vertexBuffers, m_pVertexData);
 
       //Copy mesh index data into the index buffer
       Ogre::IndexData *sourceIndexData = queuedMesh.subMesh->indexData;
 
       if (srcIndexType == HardwareIndexBuffer::IT_32BIT)
       {
-         sourceIndexData->indexBuffer->readData(
-               sourceIndexData->indexStart * sizeof(uint32),
-               sourceIndexData->indexCount * sizeof(uint32), indexBuffer32);
-         uint32 *updateEnd = indexBuffer32 + sourceIndexData->indexCount;
-
-         // add indexOffset
-         while (indexBuffer32 != updateEnd)
-            *indexBuffer32++ += indexOffset;
+         const uint32 *indices = reinterpret_cast<const uint32*>(source.indices.data());
+         for (size_t i = 0; i < sourceIndexData->indexCount; ++i)
+            *indexBuffer32++ = static_cast<uint32>(indices[i] + indexOffset);
       }
       else
       {
+         const uint16 *indices = reinterpret_cast<const uint16*>(source.indices.data());
          if (destIndexType == HardwareIndexBuffer::IT_32BIT)
          {
-            //-- Convert 16 bit to 32 bit indices --
-            std::vector<uint16> tmp(sourceIndexData->indexCount);
-            //Lock the input buffer
-            sourceIndexData->indexBuffer->readData(sourceIndexData->indexStart * sizeof(uint16), tmp.size() * sizeof(uint16), tmp.data());
-            uint16 *source = tmp.data();
-            uint16 *sourceEnd = source + sourceIndexData->indexCount;
-
-            //And copy it to the output buffer
-            while (source != sourceEnd)
-               *indexBuffer32++ = (*source++ + indexOffset);
+            for (size_t i = 0; i < sourceIndexData->indexCount; ++i)
+               *indexBuffer32++ = static_cast<uint32>(indices[i] + indexOffset);
          }
          else
          {
-            sourceIndexData->indexBuffer->readData(
-                sourceIndexData->indexStart * sizeof(uint16),
-                sourceIndexData->indexCount * sizeof(uint16), indexBuffer16);
-            uint16 *updateEnd = indexBuffer16 + sourceIndexData->indexCount;
-
-            // add indexOffset
-            while (indexBuffer16 != updateEnd)
-               *indexBuffer16++ += indexOffset;
+            for (size_t i = 0; i < sourceIndexData->indexCount; ++i)
+               *indexBuffer16++ = static_cast<uint16>(indices[i] + indexOffset);
          }
       }
       indexOffset += queuedMesh.subMesh->vertexData->vertexCount; // Increment the index offset
@@ -687,7 +675,29 @@ void BatchedGeometry::SubBatch::build()
 
 //-----------------------------------------------------------------------------
 ///
+BatchedGeometry::SubBatch::SourceData BatchedGeometry::SubBatch::_readSource(const SubMesh *subMesh)
+{
+   SourceData source;
+   const VertexBufferBinding *binding = subMesh->vertexData->vertexBufferBinding;
+   for (unsigned short i = 0; i < binding->getBufferCount(); ++i)
+   {
+      const HardwareVertexBufferSharedPtr &buffer = binding->getBuffer(i);
+      source.vertexBuffers.emplace_back(buffer->getSizeInBytes());
+      buffer->readData(0, buffer->getSizeInBytes(), source.vertexBuffers.back().data());
+   }
+
+   const IndexData *indexData = subMesh->indexData;
+   const size_t indexSize = indexData->indexBuffer->getIndexSize();
+   source.indices.resize(indexData->indexCount * indexSize);
+   indexData->indexBuffer->readData(indexData->indexStart * indexSize, source.indices.size(), source.indices.data());
+   return source;
+}
+
+
+//-----------------------------------------------------------------------------
+///
 void BatchedGeometry::SubBatch::_buildIdentiryOrientation(const QueuedMesh &queuedMesh,
+                                                          const SourceData &source,
                                                           const Ogre::Vector3 &parentGeomCenter,
                                                           const std::vector<VertexDeclaration::VertexElementList> &vertexBufferElements,
                                                           std::vector<Ogre::uchar*> &vertexBuffers,
@@ -700,8 +710,6 @@ void BatchedGeometry::SubBatch::_buildIdentiryOrientation(const QueuedMesh &queu
    VertexBufferBinding *sourceBinds = sourceVertexData->vertexBufferBinding;
    VertexBufferBinding *destBinds = dstVertexData->vertexBufferBinding;
 
-   std::vector<uchar> shadowBuf;
-
    // For each vertex buffer
    for (unsigned short ibuffer = 0, bufCnt = destBinds->getBufferCount(); ibuffer < bufCnt; ++ibuffer)
    {
@@ -710,9 +718,7 @@ void BatchedGeometry::SubBatch::_buildIdentiryOrientation(const QueuedMesh &queu
          //Lock the input buffer
          const HardwareVertexBufferSharedPtr &sourceBuffer = sourceBinds->getBuffer(ibuffer);
 
-         shadowBuf.resize(sourceBuffer->getSizeInBytes());
-         sourceBuffer->readData(0, sourceBuffer->getSizeInBytes(), shadowBuf.data());
-         uchar *sourceBase = shadowBuf.data();
+         uchar *sourceBase = const_cast<uchar*>(source.vertexBuffers[ibuffer].data()); // baseVertexPointerToElement() wants it like this
 
          uchar *destBase = vertexBuffers[ibuffer]; //Get the locked output buffer
 
@@ -814,6 +820,7 @@ void BatchedGeometry::SubBatch::_buildIdentiryOrientation(const QueuedMesh &queu
 //-----------------------------------------------------------------------------
 ///
 void BatchedGeometry::SubBatch::_buildFullTransform(const QueuedMesh &queuedMesh,
+                                                    const SourceData &source,
                                                     const Ogre::Vector3 &parentGeomCenter,
                                                     const std::vector<VertexDeclaration::VertexElementList> &vertexBufferElements,
                                                     std::vector<Ogre::uchar*> &vertexBuffers,
@@ -831,8 +838,6 @@ void BatchedGeometry::SubBatch::_buildFullTransform(const QueuedMesh &queuedMesh
    VertexBufferBinding *sourceBinds = sourceVertexData->vertexBufferBinding;
    VertexBufferBinding *destBinds = dstVertexData->vertexBufferBinding;
 
-   std::vector<uchar> shadowBuf;
-
    // For each vertex buffer
    for (unsigned short ibuffer = 0, bufCnt = destBinds->getBufferCount(); ibuffer < bufCnt; ++ibuffer)
    {
@@ -840,9 +845,7 @@ void BatchedGeometry::SubBatch::_buildFullTransform(const QueuedMesh &queuedMesh
       {
          //Lock the input buffer
          const HardwareVertexBufferSharedPtr &sourceBuffer = sourceBinds->getBuffer(ibuffer);
-         shadowBuf.resize(sourceBuffer->getSizeInBytes());
-         sourceBuffer->readData(0, sourceBuffer->getSizeInBytes(), shadowBuf.data());
-         uchar *sourceBase = shadowBuf.data();
+         uchar *sourceBase = const_cast<uchar*>(source.vertexBuffers[ibuffer].data()); // baseVertexPointerToElement() wants it like this
 
          //Get the locked output buffer
          uchar *destBase = vertexBuffers[ibuffer];
