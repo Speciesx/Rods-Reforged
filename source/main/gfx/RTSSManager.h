@@ -49,6 +49,24 @@ public:
 
     /// The light direction on a fine angular grid, so the shadow maps don't shimmer while the sun moves
     static Ogre::Vector3 SnapShadowDirection(const Ogre::Vector3& light_dir);
+
+private:
+    // Distant cascades contain nearly the whole scene, but hardly change from one frame to the next. They take turns:
+    // the others keep their shadow map, together with the camera it was drawn with. The map covers some more than needed,
+    // so that the view can move on in the meantime; if it moves too far, the cascade is drawn at once.
+    static constexpr float DISTANT_CASCADE = 50.f; //!< Meters, where such a cascade starts at least
+    static constexpr float MARGIN = 0.05f;         //!< Of the radius
+    static const int       TURNS = 2;              //!< Drawn in every second frame
+
+    struct Cascade //!< As it was drawn
+    {
+        const Ogre::Camera* view = nullptr;
+        unsigned long       frame = 0;
+        Ogre::Real          radius = 0.f;
+        Ogre::Vector3       center = Ogre::Vector3::ZERO;
+        Ogre::Matrix3       rotation = Ogre::Matrix3::IDENTITY;
+    };
+    mutable std::vector<Cascade> m_cascades; //!< OGRE only has a const function for this
 };
 
 class RTSSManager

@@ -400,6 +400,7 @@ void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const C
     // Ogre::PSSMShadowCameraSetup::getShadowCamera(), changed to fixed-size cascades snapped to whole texels
     if (light->getType() != Light::LT_DIRECTIONAL)
     {
+        texCam->getViewport()->setAutoUpdated(true);
         DefaultShadowCameraSetup::getShadowCamera(sm, cam, vp, light, texCam, iteration);
         return;
     }
@@ -423,9 +424,22 @@ void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const C
     Real z = (farDist * farDist - nearDist * nearDist + kFar - kNear) / (2.f * (farDist - nearDist));
     z = Math::Clamp(z, nearDist, farDist);
     Real radius = Math::Sqrt(std::max((farDist - z) * (farDist - z) + kFar, (z - nearDist) * (z - nearDist) + kNear));
-    radius = Math::Ceil(radius * 16.f) / 16.f; // quantized against float noise
+    const bool isDistant = splits[iteration] >= DISTANT_CASCADE;
+    const Real margin = isDistant ? radius * MARGIN : 0.f;
+    radius = Math::Ceil((radius + margin) * 16.f) / 16.f; // quantized against float noise
 
     Vector3 center = cam->getDerivedPosition() + cam->getDerivedDirection() * z;
+
+    if (m_cascades.size() <= iteration)
+    {
+        m_cascades.resize(iteration + 1);
+    }
+    Cascade& cascade = m_cascades[iteration];
+    const unsigned long frame = Root::getSingleton().getNextFrameNumber();
+    const bool isKept = isDistant && cascade.view == cam && cascade.radius == radius
+        && frame - cascade.frame < TURNS && (frame + iteration) % TURNS != 0
+        && center.distance(cascade.center) < 0.9f * margin; // The centre is snapped to texels below
+    texCam->getViewport()->setAutoUpdated(!isKept);
 
     // Light space; the shadow camera looks along the light direction - snapped to a fine angular grid. Every
     // change of the direction turns the shadow map's texel grid, which makes all shadow edges shimmer; the sun moves
@@ -433,7 +447,7 @@ void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const C
     // invisible amount now and then (0.05 deg: 3 cm at the end of a 40 m long shadow).
     const Vector3 dir = SnapShadowDirection(light->getDerivedDirection());
     const Vector3 up = (Math::Abs(dir.dotProduct(Vector3::UNIT_Y)) > 0.99f) ? Vector3::UNIT_Z : Vector3::UNIT_Y;
-    const Matrix3 rot = Math::lookRotation(-dir, up);
+    Matrix3 rot = Math::lookRotation(-dir, up);
 
     // Snap the centre to whole shadow texels in light space: texels don't crawl over the ground as the camera moves
     const auto& configs = sm->getShadowTextureConfigList();
@@ -444,6 +458,20 @@ void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const C
     ls.y = Math::Floor(ls.y / texel) * texel;
     center = rot * ls;
 
+    if (isKept)
+    {
+        center = cascade.center;
+        rot = cascade.rotation;
+    }
+    else
+    {
+        cascade.view = cam;
+        cascade.frame = frame;
+        cascade.radius = radius;
+        cascade.center = center;
+        cascade.rotation = rot;
+    }
+
     // Move the camera back towards the light, so casters outside the slice (hills, buildings) still cast into it
     const Real backoff = radius + 500.f;
 
@@ -453,7 +481,7 @@ void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const C
     texCam->setOrthoWindow(2.f * radius, 2.f * radius);
     texCam->setNearClipDistance(1.f);
     texCam->setFarClipDistance(backoff + radius);
-    texCam->getParentNode()->setPosition(center - dir * backoff);
+    texCam->getParentNode()->setPosition(center + rot.GetColumn(2) * backoff); // It looks along -Z
     texCam->getParentNode()->setOrientation(rot);
 
     // OGRE finds the casters with a separate culling camera sharing texCam's node. DefaultShadowCameraSetup gives it
