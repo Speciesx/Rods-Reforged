@@ -47,6 +47,7 @@ namespace RoR {
 /// - Drops that hit a surface near the camera create a short ripple/splash.
 /// - Amount and type follow the intensity and texture of SkyX::PrecipitationController, slant follows the VClouds wind,
 ///   colour follows the current light (dark at night).
+/// Falling snow: see `Snowflakes`.
 /// It complements the flat screen-space precipitation of the controller. Textures and materials are created in code,
 /// so no extra resource files are needed.
 class SkyXRainParticles
@@ -64,6 +65,9 @@ public:
 
     /// False if the rain could not be created (see RoR.log)
     bool IsAvailable() const { return m_rain_set != nullptr; }
+
+    /// m/s, how fast the clouds' wind carries drops and flakes along
+    static Ogre::Vector3 GetWindDrift(SkyX::SkyX* skyx);
 
     void SetEnabled(bool enabled) { m_enabled = enabled; }
     bool IsEnabled() const { return m_enabled; }

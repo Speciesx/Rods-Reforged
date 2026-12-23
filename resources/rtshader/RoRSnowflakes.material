@@ -1,0 +1,58 @@
+// Falling snow. See `Snowflakes`, which sets the textures and the parameters without `auto`.
+
+vertex_program RoR/Snowflakes_VP glsl hlsl glslang
+{
+    source RoRSnowflakes_vp.glsl
+    target vs_4_0
+
+    default_params
+    {
+        param_named_auto view view_matrix
+        param_named_auto proj projection_matrix
+        param_named_auto camera camera_position
+        param_named_auto viewport viewport_size
+        param_named_auto fogParams fog_params
+        param_named_auto lightPosition light_position_array 8
+        param_named_auto lightDirection light_direction_array 8
+        param_named_auto lightColour light_diffuse_colour_array 8
+        param_named_auto lightAttenuation light_attenuation_array 8
+        param_named_auto lightSpot spotlight_params_array 8
+    }
+}
+
+fragment_program RoR/Snowflakes_FP glsl hlsl glslang
+{
+    source RoRSnowflakes_fp.glsl
+    target ps_4_0
+}
+
+sampler RoR/Snowflakes/HeightSampler
+{
+    tex_address_mode clamp
+    filtering none
+}
+
+material RoR/Snowflakes
+{
+    receive_shadows off
+    technique
+    {
+        pass
+        {
+            lighting off
+            cull_hardware none
+            scene_blend alpha_blend
+            depth_write off
+            vertex_program_ref RoR/Snowflakes_VP {}
+            fragment_program_ref RoR/Snowflakes_FP {}
+            texture_unit RainShelter
+            {
+                sampler_ref RoR/Snowflakes/HeightSampler
+            }
+            texture_unit VehicleHeights
+            {
+                sampler_ref RoR/Snowflakes/HeightSampler
+            }
+        }
+    }
+}

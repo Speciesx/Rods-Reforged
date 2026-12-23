@@ -34,6 +34,7 @@
 #include "SceneSnow.h"
 #include "SkyLight.h"
 #include "SkyXRainParticles.h"
+#include "Snowflakes.h"
 #include "SkyXWeatherAudio.h"
 #include "SnowTracks.h"
 #include "Terrain.h"
@@ -134,6 +135,7 @@ SkyXManager::SkyXManager(Ogre::String configFile)
 
 	mWeatherAudio.reset(new SkyXWeatherAudio(mSkyX));
 	mRainParticles.reset(new SkyXRainParticles(mSkyX, App::GetGfxScene()->GetSceneManager()));
+	mSnowflakes.reset(new Snowflakes(App::GetGfxScene()->GetSceneManager()));
 
 	// The terrain loads before the first update(): its survey map texture and light map need the sky's light already
 	this->UpdateSceneLight();
@@ -154,6 +156,7 @@ SkyXManager::~SkyXManager()
     this->UpdateUnderwaterView(false);
     mWeatherAudio.reset();
     mRainParticles.reset();
+    mSnowflakes.reset();
 
     // Removes the precipitation compositor from the (persistent) viewport
     mSkyX->detachViewport(RoR::App::GetAppContext()->GetViewport());
@@ -206,7 +209,6 @@ bool SkyXManager::update(float dt, float audio_dt)
 	this->UpdateUnderwaterView(camUnderwater);
 	if (!mUwActive)
 		this->UpdateAltitudeFog(camPos);
-	mSkyX->getPrecipitationController()->setScreenEffectShelter(mRainParticles->GetShelter());
 
 	this->UpdateGroundWater(audio_dt < 0.f ? dt : audio_dt);
 	mWaterForShaders = Ogre::Vector4(mGroundWetness, mPuddles, NO_SEA, 0.1f);
@@ -217,6 +219,10 @@ bool SkyXManager::update(float dt, float audio_dt)
 		mWaterForShaders.z = water->GetStaticWaterHeight();
 		mWaterForShaders.w = WET_SHORE + 0.6f * Ogre::Math::Clamp(water->GetHydraxMaxWaveAmplitude(), 0.f, 1.5f);
 	}
+	this->UpdateSnowflakes(audio_dt < 0.f ? dt : audio_dt, camPos);
+	// Snowflakes are everywhere where they should be, they need no layer on the screen
+	mSkyX->getPrecipitationController()->setScreenEffectEnabled(mSnowfall <= 0.f || !Snowflakes::IsSupported() || !mSnowflakes->IsEnabled());
+	mSkyX->getPrecipitationController()->setScreenEffectShelter(mRainParticles->GetShelter());
 	if (mSnowTracks != nullptr)
 	{
 		const float SECONDS_TO_FILL_TRACKS = 120.f; // In heavy snowfall
@@ -266,6 +272,24 @@ SnowTracks& SkyXManager::GetSnowTracks()
 	return *mSnowTracks;
 }
 
+void SkyXManager::UpdateSnowflakes(float dt, Ogre::Vector3 const& camera_position)
+{
+	const std::string texture = mSkyX->getPrecipitationController()->getTextureName();
+	Snowflakes::Kind kind;
+	if (texture.find("snowgrains") != std::string::npos)
+	{
+		kind.size = 0.6f;
+		kind.fall_speed = 2.2f;
+	}
+	else if (texture.find("icecrystals") != std::string::npos)
+	{
+		kind.size = 0.45f;
+		kind.fall_speed = 0.6f;
+	}
+	mSnowflakes->Update(dt, camera_position, mSnowfall, kind, SkyXRainParticles::GetWindDrift(mSkyX), mSkyLightColour,
+		mWaterForShaders.z, (mSnowfall > 0.f && Snowflakes::IsSupported()) ? &this->GetRainShelter() : nullptr);
+}
+
 void SkyXManager::MarkWeatherTexturesUsed()
 {
 	this->GetSkyLight().MarkUsed();
@@ -275,11 +299,16 @@ void SkyXManager::MarkWeatherTexturesUsed()
 	}
 }
 
+bool SkyXManager::IsSnow(std::string const& precipitation_texture)
+{
+	return precipitation_texture.find("snow") != std::string::npos || precipitation_texture.find("icecrystals") != std::string::npos;
+}
+
 void SkyXManager::UpdateGroundWater(float dt)
 {
 	SkyX::PrecipitationController* prec = mSkyX->getPrecipitationController();
 	const std::string texture = prec->getTextureName();
-	const bool is_frozen = texture.find("snow") != std::string::npos || texture.find("icecrystals") != std::string::npos;
+	const bool is_frozen = IsSnow(texture);
 	const float intensity = Ogre::Math::Clamp(prec->getIntensity(), 0.f, 1.f);
 	mRainfall = is_frozen ? 0.f : intensity;
 	mSnowfall = is_frozen ? intensity : 0.f;
@@ -669,6 +698,8 @@ void SkyXManager::ResetToMapDefaults()
 	mRainParticles->SetEnabled(true);
 	mRainParticles->SetSplashesEnabled(true);
 	mRainParticles->SetDensity(1.f);
+	mSnowflakes->SetEnabled(true);
+	mSnowflakes->SetDensity(1.f);
 	mSkyX->getPrecipitationController()->setScreenEffectScale(0.5f);
 	mBasicController->setMoonPhase(d.moonPhase);
 	Ogre::Vector3 t = mBasicController->getTime();

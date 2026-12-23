@@ -29,6 +29,7 @@
 #include "Language.h"
 #include "SkyXManager.h"
 #include "SkyXRainParticles.h"
+#include "Snowflakes.h"
 #include "SkyXWeatherAudio.h"
 #include "Terrain.h"
 
@@ -706,7 +707,23 @@ void SkyControlsPanel::Draw()
 
             // 3D rain streaks around the camera + strength of the flat screen-space layer
             SkyXRainParticles* rain3d = (skyx_mgr != nullptr) ? skyx_mgr->GetRainParticles() : nullptr;
-            if (rain3d != nullptr && !rain3d->IsAvailable())
+            const bool is_snow = skyx_mgr != nullptr && Snowflakes::IsSupported() && prec != nullptr
+                && SkyXManager::IsSnow(prec->getTextureName());
+            if (is_snow)
+            {
+                Snowflakes& snowflakes = skyx_mgr->GetSnowflakes();
+                bool flakes_on = snowflakes.IsEnabled();
+                if (ImGui::Checkbox(_LC("SkySettings", "3D snowflakes"), &flakes_on))
+                {
+                    snowflakes.SetEnabled(flakes_on);
+                }
+                float density_pct = snowflakes.GetDensity() * 100.f;
+                if (ImGui::SliderFloat(_LC("SkySettings", "Snowflake density:"), &density_pct, 10.f, Snowflakes::MAX_DENSITY * 100.f, "%.0f %%"))
+                {
+                    snowflakes.SetDensity(density_pct / 100.f);
+                }
+            }
+            else if (rain3d != nullptr && !rain3d->IsAvailable())
             {
                 ImGui::TextDisabled("%s", _LC("SkySettings", "(3D raindrops unavailable, see RoR.log)"));
             }
@@ -728,7 +745,7 @@ void SkyControlsPanel::Draw()
                     rain3d->SetDensity(density_pct / 100.f);
                 }
             }
-            if (prec != nullptr)
+            if (prec != nullptr && !(is_snow && skyx_mgr->GetSnowflakes().IsEnabled()))
             {
                 float screen_pct = prec->getScreenEffectScale() * 100.f;
                 if (ImGui::SliderFloat(_LC("SkySettings", "Screen rain layer:"), &screen_pct, 0.f, 100.f, "%.0f %%"))

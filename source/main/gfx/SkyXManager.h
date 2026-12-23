@@ -32,6 +32,7 @@ namespace RoR {
 
 class RainShelter;
 class SkyLight;
+class Snowflakes;
 class SnowTracks;
 class SkyXWeatherAudio;
 class SkyXRainParticles;
@@ -54,6 +55,8 @@ public:
 
 	SkyXWeatherAudio* GetWeatherAudio() { return mWeatherAudio.get(); }
 	SkyXRainParticles* GetRainParticles() { return mRainParticles.get(); }
+
+	Snowflakes& GetSnowflakes() { return *mSnowflakes; }
 
 	bool InitLight();
 
@@ -136,6 +139,7 @@ public:
 	static constexpr float MAX_SNOW_HEIGHT = 0.25f; //!< Meters. Deeper tracks don't look good
 	/// Meters, of the untouched snow. The ground of the physics stays where it is.
 	float GetSnowHeight() const { return mLyingSnow * Ogre::Math::Clamp(App::sim_snow_height->getFloat(), 0.f, MAX_SNOW_HEIGHT); }
+	static bool IsSnow(std::string const& precipitation_texture); //!< The kinds which stay on the ground
 	float GetRainfall() const { return mRainfall; } //!< 0 - 1
 	float GetSnowfall() const { return mSnowfall; } //!< 0 - 1
 	/// If not automatic, the ground stays as it is.
@@ -188,6 +192,10 @@ protected:
 
 	/// 3D rain streaks around the camera
 	std::unique_ptr<SkyXRainParticles> mRainParticles;
+
+	/// The same for snow
+	std::unique_ptr<Snowflakes> mSnowflakes;
+	void UpdateSnowflakes(float dt, Ogre::Vector3 const& camera_position);
 
     int mLastHour = 0;
 

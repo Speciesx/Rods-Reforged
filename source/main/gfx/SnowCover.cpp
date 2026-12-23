@@ -263,7 +263,7 @@ void SnowCover::RemovePasses()
 }
 
 void SnowCover::Update(float dt, float amount, Vector3 const& position, Quaternion const& orientation, AxisAlignedBox const& bounds,
-    Vector3 const& camera_position)
+    Vector3 const& camera_position, bool needs_map)
 {
     if (!WetSurface::IsSupported())
         return;
@@ -271,7 +271,8 @@ void SnowCover::Update(float dt, float amount, Vector3 const& position, Quaterni
     if (amount <= 0.f)
     {
         if (m_has_passes) { this->RemovePasses(); }
-        return;
+        if (!needs_map)
+            return;
     }
     if (!bounds.isFinite() || !IsFiniteVector(bounds.getCenter()) || !IsFiniteVector(position) || !IsFiniteFloat(orientation.Norm()))
         return;
@@ -282,7 +283,7 @@ void SnowCover::Update(float dt, float amount, Vector3 const& position, Quaterni
         m_state->map = m_map->GetTexture();
         m_time = INTERVAL;
     }
-    if (!m_has_passes)
+    if (amount > 0.f && !m_has_passes)
     {
         this->AddPasses();
         m_time = INTERVAL;

@@ -48,6 +48,7 @@ namespace SkyX // Ported to SkyX by ohlidalp
         float mWindSpeedMultiplier = 0.02f;
         float mScreenEffectScale = 0.5f;
         float mScreenEffectShelter = 0.f;
+        bool mScreenEffectEnabled = true;
 
 		float mIntensity;
 		float mSpeed;
@@ -122,6 +123,9 @@ namespace SkyX // Ported to SkyX by ohlidalp
         /// 0..1: how sheltered the camera is (inside a vehicle, under a roof). The screen-space layer is faded out accordingly,
         /// since it is drawn over everything and can not be shielded by geometry.
         void setScreenEffectShelter(float value) { mScreenEffectShelter = value; }
+
+        /// The sounds stay
+        void setScreenEffectEnabled(bool value) { mScreenEffectEnabled = value; }
 
         /** Automatically scale camera speed.
          *

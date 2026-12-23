@@ -348,8 +348,8 @@ namespace SkyX // Ported to SkyX by ohlidalp
     }
 
     bool PrecipitationInstance::shouldBeEnabled () const {
-        return mParent->getAutoDisableThreshold () < 0 ||
-               mParent->getIntensity () * mParent->mScreenEffectScale > mParent->getAutoDisableThreshold ();
+        return mParent->mScreenEffectEnabled && (mParent->getAutoDisableThreshold () < 0 ||
+               mParent->getIntensity () * mParent->mScreenEffectScale > mParent->getAutoDisableThreshold ());
     }
 
     void PrecipitationInstance::_update ()

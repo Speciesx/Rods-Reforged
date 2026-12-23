@@ -51,8 +51,9 @@ public:
     /// Call it when the entities have their shape for this frame
     /// @param amount 0 - 1
     /// @param bounds World coordinates
+    /// @param needs_map Also without snow on the vehicle, see `GetState()`
     void Update(float dt, float amount, Ogre::Vector3 const& position, Ogre::Quaternion const& orientation, Ogre::AxisAlignedBox const& bounds,
-        Ogre::Vector3 const& camera_position);
+        Ogre::Vector3 const& camera_position, bool needs_map);
 
     /// Read by the shaders
     struct State
@@ -63,6 +64,8 @@ public:
         Ogre::Affine3    world_to_vehicle = Ogre::Affine3::IDENTITY;
         Ogre::TexturePtr map;
     };
+
+    State const& GetState() const { return *m_state; } //!< The map is that of the last `Update()` which needed it
 
 private:
     static const int PIXELS = 512;               //!< See COVER_PIXELS in RoRLib_SnowCover.glsl

@@ -26,6 +26,7 @@
 #include "GameContext.h"
 #include "GfxActor.h"
 #include "GfxScene.h"
+#include "SkyXManager.h"
 #include "Terrain.h"
 
 #include "gfx/skyx/VClouds/VClouds.h"
@@ -334,6 +335,17 @@ void SkyXRainParticles::AddSplash(const Drop& d)
     s.active = true;
 }
 
+Ogre::Vector3 SkyXRainParticles::GetWindDrift(SkyX::SkyX* skyx)
+{
+    SkyX::VCloudsManager* vcm = skyx->getVCloudsManager();
+    if (vcm == nullptr || !vcm->isCreated() || vcm->getVClouds() == nullptr)
+        return Ogre::Vector3::ZERO;
+
+    const Ogre::Vector3 wd = vcm->getVClouds()->getPrecipitationWindDirectionV3() * -1.f;
+    const float strength = std::min(std::max(vcm->getWindSpeed() / 200.f, 0.f), 1.f);
+    return Ogre::Vector3(wd.x, 0.f, wd.z) * (strength * MAX_WIND_DRIFT);
+}
+
 void SkyXRainParticles::SetActive(bool active)
 {
     if (active == m_active)
@@ -395,7 +407,7 @@ void SkyXRainParticles::Update(float dt, const Ogre::Vector3& cam_pos, const Ogr
     SkyX::PrecipitationController* prec = m_skyx->getPrecipitationController();
     const std::string tex = prec->getTextureName();
     float type_factor = 1.f;
-    if (tex.find("snow") != std::string::npos)
+    if (SkyXManager::IsSnow(tex))
         type_factor = 0.f;
     else if (tex.find("drizzle") != std::string::npos)
         type_factor = 0.45f;
@@ -439,14 +451,7 @@ void SkyXRainParticles::Update(float dt, const Ogre::Vector3& cam_pos, const Ogr
     m_water_height = m_has_water ? terrain->getWaterHeight() : 0.f;
 
     // --- Wind slant (same wind as the screen-space precipitation) ---
-    Ogre::Vector3 drift = Ogre::Vector3::ZERO;
-    SkyX::VCloudsManager* vcm = m_skyx->getVCloudsManager();
-    if (vcm != nullptr && vcm->isCreated() && vcm->getVClouds() != nullptr)
-    {
-        const Ogre::Vector3 wd = vcm->getVClouds()->getPrecipitationWindDirectionV3() * -1.f;
-        const float strength = std::min(std::max(vcm->getWindSpeed() / 200.f, 0.f), 1.f);
-        drift = Ogre::Vector3(wd.x, 0.f, wd.z) * (strength * MAX_WIND_DRIFT);
-    }
+    const Ogre::Vector3 drift = GetWindDrift(m_skyx);
     m_drift = drift;
     m_velocity = Ogre::Vector3(drift.x, -FALL_SPEED, drift.z);
     m_dir = m_velocity.normalisedCopy();

@@ -36,6 +36,7 @@
 #include "LightSelection.h"
 #include "SceneFog.h"
 #include "SkyXManager.h"
+#include "Snowflakes.h"
 #include "TerrainGeometryManager.h"
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
@@ -424,9 +425,30 @@ void GfxScene::UpdateScene(float dt)
         gfx_actor->FinishFlexbodyTasks();
     }
     PerfAdd(PERF_SCENE_TASK_WAIT, perf_task_wait);
+
+    // All meshes are ready: snow on the vehicles, and no flakes in the one with the camera inside
+    const Ogre::Vector3 camera_position = App::GetCameraManager()->GetCamera()->getDerivedPosition();
+    GfxActor* vehicle_around_camera = nullptr;
+    if (skyx_man != nullptr && skyx_man->GetSnowflakes().IsVisible())
+    {
+        for (GfxActor* gfx_actor: m_all_gfx_actors)
+        {
+            ActorSB const& simbuf = gfx_actor->GetSimDataBuffer();
+            if (simbuf.simbuf_actor_state != ActorState::DISPOSED && simbuf.simbuf_actor_state != ActorState::NETWORKED_HIDDEN
+                && simbuf.simbuf_aabb.isFinite() && simbuf.simbuf_aabb.contains(camera_position)
+                && (vehicle_around_camera == nullptr || gfx_actor == player_gfx_actor))
+            {
+                vehicle_around_camera = gfx_actor;
+            }
+        }
+    }
     for (GfxActor* gfx_actor: m_all_gfx_actors)
     {
-        gfx_actor->UpdateSnowCover(dt, App::GetCameraManager()->GetCamera()->getDerivedPosition()); // All meshes are ready
+        gfx_actor->UpdateSnowCover(dt, camera_position, /*needs_map=*/gfx_actor == vehicle_around_camera);
+    }
+    if (skyx_man != nullptr)
+    {
+        skyx_man->GetSnowflakes().SetVehicle(vehicle_around_camera != nullptr ? &vehicle_around_camera->GetSnowCover().GetState() : nullptr);
     }
 }
 
