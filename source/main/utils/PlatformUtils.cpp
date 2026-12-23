@@ -39,6 +39,8 @@
 
 #include <OgrePlatform.h>
 #include <OgreFileSystem.h>
+#include <algorithm>
+#include <filesystem>
 #include <string>
 
 namespace RoR {
@@ -122,6 +124,20 @@ void CreateFolder(const char* path)
     }
 }
 
+const bool HAS_TRASH = true;
+
+bool MoveToTrash(std::string const& path)
+{
+    std::wstring wpath = MSW_Utf8ToWchar(path.c_str());
+    std::replace(wpath.begin(), wpath.end(), L'/', L'\\');
+    wpath.push_back(L'\0'); // A list of paths, which ends with an empty one
+    SHFILEOPSTRUCTW operation = {};
+    operation.wFunc = FO_DELETE;
+    operation.pFrom = wpath.c_str();
+    operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    return SHFileOperationW(&operation) == 0 && !operation.fAnyOperationsAborted && !FileExists(path) && !FolderExists(path);
+}
+
 std::string GetUserHomeDirectory()
 {
     std::wstring out_wstr(MAX_PATH, 0); // Length limit imposed by the function, see https://msdn.microsoft.com/en-us/library/windows/desktop/bb762181(v=vs.85).aspx
@@ -175,6 +191,15 @@ bool FolderExists(const char* path)
 void CreateFolder(const char* path)
 {
     mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
+}
+
+const bool HAS_TRASH = false;
+
+bool MoveToTrash(std::string const& path)
+{
+    std::error_code error;
+    std::filesystem::remove_all(std::filesystem::u8path(path), error);
+    return !error;
 }
 
 std::string GetUserHomeDirectory()

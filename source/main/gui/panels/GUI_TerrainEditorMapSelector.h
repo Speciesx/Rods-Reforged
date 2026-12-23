@@ -69,6 +69,7 @@ private:
     bool   DrawListRow(MapItem const& item, float width, float height); //!< True if clicked
     void   DrawWaterCards();
     void   DrawGroundCards();
+    void   DrawDeleteQuestion(bool open); //!< Instead of the buttons
     Choice DrawButtons(const char* label, const char* label_without_saving, const char* label_with_saving, bool is_enabled, bool open);
 
     TerrainEditorThumbnails m_thumbnails;
@@ -76,6 +77,7 @@ private:
     bool                    m_was_list_open = false;  //!< Back to it from the other page
     std::vector<MapItem>    m_maps;                   //!< The latest first
     CacheEntryPtr           m_selected;
+    bool                    m_is_delete_asked = false; //!< Of `m_selected`
     int                     m_filter = MAPS_ALL;
     char                    m_search[100] = {};
     NewMapRequest           m_new_map;

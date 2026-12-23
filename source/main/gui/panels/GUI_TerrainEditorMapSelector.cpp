@@ -96,6 +96,7 @@ void TerrainEditorMapSelector::OpenList(CacheEntryPtr const& selected)
 {
     this->RefreshList();
     m_selected = selected;
+    m_is_delete_asked = false;
     const bool has_projects = std::any_of(m_maps.begin(), m_maps.end(), [](MapItem const& item) { return item.is_project; });
     m_filter = (has_projects && (!selected || selected->resource_bundle_type == "FileSystem")) ? MAPS_PROJECTS : MAPS_ALL;
     this->Open(Page::LIST);
@@ -112,7 +113,9 @@ void TerrainEditorMapSelector::OpenNewMap()
 
 void TerrainEditorMapSelector::GoBack()
 {
-    if (m_page == Page::NEW_MAP && m_was_list_open)
+    if (m_page == Page::LIST && m_is_delete_asked)
+        m_is_delete_asked = false;
+    else if (m_page == Page::NEW_MAP && m_was_list_open)
         m_page = Page::LIST;
     else
         this->Close();
@@ -331,8 +334,44 @@ bool TerrainEditorMapSelector::DrawListRow(MapItem const& item, float width, flo
     return clicked;
 }
 
+void TerrainEditorMapSelector::DrawDeleteQuestion(bool open)
+{
+    const float em = ImGui::GetFontSize();
+    ImGui::PushStyleColor(ImGuiCol_Text, COLOR_UNSAVED);
+    ImGui::TextWrapped("%s '%s'", _LC("TerrainEditor", "Really delete this project?"), m_selected->dname.c_str());
+    ImGui::PopStyleColor();
+    ImGui::TextWrapped("%s: %s", HAS_TRASH ? _LC("TerrainEditor", "Its folder goes to the recycle bin") : _LC("TerrainEditor", "Its folder is deleted for good"),
+        GetShortPath(m_selected->resource_bundle_path).c_str());
+    ImGui::Spacing();
+
+    const ImVec2 button(em * 8.f, 0.f);
+    ImGui::Dummy(ImVec2(0.f, 0.f));
+    AlignRight(button.x * 2.f + ImGui::GetStyle().ItemSpacing.x);
+    if (ImGui::Button(_LC("TerrainEditor", "Yes, delete"), button))
+    {
+        // Not while it's being drawn. The entry is marked as deleted then
+        App::GetGameContext()->PushMessage(Message(MSG_EDI_DELETE_PROJECT_REQUESTED, new CacheEntryPtr(m_selected)));
+        m_is_delete_asked = false;
+    }
+    ImGui::SameLine();
+    if (Toggle(_LC("TerrainEditor", "No"), true, button))
+    {
+        m_is_delete_asked = false;
+    }
+    if (!open)
+    {
+        this->Close();
+    }
+}
+
 bool TerrainEditorMapSelector::DrawList(float min_x)
 {
+    m_maps.erase(std::remove_if(m_maps.begin(), m_maps.end(), [](MapItem const& item) { return item.entry->deleted; }), m_maps.end());
+    if (m_selected && m_selected->deleted)
+    {
+        m_selected = nullptr;
+    }
+
     const float em = ImGui::GetFontSize();
     const bool is_main_menu = !IsTerrainLoaded();
     const bool open = this->BeginPage(is_main_menu ? _LC("TerrainEditor", "Terrain editor: select a map") : _LC("TerrainEditor", "Load map"),
@@ -392,6 +431,7 @@ bool TerrainEditorMapSelector::DrawList(float min_x)
             if (this->DrawListRow(*shown[i], width, row_height))
             {
                 m_selected = shown[i]->entry;
+                m_is_delete_asked = false;
             }
             if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
             {
@@ -404,6 +444,19 @@ bool TerrainEditorMapSelector::DrawList(float min_x)
     ImGui::EndChild();
     ImGui::TextDisabled("%s", _LC("TerrainEditor", "A ZIP map stays unchanged. Saving it for the first time makes a project of its own."));
 
+    if (m_is_delete_asked && m_selected)
+    {
+        this->DrawDeleteQuestion(open);
+        ImGui::End();
+        return false;
+    }
+    if (m_selected && m_selected->resource_bundle_type == "FileSystem")
+    {
+        if (!TerrainEditor::CanDeleteProject(m_selected))
+            ImGui::TextDisabled("%s", _LC("TerrainEditor", "This map can't be deleted: it is open, or not in the folder 'projects'."));
+        else if (ImGui::Button(_LC("TerrainEditor", "Delete project ...")))
+            m_is_delete_asked = true;
+    }
     Choice choice = this->DrawButtons(is_main_menu ? _LC("TerrainEditor", "Open in the editor") : _LC("TerrainEditor", "Load"),
         _LC("TerrainEditor", "Load without saving"), _LC("TerrainEditor", "Save and load"), m_selected != nullptr, open);
     if (is_double_click && GetUnsavedCount() == 0)

@@ -2217,7 +2217,10 @@ int main(int argc, char *argv[])
                     CacheEntryPtr* entry_ptr = static_cast<CacheEntryPtr*>(m.payload);
                     try
                     {
-                        App::GetCacheSystem()->DeleteProject(*entry_ptr);
+                        if ((*entry_ptr)->fext == "terrn2")
+                            TerrainEditor::DeleteProject(*entry_ptr);
+                        else
+                            App::GetCacheSystem()->DeleteProject(*entry_ptr);
                     }
                     catch (...) 
                     {

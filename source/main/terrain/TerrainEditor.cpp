@@ -1497,6 +1497,39 @@ std::string MakeFilename(std::string const& name)
 
 } // anonymous namespace
 
+bool TerrainEditor::CanDeleteProject(CacheEntryPtr const& entry)
+{
+    std::error_code error;
+    const std::filesystem::path folder = std::filesystem::u8path(entry->resource_bundle_path);
+    if (entry->deleted || entry->fext != "terrn2" || entry->resource_bundle_type != "FileSystem"
+        || !std::filesystem::equivalent(folder.parent_path(), std::filesystem::u8path(App::sys_projects_dir->getStr()), error))
+        return false;
+
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    if (terrain && (terrain->getCacheEntry()->resource_bundle_path == entry->resource_bundle_path
+            || terrain->GetTerrainEditor()->GetSavedEntry()->resource_bundle_path == entry->resource_bundle_path))
+        return false;
+
+    ActorPtrVec& actors = App::GetGameContext()->GetActorManager()->GetActors();
+    return std::none_of(actors.begin(), actors.end(), [&entry](ActorPtr& actor)
+        { return actor->getUsedActorEntry() && actor->getUsedActorEntry()->resource_bundle_path == entry->resource_bundle_path; });
+}
+
+void TerrainEditor::DeleteProject(CacheEntryPtr const& entry)
+{
+    if (!CanDeleteProject(entry)) // Loaded meanwhile
+        return;
+
+    const std::string name = entry->dname;
+    const std::string folder = entry->resource_bundle_path;
+    App::GetCacheSystem()->ForgetBundle(folder);
+    const bool is_deleted = MoveToTrash(folder);
+    LOG(fmt::format("[RoR|TerrainEditor] Deleting project '{}': {}", folder, is_deleted ? "done" : "failed"));
+    App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, is_deleted ? Console::CONSOLE_SYSTEM_NOTICE : Console::CONSOLE_SYSTEM_ERROR,
+        is_deleted ? fmt::format(fmt::runtime(_L("Project '{}' was deleted")), name)
+            : fmt::format(fmt::runtime(_L("The folder '{}' could not be deleted completely; is a file of it open in another program?")), folder));
+}
+
 std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
 {
     // A free name

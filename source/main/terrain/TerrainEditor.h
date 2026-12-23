@@ -131,6 +131,8 @@ public:
     bool IsReadOnly() const; //!< A zipped terrain which wasn't saved as a project yet
     void ShowObject(std::string const& instance_name); //!< Selects it and moves the camera there
     static std::string CreateFlatMap(NewMapRequest const& request); //!< Makes a terrain project; returns its name for `CacheSystem::FindEntryByFilename()`, empty on failure.
+    static bool CanDeleteProject(CacheEntryPtr const& entry); //!< A terrain project which isn't in use
+    static void DeleteProject(CacheEntryPtr const& entry); //!< With its folder, see `MoveToTrash()`
     static std::vector<std::string> GetRecentTerrains(); //!< File names for `CacheSystem::FindEntryByFilename()`, the latest first
     static bool IsTogglePressed(); //!< EV_COMMON_TOGGLE_TERRAIN_EDITOR, told apart from Ctrl+Z on all keyboard layouts
     /// Turns the selection about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.

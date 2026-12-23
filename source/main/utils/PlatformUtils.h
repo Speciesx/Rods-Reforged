@@ -40,6 +40,8 @@ extern char PATH_SLASH;
 bool FileExists(const char* path);   //!< Path must be UTF-8 encoded.
 bool FolderExists(const char* path); //!< Path must be UTF-8 encoded.
 void CreateFolder(const char* path); //!< Path must be UTF-8 encoded.
+extern const bool HAS_TRASH; //!< Else `MoveToTrash()` deletes for good
+bool MoveToTrash(std::string const& path); //!< File or folder with its content; to the recycle bin on Windows. False if something is left
 
 inline bool FileExists(std::string const& path)   { return FileExists(path.c_str()); }
 inline bool FolderExists(std::string const& path) { return FolderExists(path.c_str()); }
