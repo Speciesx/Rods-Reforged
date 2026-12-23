@@ -28,6 +28,7 @@
 #include "ContentManager.h"
 #include "Language.h"
 #include "GfxScene.h"
+#include "LightReach.h"
 #include "LightSelection.h"
 #include "GUIManager.h"
 #include "GUI_LoadingWindow.h"
@@ -512,6 +513,7 @@ void TerrainGeometryManager::configureTerrainDefaults()
     {
         Ogre::RTShader::RenderState* render_state = static_cast<TerrainMaterialGeneratorA*>(terrainOptions->getDefaultMaterialGenerator().get())->getMainRenderState();
         render_state->setLightCount(std::max(16, LightSelection::GetMaxLights())); // 16 fit on Direct3D 9, too
+        LightReach::AddShaderStage(render_state);
 
         // The terrain has its own shadow receiver stage - same filter as for the other materials
         Ogre::RTShader::SubRenderState* shadow_srs = render_state->getSubRenderState(Ogre::RTShader::SRS_SHADOW_MAPPING);

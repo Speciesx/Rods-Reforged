@@ -18,6 +18,7 @@ OGRE_UNIFORMS_BEGIN
     uniform vec4 lightAttenuation[PAGED_MAX_LIGHTS];
     uniform vec4 lightDirection[PAGED_MAX_LIGHTS];
     uniform vec4 spotlightParams[PAGED_MAX_LIGHTS];
+    uniform vec4 lightsToSkip; // See RoRLib_LightReach.glsl
     uniform vec4 lightAmbient;
 #endif
 #ifdef SHADOWS
@@ -33,6 +34,7 @@ SAMPLER2D(texMap, 0);
 
 #ifdef LIGHTING
 #define PAGED_SKIP_FAR_LIGHTS
+#include "RoRLib_LightReach.glsl"
 #include "PagedLighting.glsl"
 #endif
 #ifdef SHADOWS

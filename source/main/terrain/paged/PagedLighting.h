@@ -25,6 +25,7 @@
 // lights (vehicle headlights, terrain object lights). The formula lives in resources/paged/PagedLighting.glsl,
 // shared by the unified shaders and the generated HLSL/GLSL programs.
 
+#include "LightReach.h"
 #include "LightSelection.h"
 
 #include <Ogre.h>
@@ -72,6 +73,10 @@ inline void SetParameters(Ogre::Pass* pass)
     params->setNamedAutoConstant("lightAttenuation", GpuProgramParameters::ACT_LIGHT_ATTENUATION_ARRAY, max_lights);
     params->setNamedAutoConstant("lightDirection", GpuProgramParameters::ACT_LIGHT_DIRECTION_OBJECT_SPACE_ARRAY, max_lights);
     params->setNamedAutoConstant("spotlightParams", GpuProgramParameters::ACT_SPOTLIGHT_PARAMS_ARRAY, max_lights);
+    if (params->_findNamedConstantDefinition("lightsToSkip") != nullptr)
+    {
+        params->setNamedAutoConstant("lightsToSkip", GpuProgramParameters::ACT_CUSTOM, RoR::LightReach::PARAMETER);
+    }
     params->setNamedAutoConstant("lightAmbient", GpuProgramParameters::ACT_DERIVED_AMBIENT_LIGHT_COLOUR);
     pass->setMaxSimultaneousLights(OGRE_MAX_SIMULTANEOUS_LIGHTS); // OGRE's default: the program gets the whole list
 }

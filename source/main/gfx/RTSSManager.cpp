@@ -23,6 +23,7 @@
 #include "Actor.h"
 #include "CameraManager.h"
 #include "GfxScene.h"
+#include "LightReach.h"
 #include "LightSelection.h"
 #include "AppContext.h"
 #include "SnowCover.h"
@@ -301,6 +302,7 @@ void RTSSManager::SetupRTSS()
         // shader fails to assemble, elsewhere every change of the visible light count rebuilds the shaders.
         renderState->setLightCountAutoUpdate(false);
         renderState->setLightCount(LightSelection::GetMaxLights());
+        LightReach::AddShaderStage(renderState);
 
         WetSurface::Install();
         SnowCover::Install();

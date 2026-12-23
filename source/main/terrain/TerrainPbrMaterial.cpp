@@ -21,6 +21,7 @@
 #include "Application.h"
 #include "ContentManager.h"
 #include "GameContext.h"
+#include "LightReach.h"
 #include "RainShelter.h"
 #include "SkyLight.h"
 #include "SkyXManager.h"
@@ -199,6 +200,10 @@ public:
         if (ParameterPtr shadow_factor = ps_main->getLocalParameter("lShadowFactor"))
         {
             lighting.push_back(In(shadow_factor));
+        }
+        if (ParameterPtr lights = ps_main->getLocalParameter("lights")) // See `LightReach`
+        {
+            lighting.push_back(In(lights));
         }
         if (m_has_sky)
         {
@@ -504,6 +509,7 @@ Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
         render_state->setLightCount(settings.getLightCount());
         RenderState stages;
         stages.addTemplateSubRenderStates({ "TerrainTransform", SURFACE_TYPE, SRS_FOG });
+        LightReach::AddShaderStage(&stages);
         if (has_shadows)
         {
             SubRenderState* shadows = shader_generator.createSubRenderState(SRS_SHADOW_MAPPING);

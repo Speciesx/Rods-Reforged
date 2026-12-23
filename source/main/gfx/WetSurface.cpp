@@ -134,6 +134,10 @@ public:
         {
             arguments.push_back(In(shadow_factor));
         }
+        if (ParameterPtr lights = ps_main->getLocalParameter("lights")) // See `LightReach`
+        {
+            arguments.push_back(In(lights));
+        }
         m_water = ps_program->resolveParameter(GCT_FLOAT4, "groundWater");
         m_snow = ps_program->resolveParameter(GCT_FLOAT1, "lyingSnow");
         m_shelter_area = ps_program->resolveParameter(GCT_FLOAT4, "shelterArea");

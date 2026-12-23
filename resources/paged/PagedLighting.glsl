@@ -10,6 +10,8 @@
 //   vec4 lightAttenuation[PAGED_MAX_LIGHTS]   light_attenuation_array
 //   vec4 lightDirection[PAGED_MAX_LIGHTS]     light_direction_object_space_array
 //   vec4 spotlightParams[PAGED_MAX_LIGHTS]    spotlight_params_array
+// With PAGED_SKIP_FAR_LIGHTS (per pixel) also RoRLib_LightReach.glsl and:
+//   vec4 lightsToSkip                         custom LightReach::PARAMETER
 // Unused slots get OGRE's blank light (black), so they add nothing.
 
 #if defined(OGRE_HLSL) && !defined(vec4)
@@ -29,8 +31,16 @@
 vec3 pagedLighting(vec3 pos, vec3 normal, float firstLightFactor)
 {
     vec3 sum = vec3(0.0, 0.0, 0.0);
+#ifdef PAGED_SKIP_FAR_LIGHTS
+    FroxelLights lights;
+    RoR_GetLights(lightsToSkip, lights);
+    for (int n = 0; n < CURRENT_LIGHT_COUNT; ++n)
+    {
+        int i = GET_LIGHT_INDEX(n);
+#else
     PAGED_LIGHT_LOOP for (int i = 0; i < PAGED_MAX_LIGHTS; ++i)
     {
+#endif
         // w = 0: directional light (position is the direction towards the light), w = 1: point or spot light
         vec3 toLight = lightPosition[i].xyz - pos * lightPosition[i].w;
         float dist = length(toLight);

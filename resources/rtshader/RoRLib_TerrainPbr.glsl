@@ -107,10 +107,18 @@ void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShe
 }
 #endif
 
+#ifndef USE_FROXELS // See RoRLib_LightReach.glsl
+#define CURRENT_LIGHT_COUNT LIGHT_COUNT
+#define GET_LIGHT_INDEX(n) n
+#endif
+
 #if LIGHT_COUNT > 0
 void RoR_TerrainLighting(
 #ifdef SHADOWLIGHT_COUNT
                 in float shadowFactor[SHADOWLIGHT_COUNT],
+#endif
+#ifdef USE_FROXELS
+                in FroxelLights lights,
 #endif
 #ifdef TERRAIN_SKY
                 in samplerCube skyLight,
@@ -147,8 +155,9 @@ void RoR_TerrainLighting(
 #endif
     vec3 specular = surroundings * surface.x * RoR_EnvironmentReflectance(f0, roughness, NoV);
 
-    for (int i = 0; i < LIGHT_COUNT; ++i)
+    for (int n = 0; n < CURRENT_LIGHT_COUNT; ++n)
     {
+        int i = GET_LIGHT_INDEX(n);
         f32vec3 light = lightPos[i].xyz;
         float atten = 1.0;
         if (lightPos[i].w != 0.0)
@@ -157,7 +166,7 @@ void RoR_TerrainLighting(
             float32_t dist = length(light);
             if (dist > attenuation[i].x)
             {
-                continue; // Out of reach, and so are the unused entries
+                continue;
             }
             atten = getDistanceAttenuation(attenuation[i], dist);
         }

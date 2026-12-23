@@ -15,6 +15,9 @@ void RoR_WetSurface(
 #ifdef SHADOWLIGHT_COUNT
                 in float shadowFactor[SHADOWLIGHT_COUNT],
 #endif
+#ifdef USE_FROXELS
+                in FroxelLights lights,
+#endif
                 in f32vec4 water,
                 in float lyingSnow,
                 in sampler2D rainShelter,
@@ -77,8 +80,9 @@ void RoR_WetSurface(
 
     vec3 reflection = RoR_SkyReflection(skyLight, inverseView, normal, view, roughness) * RoR_EnvironmentReflectance(f0, roughness, NoV);
     vec3 irradiance = ambient.rgb; // On the snow
-    for (int i = 0; i < LIGHT_COUNT; ++i)
+    for (int n = 0; n < CURRENT_LIGHT_COUNT; ++n)
     {
+        int i = GET_LIGHT_INDEX(n);
         f32vec3 light = lightPos[i].xyz;
         float atten = 1.0;
         if (lightPos[i].w != 0.0)
