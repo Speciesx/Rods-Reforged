@@ -321,10 +321,11 @@ void TObjParser::ProcessProceduralLine()
     ProceduralPoint point;
     Str<300> obj_name;
     Ogre::Vector3 rot = Ogre::Vector3::ZERO;
-    sscanf(m_cur_line, "%f, %f, %f, %f, %f, %f, %f, %f, %f, %s %f %f", // The last two are optional; versions without them ignore them
+    int options_start = 0;
+    sscanf(m_cur_line, "%f, %f, %f, %f, %f, %f, %f, %f, %f, %s%n",
         &point.position.x, &point.position.y,  &point.position.z,
         &rot.x, &rot.y, &rot.z,
-        &point.width, &point.bwidth, &point.bheight, obj_name.GetBuffer(), &point.curve_radius, &point.joined_half_width);
+        &point.width, &point.bwidth, &point.bheight, obj_name.GetBuffer(), &options_start);
 
     point.rotation = this->CalcRotation(rot, m_rot_yxz);
 
@@ -337,6 +338,20 @@ void TObjParser::ProcessProceduralLine()
     else if (obj_name == "monorail2"        ) { point.type = RoadType::ROAD_MONORAIL;  point.pillartype = 0; }
     else if (obj_name == "bridge_no_pillars") { point.type = RoadType::ROAD_BRIDGE;    point.pillartype = 0; }
     else                                      { point.type = RoadType::ROAD_AUTOMATIC; point.pillartype = 1; }
+
+    // Optional; versions without them ignore them
+    if (options_start > 0)
+    {
+        std::istringstream options(m_cur_line + options_start);
+        int has_pillars = 0;
+        options >> point.curve_radius >> point.joined_half_width >> point.bridge_height >> has_pillars;
+        if (has_pillars && point.bridge_height > 0.f) { point.pillartype = 1; }
+        std::pair<float, float> bridge;
+        while (options >> bridge.first >> bridge.second)
+        {
+            if (bridge.first >= 0.f && bridge.first < bridge.second && bridge.second <= 1.f) { point.bridges.push_back(bridge); }
+        }
+    }
 
     // Attach comments
     point.comments = m_preceding_line_comments;
@@ -680,13 +695,18 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
             case RoadType::ROAD_BRIDGE: type_str = (point->pillartype == 1) ? "bridge" : "bridge_no_pillars"; break;
             case RoadType::ROAD_MONORAIL: type_str = (point->pillartype == 2) ? "monorail" : "monorail2"; break;
             }
-            if (point->curve_radius > 0.f || point->joined_half_width > 0.f)
+            if (point->curve_radius > 0.f || point->joined_half_width > 0.f || point->bridge_height > 0.f)
             {
                 type_str += fmt::format(" {:.2f}", point->curve_radius);
             }
-            if (point->joined_half_width > 0.f)
+            if (point->joined_half_width > 0.f || point->bridge_height > 0.f)
             {
                 type_str += fmt::format(" {:.2f}", point->joined_half_width);
+            }
+            if (point->bridge_height > 0.f)
+            {
+                type_str += fmt::format(" {:.2f} {}", point->bridge_height, point->pillartype > 0 ? 1 : 0);
+                for (std::pair<float, float> const& bridge : point->bridges) { type_str += fmt::format(" {:.5f} {:.5f}", bridge.first, bridge.second); }
             }
 
             // Handle preceding comments

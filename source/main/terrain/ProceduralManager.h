@@ -47,6 +47,8 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         pillartype(orig.pillartype),
         curve_radius(orig.curve_radius),
         joined_half_width(orig.joined_half_width),
+        bridge_height(orig.bridge_height),
+        bridges(orig.bridges),
         comments(orig.comments){}
 
     ProceduralPoint& operator=(const ProceduralPoint& orig) // Not the reference count
@@ -60,6 +62,8 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         pillartype = orig.pillartype;
         curve_radius = orig.curve_radius;
         joined_half_width = orig.joined_half_width;
+        bridge_height = orig.bridge_height;
+        bridges = orig.bridges;
         comments = orig.comments;
         return *this;
     }
@@ -77,6 +81,10 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
     /// Opt-in for the first or last point: if > 0 it lies on the centre line of another road which is this wide (half, with border)
     /// and opens into its side, see `ProceduralJunction`. The road is level there.
     float joined_half_width = 0.f;
+    /// Opt-in: > 0 if the terrain editor puts bridges into the piece leading to this point, where it's this high above the ground.
+    /// They are saved, because later the ground beside them is shaped and looks different.
+    float bridge_height = 0.f;
+    std::vector<std::pair<float, float>> bridges; //!< Start and end of each one, 0 - 1 along the piece; needs `curve_radius`
     std::string comments; //!< Comment line(s) preceding the point-line in the .TOBJ file.
 };
 
@@ -153,6 +161,9 @@ public:
 
     /// Rebuilds the road mesh
     void rebuildObjectMesh(ProceduralObjectPtr po);
+
+    /// Made from its points with `curve_radius`
+    static bool IsCurved(ProceduralObjectPtr const& po);
 
     /// What the mesh is made from: the points, with smoothing also blocks between them
     static std::vector<ProceduralBlock> ComputeBlocks(ProceduralObjectPtr po);

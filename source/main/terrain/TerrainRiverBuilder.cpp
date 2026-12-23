@@ -488,6 +488,7 @@ void TerrainRiverBuilder::Commit(PointList const& points, std::vector<float> con
     }
     m_sculptor.FinishChanges();
     m_painter.ApplyChanges(paint.GetChanges());
+    if (on_ground_changed) { on_ground_changed(); }
     m_history.EndGroup();
 }
 

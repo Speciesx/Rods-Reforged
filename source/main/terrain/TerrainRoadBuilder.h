@@ -47,6 +47,7 @@ public:
         bool          is_on_ground; //!< No bridge or monorail
         int           point_index;  //!< The point it leads to
         Ogre::Vector3 start_side, end_side; //!< From the centre line to the edge; not parallel in a bend
+        bool          is_automatic_bridge = false;
 
         float GetDistance(float x, float z) const; //!< From the edge of the road, negative on it
     };
@@ -70,6 +71,8 @@ public:
         /// Else the inner edge of the road would fold
         float GetMinRadius() const { return width * 0.5f + border_width; }
         bool     collision = true;
+        bool     auto_bridges = true;     //!< Of roads on the ground
+        float    bridge_height = 3.f;     //!< Above the ground, from there on it's a bridge
     };
     Settings settings;
     bool     limit_slope = false;     //!< New and moved points get a height at which the road isn't steeper than this, cutting into hills or on a bank
@@ -97,6 +100,7 @@ public:
     void FitCurrentRoad(); //!< After turning `fit_ground` on
     /// After the ground was shaped with a brush: road points move along, then the ground between them is fitted again
     void FollowGround(TerrainSculptor::GroundChange const& get_change);
+    void UpdateAllBridges(); //!< After the ground was changed with another tool; joins its undo step
     void OnHistoryChanged(); //!< After undo or redo, when the ground is in place, too: rebuilds the meshes
     void OnWheel(float) override {}
 
@@ -119,6 +123,17 @@ public:
     std::vector<Segment> GetSelectedPiece() const { return GetPiece(m_road, m_selected_piece); }
     std::vector<Segment> GetHoveredPiece() const { return GetPiece(m_hovered_piece.road, m_hovered_piece.point); }
 
+    /// For drawing the current road from the side
+    struct ProfilePoint
+    {
+        float along;   //!< Meters from the start
+        float road;    //!< Height
+        float ground;  //!< Before it was fitted to the road
+        bool  is_bridge;
+    };
+    std::vector<ProfilePoint> GetProfile() const;
+    static float GetBridgeLength(std::vector<Segment> const& segments);
+
     /// The road as the next click would build it
     struct Preview
     {
@@ -140,11 +155,17 @@ private:
     struct RoadCommand;
     struct FittedGroundCommand;
 
+    struct PointRange { int first, last; }; //!< Inclusive, empty if last < first
+
     static RoadState CopyState(ProceduralObjectPtr const& road);
     static void SetState(ProceduralObjectPtr road, RoadState const& state); //!< Without the mesh
     static ProceduralObjectPtr MakeRoad(RoadState const& state);
     static RoadState Reverse(RoadState state); //!< Same road, built from the other end
     static void Refresh(ProceduralObjectPtr road);
+    void UpdateBridges(ProceduralObjectPtr road, PointRange range) const; //!< In the pieces leading to these points
+    static PointRange GetChangedBridges(ProceduralObjectPtr const& road, RoadState const& before); //!< Same number of points
+    static void ClearBridges(ProceduralObjectPtr road, PointRange range);
+    static std::vector<float> FindJunctionPlaces(ProceduralObjectPtr const& road, std::vector<ProceduralBlock> const& blocks); //!< `ProceduralBlock::distance`
     static void AlignPoints(ProceduralObjectPtr road, int changed_point);
     static bool IsClosed(ProceduralObjectPtr const& road); //!< A ring: starts and ends at the same place
     static bool IsEnd(ProceduralObjectPtr const& road, int point);
@@ -160,7 +181,6 @@ private:
     static std::vector<Segment> GetMouthSegments(ProceduralMouth const& mouth);
     static std::vector<Segment> GetPiece(ProceduralObjectPtr const& road, int point);
 
-    struct PointRange { int first, last; }; //!< Inclusive, empty if last < first
     static std::vector<Segment> Pick(std::vector<Segment> const& segments, PointRange range);
 
     /// Roads joined end to end
@@ -209,6 +229,7 @@ private:
     /// Undo step for the road, its ground and the trees in the way; builds the mesh. `extra`: points to fit even if they didn't change
     void Commit(ProceduralObjectPtr road, RoadState const& before, PointRange extra = {0, -1});
     void PushChange(ProceduralObjectPtr road, RoadState const& before); //!< Undo step for the road alone
+    void PushBridges(ProceduralObjectPtr road, PointRange range); //!< `UpdateBridges()` once all roads which join it are in place
     struct RoadPart
     {
         ProceduralObjectPtr road;

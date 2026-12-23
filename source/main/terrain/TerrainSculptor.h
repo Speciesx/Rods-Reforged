@@ -57,6 +57,8 @@ public:
         bool          has_slopes = false; //!< Of another road: the ground beside it was fitted, too
         int           rank = 0;           //!< Where roads meet, the lowest one decides about the height
         bool          is_bridge = false;  //!< The ground may be below, but not stick out of it
+        bool          keeps_ground = false; //!< Bridge over ground which the banks of its own road must not fill
+        int           road_index = -1;
     };
     /// Ground at its height before this road was built, and as the road left it: moving the road again starts from the old ground
     struct FittedVertex { float original, fitted; };
@@ -65,6 +67,9 @@ public:
     /// Makes the ground meet the road, with slopes beside it. Only touches the surroundings of `changed` (where the road is or was);
     /// the ground under `others` stays, their slopes are considered. One undo step.
     void FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& changed, std::vector<RoadBed> const& others, FittedGround& fitted);
+
+    /// Without what `FitToRoad()` changed
+    static float GetOriginalHeight(float x, float z, FittedGround const& fitted);
 
     struct Change { Ogre::Terrain* page; int x, y; float height; };
     /// Heights which another tool has computed. Everything until `FinishChanges()` becomes one undo step

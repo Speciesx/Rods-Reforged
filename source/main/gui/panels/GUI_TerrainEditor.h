@@ -62,6 +62,7 @@ private:
     void DrawPlacementWindow();
     void DrawVehicleBrowser();
     void DrawVehicleWindow();
+    void DrawRoadProfile();
     void DrawRoadWindow();
     void DrawRailWindow();
     void DrawTreeWindow();

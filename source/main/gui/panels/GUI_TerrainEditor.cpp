@@ -233,7 +233,7 @@ void TerrainEditorPanel::Draw()
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
     case TerrainEditorMode::OBJECTS: this->DrawObjectBrowser(); this->DrawPlacementWindow(); break;
     case TerrainEditorMode::VEHICLES: this->DrawVehicleBrowser(); this->DrawVehicleWindow(); break;
-    case TerrainEditorMode::ROADS:   this->DrawRoadWindow(); break;
+    case TerrainEditorMode::ROADS:   this->DrawRoadWindow(); this->DrawRoadProfile(); break;
     case TerrainEditorMode::RAILS:   this->DrawRailWindow(); break;
     case TerrainEditorMode::TREES:   this->DrawTreeWindow(); break;
     default:                         this->DrawSelectWindow(); break;
@@ -972,6 +972,9 @@ void TerrainEditorPanel::DrawRoadHandles()
     if (!preview.segments.empty())
     {
         std::string text = fmt::format("{} {:.0f} %", std::string(_LC("TerrainEditor", "Slope")), preview.slope * 100.f);
+        const float bridge_length = TerrainRoadBuilder::GetBridgeLength(preview.segments);
+        if (bridge_length > 0.f)
+            text += fmt::format("\n{} {:.0f} m", std::string(_LC("TerrainEditor", "Bridge")), bridge_length);
         if (preview.is_too_steep)
             text += std::string("\n") + _LC("TerrainEditor", "Too steep");
         else if (!preview.is_possible)
@@ -1068,6 +1071,70 @@ void TerrainEditorPanel::DrawRiverHandles()
     }
 }
 
+/// The current road from the side; heights are drawn larger than lengths
+void TerrainEditorPanel::DrawRoadProfile()
+{
+    const std::vector<TerrainRoadBuilder::ProfilePoint> profile = GetEditor()->GetRoadBuilder().GetProfile();
+    if (profile.size() < 2)
+        return;
+
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(em * 0.85f, ImGui::GetIO().DisplaySize.y - em * 14.f), ImGuiCond_FirstUseEver);
+    ImGui::Begin(_LC("TerrainEditor", "Height profile"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+
+    const ImVec2 size(em * 19.f, em * 7.f);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(size);
+    ImDrawList* drawlist = ImGui::GetWindowDrawList();
+
+    float lowest = profile.front().ground, highest = lowest;
+    for (TerrainRoadBuilder::ProfilePoint const& point : profile)
+    {
+        lowest = std::min({ lowest, point.ground, point.road });
+        highest = std::max({ highest, point.ground, point.road });
+    }
+    const float total = std::max(profile.back().along, 1.f);
+    const float scale_x = size.x / total;
+    const float scale_y = std::min(size.y * 0.6f / std::max(highest - lowest, 0.1f), scale_x * 10.f);
+    const float bottom = pos.y + size.y;
+    auto get_place = [&](float along, float height) { return ImVec2(pos.x + along * scale_x, bottom - em - (height - lowest) * scale_y); };
+
+    const ImU32 earth = IM_COL32(75, 58, 42, 255), grass = IM_COL32(127, 174, 69, 255), white = IM_COL32(255, 255, 255, 255), yellow = IM_COL32(255, 210, 60, 255);
+    for (size_t i = 1; i < profile.size(); i++)
+    {
+        const ImVec2 a = get_place(profile[i - 1].along, profile[i - 1].ground), b = get_place(profile[i].along, profile[i].ground);
+        const ImVec2 corners[4] = { a, b, ImVec2(b.x, bottom), ImVec2(a.x, bottom) };
+        drawlist->AddConvexPolyFilled(corners, 4, earth);
+        drawlist->AddLine(a, b, grass, 3.f);
+    }
+    float bridge_start = -1.f, bridge_length = 0.f;
+    int num_bridges = 0;
+    for (size_t i = 1; i < profile.size(); i++)
+    {
+        const bool is_bridge = profile[i].is_bridge;
+        drawlist->AddLine(get_place(profile[i - 1].along, profile[i - 1].road), get_place(profile[i].along, profile[i].road), is_bridge ? white : yellow, is_bridge ? 5.f : 2.5f);
+        if (is_bridge && bridge_start < 0.f) { bridge_start = profile[i - 1].along; }
+        if (bridge_start >= 0.f && (!is_bridge || i + 1 == profile.size()))
+        {
+            const float bridge_end = is_bridge ? profile[i].along : profile[i - 1].along;
+            const std::string text = fmt::format("{:.0f} m", bridge_end - bridge_start);
+            const ImVec2 middle = get_place((bridge_start + bridge_end) * 0.5f, highest);
+            drawlist->AddText(ImVec2(middle.x - ImGui::CalcTextSize(text.c_str()).x * 0.5f, middle.y - em * 1.4f), white, text.c_str());
+            bridge_length += bridge_end - bridge_start;
+            num_bridges++;
+            bridge_start = -1.f;
+        }
+    }
+
+    ImGui::Text("%s %.0f m", _LC("TerrainEditor", "Length"), total);
+    if (num_bridges > 0)
+    {
+        ImGui::SameLine();
+        ImGui::TextColored(COLOR_GOOD, "%s %d (%.0f m)", _LC("TerrainEditor", "Bridges:"), num_bridges, bridge_length);
+    }
+    this->EndWindow();
+}
+
 void TerrainEditorPanel::DrawRoadWindow()
 {
     TerrainEditor* editor = GetEditor();
@@ -1104,6 +1171,16 @@ void TerrainEditorPanel::DrawRoadWindow()
         changed |= Slider(_LC("TerrainEditor", "Width"), "##width", settings.width, 2.f, 40.f, "%.0f m");
         settings.curve_radius = std::max(settings.curve_radius, settings.GetMinRadius());
         changed |= Slider(_LC("TerrainEditor", "Radius"), "##radius", settings.curve_radius, settings.GetMinRadius(), 100.f, "%.0f m");
+        const bool is_road_on_ground = settings.type != RoadType::ROAD_AUTOMATIC && settings.type != RoadType::ROAD_BRIDGE
+            && settings.type != RoadType::ROAD_MONORAIL;
+        if (is_road_on_ground)
+        {
+            changed |= ImGui::Checkbox(_LC("TerrainEditor", "Automatic bridges"), &settings.auto_bridges);
+            if (settings.auto_bridges)
+            {
+                changed |= Slider(_LC("TerrainEditor", "Bridge from (above the ground)"), "##bridge_height", settings.bridge_height, 1.f, 15.f, "%.1f m");
+            }
+        }
         ImGui::Checkbox(_LC("TerrainEditor", "Limit the slope"), &builder.limit_slope);
         const float steepest = builder.GetSteepestSlope();
         if (road && road->getNumPoints() > 1)

@@ -267,6 +267,40 @@ static bool AreNear(TerrainSculptor::RoadBed const& a, TerrainSculptor::RoadBed 
     return !apart(a.start.x, a.end.x, b.start.x, b.end.x) && !apart(a.start.z, a.end.z, b.start.z, b.end.z);
 }
 
+/// If the ground was shaped otherwise after the road, that counts
+static float GetOriginalHeight(TerrainSculptor::FittedVertex const& vertex, float height)
+{
+    return std::abs(vertex.fitted - height) < 0.001f ? vertex.original : height;
+}
+
+float TerrainSculptor::GetOriginalHeight(float x, float z, FittedGround const& fitted)
+{
+    Ogre::TerrainGroup::TerrainIterator itor = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup()->getTerrainIterator();
+    while (!fitted.empty() && itor.hasMoreElements())
+    {
+        Ogre::Terrain* page = itor.getNext()->instance;
+        if (!page || !page->isLoaded())
+            continue;
+
+        const PageGrid grid(page);
+        const float vertex_x = grid.VertexX(x), vertex_y = grid.VertexY(z);
+        if (!grid.Contains(vertex_x, vertex_y))
+            continue;
+
+        auto get_height = [&](int column, int row)
+        {
+            const float height = page->getHeightAtPoint(column, row);
+            auto found = fitted.find({ page, row * grid.size + column });
+            return found != fitted.end() ? ::GetOriginalHeight(found->second, height) : height;
+        };
+        const int column = std::min(static_cast<int>(vertex_x), grid.size - 2), row = std::min(static_cast<int>(vertex_y), grid.size - 2);
+        const float part_x = vertex_x - column, part_y = vertex_y - row;
+        return Ogre::Math::lerp(Ogre::Math::lerp(get_height(column, row), get_height(column + 1, row), part_x),
+            Ogre::Math::lerp(get_height(column, row + 1), get_height(column + 1, row + 1), part_x), part_y);
+    }
+    return App::GetGameContext()->GetTerrain()->getHeightAt(x, z);
+}
+
 void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<RoadBed> const& changed, std::vector<RoadBed> const& others, FittedGround& fitted)
 {
     this->EndStroke();
@@ -284,6 +318,7 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
         const float margin = grid.spacing * 1.5f;
         std::vector<bool> is_done(static_cast<size_t>(grid.size) * grid.size, false);
         std::map<int, std::pair<float, float>> nearest_of_ranks; // Distance and height
+        std::map<int, float> bridge_distances; // To the centre line, for each road
         for (RoadBed const& area : changed)
         {
             const float reach = area.half_width + margin + ROAD_SLOPE_LENGTH;
@@ -323,10 +358,7 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                     auto known = fitted.find({page, index});
                     if (known != fitted.end())
                     {
-                        if (std::abs(known->second.fitted - height) < 0.001f) // Else edited or undone since
-                        {
-                            original = known->second.original;
-                        }
+                        original = ::GetOriginalHeight(known->second, height);
                         fitted.erase(known);
                     }
 
@@ -346,9 +378,22 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
                             highest = std::min(highest, bed_y + difference);
                         }
                     };
+                    bridge_distances.clear();
+                    for (RoadBed const* bridge : near_bridges)
+                    {
+                        if (!bridge->keeps_ground)
+                            continue;
+                        const float distance = MeasureBed(*bridge, wx, wz).distance + bridge->half_width;
+                        auto entry = bridge_distances.emplace(bridge->road_index, distance).first;
+                        entry->second = std::min(entry->second, distance);
+                    }
                     for (RoadBed const* bed : near_road)
                     {
                         const BedHit hit = MeasureBed(*bed, wx, wz);
+                        auto bridge = bridge_distances.find(bed->road_index);
+                        if (bridge != bridge_distances.end()
+                            && Ogre::Math::Sqr(hit.distance + bed->half_width) > Ogre::Math::Sqr(bridge->second) + Ogre::Math::Sqr(grid.spacing))
+                            continue; // The road ended before the bridge
                         const float beside = hit.distance - margin;
                         const int rank = (hit.distance <= 0.f) ? bed->rank : std::numeric_limits<int>::max(); // Beside all roads only the distance counts
                         if (rank < nearest_rank || (rank == nearest_rank && beside < nearest))

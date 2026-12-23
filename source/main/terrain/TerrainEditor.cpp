@@ -71,6 +71,7 @@ TerrainEditor::TerrainEditor():
     m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
     m_river_builder = std::make_unique<TerrainRiverBuilder>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_tree_painter);
     m_sculptor->on_brush_finished = [this](TerrainSculptor::GroundChange const& get_change) { m_road_builder->FollowGround(get_change); };
+    m_river_builder->on_ground_changed = [this] { m_road_builder->UpdateAllBridges(); };
 }
 
 TerrainEditor::~TerrainEditor() = default;

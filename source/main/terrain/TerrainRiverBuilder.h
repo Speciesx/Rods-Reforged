@@ -48,6 +48,7 @@ public:
         TerrainTool(history, brush), m_sculptor(sculptor), m_painter(painter), m_tree_painter(tree_painter) {}
 
     RiverSettings settings; //!< Of the next river. Selecting one loads its own
+    std::function<void()> on_ground_changed; //!< Its undo steps are joined
 
     /// Left click on an end: build on from there; on another point: select it; on the terrain: next point.
     /// Dragging moves a point, Shift+click removes it.

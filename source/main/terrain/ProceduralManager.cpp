@@ -199,6 +199,57 @@ std::vector<ProceduralCorner> ProceduralManager::ComputeCorners(ProceduralObject
     return corners;
 }
 
+/// Of a road which isn't a bridge itself; meters from its start
+struct BridgeSpan
+{
+    static constexpr float RAMP_LENGTH = 1.f; //!< Where the borders of the road become those of the bridge
+    static constexpr float PILLAR_DISTANCE = 10.f;
+
+    float start, end;
+
+    bool Contains(float place) const { return place > start + 0.05f && place < end - 0.05f; }
+    std::vector<float> GetPillars() const
+    {
+        std::vector<float> places;
+        const int count = static_cast<int>(std::round((end - start) / PILLAR_DISTANCE));
+        for (int i = 1; i < count; i++) { places.push_back(Math::lerp(start, end, static_cast<float>(i) / count)); }
+        return places;
+    }
+    std::vector<float> GetBlocks() const
+    {
+        std::vector<float> places = this->GetPillars();
+        const float ramp = std::min(RAMP_LENGTH, (end - start) / 3.f);
+        places.insert(places.end(), { start, start + ramp, end - ramp, end });
+        return places;
+    }
+};
+
+static std::vector<BridgeSpan> FindBridges(ProceduralObjectPtr const& po, std::vector<float> const& lengths, bool is_ring)
+{
+    static const float TOLERANCE = 0.1f; // Bridges may go on after a point
+
+    std::vector<BridgeSpan> bridges;
+    float piece_start = 0.f;
+    for (size_t i = 0; i < lengths.size(); i++)
+    {
+        for (std::pair<float, float> const& part : po->points[i + 1]->bridges)
+        {
+            const BridgeSpan bridge = { piece_start + part.first * lengths[i], piece_start + part.second * lengths[i] };
+            if (!bridges.empty() && bridge.start - bridges.back().end < TOLERANCE)
+                bridges.back().end = bridge.end;
+            else
+                bridges.push_back(bridge);
+        }
+        piece_start += lengths[i];
+    }
+    if (is_ring && !bridges.empty() && bridges.front().start < TOLERANCE && bridges.back().end > piece_start - TOLERANCE)
+    {
+        bridges.front().start -= BridgeSpan::PILLAR_DISTANCE; // It goes on at the other end
+        bridges.back().end += BridgeSpan::PILLAR_DISTANCE;
+    }
+    return bridges;
+}
+
 /// Corners become arcs, changes of the slope vertical curves. Between those the road is straight and only needs blocks for pillars.
 static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
 {
@@ -321,7 +372,20 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     const float texture_scale = is_ring ? std::max(1.f, std::round(total_length / 10.f)) * 10.f / total_length : 1.f;
     float piece_start = 0.f;
 
+    const std::vector<BridgeSpan> bridges = FindBridges(po, lengths, is_ring);
     std::vector<ProceduralBlock> blocks;
+    std::vector<float> places; // Of the blocks, meters from the start
+    auto add_block = [&](ProceduralBlock const& block, float place)
+    {
+        blocks.push_back(block);
+        places.push_back(place);
+        const bool is_on_bridge = std::any_of(bridges.begin(), bridges.end(), [place](BridgeSpan const& b) { return b.Contains(place); });
+        if (is_on_bridge && block.type != RoadType::ROAD_BRIDGE && block.type != RoadType::ROAD_MONORAIL)
+        {
+            blocks.back().type = RoadType::ROAD_BRIDGE;
+            blocks.back().pillartype = 0; // See below
+        }
+    };
     float since_pillar = 0.f;
     auto add_point = [&](int i)
     {
@@ -333,7 +397,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             block.position.y = pp->position.y + get_rounding(i, 0.f);
         }
         block.distance = piece_start * texture_scale;
-        blocks.push_back(block);
+        add_block(block, piece_start);
         since_pillar = 0.f;
     };
 
@@ -384,6 +448,13 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             pillar_distance = length / steps - MIN_BLOCK_LENGTH;
             for (int step = 1; step < steps; step++) { stations.push_back(length * step / steps); }
         }
+        for (BridgeSpan const& bridge : bridges)
+        {
+            for (float place : bridge.GetBlocks())
+            {
+                if (place > piece_start && place < piece_start + length) { stations.push_back(place - piece_start); }
+            }
+        }
         std::sort(stations.begin(), stations.end());
 
         float previous = 0.f;
@@ -409,19 +480,37 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
                 block.pillartype = b->pillartype;
                 since_pillar = 0.f;
             }
-            blocks.push_back(block);
+            add_block(block, piece_start + station);
             previous = station;
         }
         piece_start += length;
         add_point(i + 1);
     }
+
+    // A pillar stands at the block before
+    for (BridgeSpan const& bridge : bridges)
+    {
+        for (float place : bridge.GetPillars())
+        {
+            const size_t next = std::upper_bound(places.begin(), places.end(), place + 0.05f) - places.begin();
+            if (next < blocks.size() && blocks[next].type == RoadType::ROAD_BRIDGE)
+            {
+                blocks[next].pillartype = po->points[blocks[next].point_index]->pillartype;
+            }
+        }
+    }
     return blocks;
+}
+
+bool ProceduralManager::IsCurved(ProceduralObjectPtr const& po)
+{
+    return po->smoothing_num_splits == 0 && po->getNumPoints() > 1
+        && std::any_of(po->points.begin(), po->points.end(), [](ProceduralPointPtr const& pp) { return pp->curve_radius > 0.f; });
 }
 
 std::vector<ProceduralBlock> ProceduralManager::ComputeBlocks(ProceduralObjectPtr po)
 {
-    if (po->smoothing_num_splits == 0 && po->getNumPoints() > 1
-        && std::any_of(po->points.begin(), po->points.end(), [](ProceduralPointPtr& pp) { return pp->curve_radius > 0.f; }))
+    if (IsCurved(po))
     {
         return ComputeCurvedBlocks(po);
     }
