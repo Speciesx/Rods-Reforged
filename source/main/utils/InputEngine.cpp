@@ -792,7 +792,7 @@ float InputEngine::getEventValue(int eventID, bool pure, InputSourceType valueSo
                 value = 1;
                 break;
             case ET_MouseButton:
-                value = mouseState.buttonDown(MB_Left); // TODO: FIXME
+                value = mouseState.buttonDown(static_cast<MouseButton>(t.mouseButtonNumber));
                 break;
             case ET_JoystickButton:
                 {
