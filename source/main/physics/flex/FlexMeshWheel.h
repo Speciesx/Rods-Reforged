@@ -91,6 +91,7 @@ private:
 
     // Meshes
     Ogre::Vector3    m_flexit_center;
+    Ogre::AxisAlignedBox m_bounds;
     Ogre::MeshPtr    m_mesh;
     Ogre::SubMesh*   m_submesh;
     bool             m_is_rim_reverse;

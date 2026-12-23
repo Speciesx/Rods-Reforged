@@ -259,7 +259,7 @@ void GfxScene::UpdateScene(float dt)
     for (GfxActor* gfx_actor: m_live_gfx_actors)
     {
         gfx_actor->UpdateFlexbodies(); // Push flexbody tasks to threadpool
-        gfx_actor->UpdateWheelVisuals(); // Push flexwheel tasks to threadpool
+        gfx_actor->UpdateSmallMeshes(); // Push task for wheels, wings and submesh to threadpool
     }
 
     // Var
@@ -379,8 +379,6 @@ void GfxScene::UpdateScene(float dt)
     {
         float dt_actor = (!gfx_actor->GetSimDataBuffer().simbuf_physics_paused) ? dt : 0.f;
         gfx_actor->UpdateRods();
-        gfx_actor->UpdateCabMesh();
-        gfx_actor->UpdateWingMeshes();
         gfx_actor->UpdateAirbrakes();
         gfx_actor->UpdateCParticles();
         gfx_actor->UpdateExhausts();
@@ -424,7 +422,7 @@ void GfxScene::UpdateScene(float dt)
     const auto perf_task_wait = PerfNow();
     for (GfxActor* gfx_actor: m_live_gfx_actors)
     {
-        gfx_actor->FinishWheelUpdates();
+        gfx_actor->FinishSmallMeshes();
         gfx_actor->FinishFlexbodyTasks();
     }
     PerfAdd(PERF_SCENE_TASK_WAIT, perf_task_wait);

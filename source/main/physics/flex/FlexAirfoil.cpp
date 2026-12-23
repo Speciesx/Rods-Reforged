@@ -26,6 +26,7 @@
 #include "Actor.h"
 #include "SimData.h"
 #include "GfxActor.h"
+#include "SimdVector3.h"
 
 using namespace RoR;
 
@@ -441,135 +442,97 @@ void FlexAirfoil::updateVerticesPhysics()
 
 Vector3 FlexAirfoil::updateVerticesGfx(RoR::GfxActor* gfx_actor)
 {
+    static const size_t NUM_BAND_VERTS = 30; //!< Around the wing. The 24 of the end faces follow, with the same positions.
+    static const size_t NUM_VERTS = 54;
+
     auto gfx_nodes = gfx_actor->GetSimNodeBuffer();
-    int i;
-    Vector3 center;
-    center=gfx_nodes[nfld].AbsPosition;
+    const SimdVector3 center(gfx_nodes[nfld]);
+    const SimdVector3 front_right(gfx_nodes[nfrd]);
+    const SimdVector3 vx = front_right - center;
 
-    Vector3 vx=gfx_nodes[nfrd].AbsPosition-gfx_nodes[nfld].AbsPosition;
-    Vector3 vyl=gfx_nodes[nflu].AbsPosition-gfx_nodes[nfld].AbsPosition;
-    Vector3 vzl=gfx_nodes[nbld].AbsPosition-gfx_nodes[nfld].AbsPosition;
-    Vector3 vyr=gfx_nodes[nfru].AbsPosition-gfx_nodes[nfrd].AbsPosition;
-    Vector3 vzr=gfx_nodes[nbrd].AbsPosition-gfx_nodes[nfrd].AbsPosition;
-
-    Vector3 facenormal=vx;
-    facenormal.normalise();
-
-    if (!broken)
+    // Left and right in turns
+    SimdVector3 span[2] = { vx, vx };
+    SimdVector3 up[2] = { SimdVector3(gfx_nodes[nflu]) - center, SimdVector3(gfx_nodes[nfru]) - front_right };
+    SimdVector3 chord[2] = { SimdVector3(gfx_nodes[nbld]) - center, SimdVector3(gfx_nodes[nbrd]) - front_right };
+    if (broken) // Too small to see
     {
-        for (i=0; i<30; i++)
+        for (int side = 0; side < 2; side++)
         {
-            if (i%2)
-                covertices[i].vertex=airfoilpos[i*3]*vx+airfoilpos[i*3+1]*vyr+airfoilpos[i*3+2]*vzr;
-            else
-                covertices[i].vertex=airfoilpos[i*3]*vx+airfoilpos[i*3+1]*vyl+airfoilpos[i*3+2]*vzl;
-            if (i<22) covertices[i+30].vertex=covertices[i].vertex;
+            span[side] = SimdVector3(Vector3(0.01f, 0.f, 0.f));
+            up[side] = SimdVector3(Vector3(0.f, 0.01f, 0.f));
+            chord[side] = SimdVector3(Vector3(0.f, 0.f, 0.01f));
         }
-        covertices[30+22].vertex=covertices[28].vertex;
-        covertices[30+23].vertex=covertices[29].vertex;
     }
-    else
+
+    SimdVector3 positions[NUM_VERTS];
+    for (size_t i = 0; i < NUM_BAND_VERTS; i++)
     {
-        for (i=0; i<30; i++)
-        {
-            if (i%2)
-                covertices[i].vertex=airfoilpos[i*3]*Vector3(0.01,0,0)+airfoilpos[i*3+1]*Vector3(0,0.01,0)+airfoilpos[i*3+2]*Vector3(0,0,0.01);
-            else
-                covertices[i].vertex=airfoilpos[i*3]*Vector3(0.01,0,0)+airfoilpos[i*3+1]*Vector3(0,0.01,0)+airfoilpos[i*3+2]*Vector3(0,0,0.01);
-            if (i<22) covertices[i+30].vertex=covertices[i].vertex;
-        }
-        covertices[30+22].vertex=covertices[28].vertex;
-        covertices[30+23].vertex=covertices[29].vertex;
+        const size_t side = i % 2;
+        positions[i] = span[side] * airfoilpos[i * 3] + up[side] * airfoilpos[i * 3 + 1] + chord[side] * airfoilpos[i * 3 + 2];
     }
+    std::copy(positions, positions + 22, positions + 30);
+    positions[52] = positions[28];
+    positions[53] = positions[29];
 
     if (isstabilator)
     {
         //rotate stabilator
-        Vector3 rcent, raxis;
-        if (!stabilleft)
+        const SimdVector3 front_up(gfx_nodes[stabilleft ? nfru : nflu]);
+        const SimdVector3 front_down = stabilleft ? front_right : center;
+        const SimdVector3 back_up(gfx_nodes[stabilleft ? nbru : nblu]);
+        const SimdVector3 back_down(gfx_nodes[stabilleft ? nbrd : nbld]);
+        const SimdVector3 rcent = (front_up + back_down) * 0.5f + (front_up - back_up) * 0.25f - center;
+        const SimdVector3 raxis = Normalise(Cross(front_up - front_down, front_up - back_up));
+
+        Matrix3 rot;
+        Quaternion(Degree(deflection), raxis.ToOgre()).ToRotationMatrix(rot);
+        const SimdVector3 columns[3] = { SimdVector3(rot.GetColumn(0)), SimdVector3(rot.GetColumn(1)), SimdVector3(rot.GetColumn(2)) };
+        for (SimdVector3& position : positions)
         {
-            rcent=((gfx_nodes[nflu].AbsPosition+gfx_nodes[nbld].AbsPosition)/2.0+(gfx_nodes[nflu].AbsPosition-gfx_nodes[nblu].AbsPosition)/4.0)-center;
-            raxis=(gfx_nodes[nflu].AbsPosition-gfx_nodes[nfld].AbsPosition).crossProduct(gfx_nodes[nflu].AbsPosition-gfx_nodes[nblu].AbsPosition);
-        }
-        else
-        {
-            rcent=((gfx_nodes[nfru].AbsPosition+gfx_nodes[nbrd].AbsPosition)/2.0+(gfx_nodes[nfru].AbsPosition-gfx_nodes[nbru].AbsPosition)/4.0)-center;
-            raxis=(gfx_nodes[nfru].AbsPosition-gfx_nodes[nfrd].AbsPosition).crossProduct(gfx_nodes[nfru].AbsPosition-gfx_nodes[nbru].AbsPosition);
-        }
-        raxis.normalise();
-        Quaternion rot=Quaternion(Degree(deflection), raxis);
-        for (i=0; i<54; i++)
-        {
-            covertices[i].vertex=rcent+rot*(covertices[i].vertex-rcent);
+            const Vector3 arm = (position - rcent).ToOgre();
+            position = rcent + columns[0] * arm.x + columns[1] * arm.y + columns[2] * arm.z;
         }
     }
 
-    //init normals
-    for (i=0; i<(int)nVertices; i++)
-    {
-        covertices[i].normal=Vector3::ZERO;
-    }
-    //normals
     //accumulate normals per triangle
-    for (i=0; i<(int)bandibufCount/3; i++)
+    SimdVector3 normals[NUM_VERTS];
+    std::fill(normals, normals + NUM_VERTS, SimdVector3(Vector3::ZERO));
+    auto add_normals = [&positions, &normals](unsigned short const* faces, size_t num_indices)
     {
-        Vector3 v1, v2;
-        v1=covertices[bandfaces[i*3+1]].vertex-covertices[bandfaces[i*3]].vertex;
-        v2=covertices[bandfaces[i*3+2]].vertex-covertices[bandfaces[i*3]].vertex;
-        v1=v1.crossProduct(v2);
-        v1.normalise();
-        covertices[bandfaces[i*3]].normal+=v1;
-        covertices[bandfaces[i*3+1]].normal+=v1;
-        covertices[bandfaces[i*3+2]].normal+=v1;
-    }
-    for (i=0; i<(int)cupibufCount/3; i++)
+        for (size_t i = 0; i < num_indices; i += 3)
+        {
+            const SimdVector3 corner = positions[faces[i]];
+            const SimdVector3 normal = Normalise(Cross(positions[faces[i + 1]] - corner, positions[faces[i + 2]] - corner));
+            for (size_t k = 0; k < 3; k++)
+            {
+                normals[faces[i + k]] = normals[faces[i + k]] + normal;
+            }
+        }
+    };
+    add_normals(bandfaces, bandibufCount);
+    add_normals(cupfaces, cupibufCount);
+    add_normals(cdnfaces, cdnibufCount);
+
+    const SimdVector3 facenormal = Normalise(vx);
+    SimdBounds bounds(positions[0]);
+    for (size_t i = 0; i < NUM_VERTS; i++)
     {
-        Vector3 v1, v2;
-        v1=covertices[cupfaces[i*3+1]].vertex-covertices[cupfaces[i*3]].vertex;
-        v2=covertices[cupfaces[i*3+2]].vertex-covertices[cupfaces[i*3]].vertex;
-        v1=v1.crossProduct(v2);
-        v1.normalise();
-        covertices[cupfaces[i*3]].normal+=v1;
-        covertices[cupfaces[i*3+1]].normal+=v1;
-        covertices[cupfaces[i*3+2]].normal+=v1;
-    }
-    for (i=0; i<(int)cdnibufCount/3; i++)
-    {
-        Vector3 v1, v2;
-        v1=covertices[cdnfaces[i*3+1]].vertex-covertices[cdnfaces[i*3]].vertex;
-        v2=covertices[cdnfaces[i*3+2]].vertex-covertices[cdnfaces[i*3]].vertex;
-        v1=v1.crossProduct(v2);
-        v1.normalise();
-        covertices[cdnfaces[i*3]].normal+=v1;
-        covertices[cdnfaces[i*3+1]].normal+=v1;
-        covertices[cdnfaces[i*3+2]].normal+=v1;
-    }
-    //normalize
-    for (i=0; i<30; i++)
-    {
-        covertices[i].normal.normalise();
+        const SimdVector3 normal = (i < NUM_BAND_VERTS) ? Normalise(normals[i]) : (i % 2) ? facenormal : -facenormal;
+        positions[i].StoreOver(&covertices[i].vertex.x);
+        normal.Store(&covertices[i].normal.x);
+        bounds.Merge(positions[i]);
     }
 
-    //for the faces
-    for (i=0; i<24; i++)
-        if (i%2)
-            covertices[i+30].normal=facenormal;
-        else
-            covertices[i+30].normal=-facenormal;
-
-    return center;
+    m_bounds = bounds.ToOgre();
+    m_center = center.ToOgre();
+    return m_center;
 }
 
-void FlexAirfoil::uploadVertices()
+Vector3 FlexAirfoil::uploadVertices()
 {
     vbuf->writeData(0, vbuf->getSizeInBytes(), vertices, true);
-
-    AxisAlignedBox bounds;
-    for (size_t i = 0; i < nVertices; i++)
-    {
-        bounds.merge(covertices[i].vertex);
-    }
-    msh->_setBounds(bounds, true);
+    msh->_setBounds(m_bounds, true);
+    return m_center;
 }
 
 

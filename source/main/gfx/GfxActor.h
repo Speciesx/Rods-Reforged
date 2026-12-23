@@ -106,11 +106,9 @@ public:
     void                 UpdateVideoCameras(float dt);
     void                 UpdateParticles(float dt);
     void                 UpdateRods();
-    void                 UpdateWheelVisuals();
+    void                 UpdateSmallMeshes(); //!< Wheels, wings and the old-style body ('submesh')
     void                 UpdateFlexbodies();
     void                 UpdateDebugView();
-    void                 UpdateCabMesh();
-    void                 UpdateWingMeshes();
     void                 UpdateBeaconFlare(Prop & prop, float dt, bool is_player_actor);
     void                 UpdateProps(float dt, bool is_player_actor);
     void                 UpdatePropAnimations(float dt);
@@ -134,7 +132,7 @@ public:
 
     // Internal updates
 
-    void                 FinishWheelUpdates();
+    void                 FinishSmallMeshes();
     void                 FinishFlexbodyTasks();
 
     // Helpers
@@ -192,7 +190,7 @@ private:
     int                         m_prop_anim_prev_gear = 0;
 
     // Threaded tasks
-    std::vector<std::shared_ptr<Task>> m_flexwheel_tasks;
+    std::shared_ptr<Task>       m_small_meshes_task;
     std::vector<std::shared_ptr<Task>> m_flexbody_tasks;
 
     // Elements

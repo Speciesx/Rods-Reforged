@@ -202,6 +202,7 @@ set(SOURCE_FILES
         physics/flex/FlexMeshWheel.{h,cpp}
         physics/flex/FlexObj.{h,cpp}
         physics/flex/Locator_t.h
+        physics/flex/SimdVector3.h
         physics/water/Buoyance.{h,cpp}
         physics/water/ScrewProp.{h,cpp}
         physics/water/Wavefield.{h,cpp}

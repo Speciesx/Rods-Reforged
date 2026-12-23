@@ -2184,44 +2184,58 @@ bool RoR::GfxActor::IsActorLive() const
     return (m_actor->ar_state < ActorState::LOCAL_SLEEPING);
 }
 
-void RoR::GfxActor::UpdateCabMesh()
+void RoR::GfxActor::UpdateSmallMeshes()
 {
-    if ((m_cab_entity != nullptr) && (m_cab_mesh != nullptr))
-    {
-        m_cab_scene_node->setPosition(m_cab_mesh->UpdateFlexObj());
-    }
-}
-
-void RoR::GfxActor::UpdateWheelVisuals()
-{
-    m_flexwheel_tasks.clear();
-
+    std::vector<Flexable*> wheels;
     for (WheelGfx& w: m_wheels)
     {
         if (w.wx_flex_mesh != nullptr && w.wx_flex_mesh->flexitPrepare())
         {
-            auto func = std::function<void()>([this, w]()
-                {
-                    w.wx_flex_mesh->flexitCompute();
-                });
-            auto task_handle = App::GetThreadPool()->RunTask(func);
-            m_flexwheel_tasks.push_back(task_handle);
+            wheels.push_back(w.wx_flex_mesh);
         }
     }
+
+    // Each of them takes less time than starting a task, so it's one for all
+    m_small_meshes_task = App::GetThreadPool()->RunTask([this, wheels]()
+        {
+            for (Flexable* wheel: wheels)
+            {
+                wheel->flexitCompute();
+            }
+            for (int i = 0; i < m_actor->ar_num_wings; ++i)
+            {
+                m_actor->ar_wings[i].fa->updateVerticesGfx(this);
+            }
+            if (m_cab_entity != nullptr && m_cab_mesh != nullptr)
+            {
+                m_cab_mesh->ComputeFlexObj();
+            }
+        });
 }
 
-void RoR::GfxActor::FinishWheelUpdates()
+void RoR::GfxActor::FinishSmallMeshes()
 {
-    for (auto& task: m_flexwheel_tasks)
-    {
-        task->join();
-    }
+    if (!m_small_meshes_task)
+        return;
+
+    m_small_meshes_task->join();
+    m_small_meshes_task.reset();
+
     for (WheelGfx& w: m_wheels)
     {
         if (w.wx_scenenode != nullptr && w.wx_flex_mesh != nullptr)
         {
             w.wx_scenenode->setPosition(w.wx_flex_mesh->flexitFinal());
         }
+    }
+    for (int i = 0; i < m_actor->ar_num_wings; ++i)
+    {
+        wing_t& wing = m_actor->ar_wings[i];
+        wing.cnode->setPosition(wing.fa->uploadVertices());
+    }
+    if (m_cab_entity != nullptr && m_cab_mesh != nullptr)
+    {
+        m_cab_scene_node->setPosition(m_cab_mesh->FinishFlexObj());
     }
 }
 
@@ -3657,16 +3671,6 @@ void RoR::GfxActor::SetWingsVisible(bool visible)
     for (size_t i=0; i< m_actor->ar_airbrakes.size(); ++i)
     {
         m_gfx_airbrakes[i].abx_scenenode->setVisible(visible);
-    }
-}
-
-void RoR::GfxActor::UpdateWingMeshes()
-{
-    for (int i = 0; i < m_actor->ar_num_wings; ++i)
-    {
-        wing_t& wing = m_actor->ar_wings[i];
-        wing.cnode->setPosition(wing.fa->updateVerticesGfx(this));
-        wing.fa->uploadVertices();
     }
 }
 

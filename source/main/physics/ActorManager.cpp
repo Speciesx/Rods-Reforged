@@ -265,12 +265,10 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
         actor->GetGfxActor()->UpdateSimDataBuffer(); // Initial fill of sim data buffers
 
         actor->GetGfxActor()->UpdateFlexbodies(); // Push tasks to threadpool
-        actor->GetGfxActor()->UpdateWheelVisuals(); // Push tasks to threadpool
-        actor->GetGfxActor()->UpdateCabMesh();
-        actor->GetGfxActor()->UpdateWingMeshes();
+        actor->GetGfxActor()->UpdateSmallMeshes(); // Push task to threadpool
         actor->GetGfxActor()->UpdateProps(0.f, false);
         actor->GetGfxActor()->UpdateRods(); // beam visuals
-        actor->GetGfxActor()->FinishWheelUpdates(); // Sync tasks from threadpool
+        actor->GetGfxActor()->FinishSmallMeshes(); // Sync task from threadpool
         actor->GetGfxActor()->FinishFlexbodyTasks(); // Sync tasks from threadpool
     }
 

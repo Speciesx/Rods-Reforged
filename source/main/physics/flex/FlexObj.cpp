@@ -227,18 +227,21 @@ Vector3 FlexObj::UpdateMesh()
     return center;
 }
 
-Vector3 FlexObj::UpdateFlexObj()
+void FlexObj::ComputeFlexObj()
 {
-    Ogre::Vector3 center = this->UpdateMesh();
-    m_hw_vbuf->writeData(0, m_hw_vbuf->getSizeInBytes(), m_vertices_raw, true);
-
-    AxisAlignedBox bounds;
+    m_flexit_center = this->UpdateMesh();
+    m_bounds.setNull();
     for (size_t i = 0; i < m_vertex_count; i++)
     {
-        bounds.merge(m_vertices[i].position);
+        m_bounds.merge(m_vertices[i].position);
     }
-    m_mesh->_setBounds(bounds, true);
-    return center;
+}
+
+Vector3 FlexObj::FinishFlexObj()
+{
+    m_hw_vbuf->writeData(0, m_hw_vbuf->getSizeInBytes(), m_vertices_raw, true);
+    m_mesh->_setBounds(m_bounds, true);
+    return m_flexit_center;
 }
 
 FlexObj::~FlexObj()

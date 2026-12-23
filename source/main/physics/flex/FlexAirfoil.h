@@ -43,8 +43,8 @@ public:
 
     // DEV NOTE: original `updateVertices()` updated both physics state + visuals.
     void updateVerticesPhysics();
-    Ogre::Vector3 updateVerticesGfx(RoR::GfxActor* gfx_actor);
-    void uploadVertices();
+    Ogre::Vector3 updateVerticesGfx(RoR::GfxActor* gfx_actor); //!< Can run on any thread
+    Ogre::Vector3 uploadVertices(); //!< Returns the position for the scene node
 
     void setControlDeflection(float val);
 
@@ -90,6 +90,8 @@ private:
 
     Ogre::VertexDeclaration* decl;
     Ogre::HardwareVertexBufferSharedPtr vbuf;
+    Ogre::AxisAlignedBox m_bounds;
+    Ogre::Vector3 m_center = Ogre::Vector3::ZERO;
 
     size_t nVertices;
     size_t vbufCount;

@@ -23,9 +23,9 @@
 
 #include <Ogre.h>
 
-#include "ApproxMath.h"
 #include "SimData.h"
 #include "GfxActor.h"
+#include "SimdVector3.h"
 
 using namespace Ogre;
 using namespace RoR;
@@ -226,7 +226,7 @@ FlexMesh::FlexMesh(
     m_submesh_tiretread->indexData->indexStart = 0;
 
     // Set bounding information (for culling)
-    m_mesh->_setBounds(AxisAlignedBox(-1,-1,0,1,1,0), true);
+    m_mesh->_setBounds(m_bounds, true);
 
     m_mesh->load();
 }
@@ -243,51 +243,47 @@ FlexMesh::~FlexMesh()
 Vector3 FlexMesh::updateVertices()
 {
     RoR::NodeSB* all_nodes = m_gfx_actor->GetSimNodeBuffer();
-    Vector3 center = (all_nodes[m_vertex_nodes[0]].AbsPosition + all_nodes[m_vertex_nodes[1]].AbsPosition) / 2.0;
+    const SimdVector3 axis_start(all_nodes[m_vertex_nodes[0]]);
+    const SimdVector3 axis_end(all_nodes[m_vertex_nodes[1]]);
+    const SimdVector3 center = (axis_start + axis_end) * 0.5f;
+    const SimdVector3 axis = Normalise(axis_start - axis_end);
+    SimdBounds bounds(axis_start - center);
 
-    //optimization possible here : just copy bands on face
-
-    m_vertices[0].position=all_nodes[m_vertex_nodes[0]].AbsPosition-center;
-    //normals
-    m_vertices[0].normal=approx_normalise(all_nodes[m_vertex_nodes[0]].AbsPosition-all_nodes[m_vertex_nodes[1]].AbsPosition);
-
-    m_vertices[1].position=all_nodes[m_vertex_nodes[1]].AbsPosition-center;
-    //normals
-    m_vertices[1].normal=-m_vertices[0].normal;
-
-    for (int i=0; i<m_num_rays*2; i++)
+    auto set_vertex = [this, &bounds](size_t i, SimdVector3 position, SimdVector3 normal)
     {
-        m_vertices[2+i].position=all_nodes[m_vertex_nodes[2+i]].AbsPosition-center;
-        //normals
-        if ((i%2)==0)
-        {
-            m_vertices[2+i].normal=approx_normalise(all_nodes[m_vertex_nodes[0]].AbsPosition-all_nodes[m_vertex_nodes[1]].AbsPosition);
-        } else
-        {
-            m_vertices[2+i].normal=-m_vertices[2+i-1].normal;
-        }
+        position.StoreOver(&m_vertices[i].position.x);
+        normal.Store(&m_vertices[i].normal.x);
+        bounds.Merge(position);
+    };
+
+    set_vertex(0, axis_start - center, axis);
+    set_vertex(1, axis_end - center, -axis);
+
+    const size_t num_ring_verts = static_cast<size_t>(m_num_rays) * 2; // Left and right in turns
+    const size_t band = 2 + num_ring_verts;
+    const size_t outer_ring = band + num_ring_verts;
+    for (size_t i = 0; i < num_ring_verts; i++)
+    {
+        const bool is_left = (i % 2) == 0;
+        const SimdVector3 position = SimdVector3(all_nodes[m_vertex_nodes[2 + i]]) - center;
+        set_vertex(2 + i, position, is_left ? axis : -axis);
         if (m_is_rimmed)
         {
-            m_vertices[2+4*m_num_rays+i].position=all_nodes[m_vertex_nodes[2+4*m_num_rays+i]].AbsPosition-center;
-            //normals
-            if ((i%2)==0)
-            {
-                m_vertices[2+4*m_num_rays+i].normal=approx_normalise(all_nodes[m_vertex_nodes[2+4*m_num_rays+i]].AbsPosition-all_nodes[m_vertex_nodes[2+4*m_num_rays+i+1]].AbsPosition);
-            } else
-            {
-                m_vertices[2+4*m_num_rays+i].normal=-m_vertices[2+4*m_num_rays+i-1].normal;
-            }
-            //bands
-            m_vertices[2+2*m_num_rays+i].position=m_vertices[2+4*m_num_rays+i].position;
-            m_vertices[2+2*m_num_rays+i].normal=approx_normalise(m_vertices[2+4*m_num_rays+i].position);
-        } else
+            const SimdVector3 left(all_nodes[m_vertex_nodes[outer_ring + (i & ~size_t(1))]]);
+            const SimdVector3 right(all_nodes[m_vertex_nodes[outer_ring + (i | 1)]]);
+            const SimdVector3 outer_position = (is_left ? left : right) - center;
+            const SimdVector3 normal = Normalise(left - right);
+            set_vertex(outer_ring + i, outer_position, is_left ? normal : -normal);
+            set_vertex(band + i, outer_position, Normalise(outer_position));
+        }
+        else
         {
-            //bands
-            m_vertices[2+2*m_num_rays+i].position=m_vertices[2+i].position;
-            m_vertices[2+2*m_num_rays+i].normal=approx_normalise(m_vertices[2+i].position);
+            set_vertex(band + i, position, Normalise(position));
         }
     }
-    return center;
+
+    m_bounds = bounds.ToOgre();
+    return center.ToOgre();
 }
 
 void FlexMesh::flexitCompute()
@@ -298,5 +294,6 @@ void FlexMesh::flexitCompute()
 Vector3 FlexMesh::flexitFinal()
 {
     m_hw_vbuf->writeData(0, m_hw_vbuf->getSizeInBytes(), m_vertices.data(), true);
+    m_mesh->_setBounds(m_bounds, true);
     return m_flexit_center;
 }

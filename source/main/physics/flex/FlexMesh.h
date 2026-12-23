@@ -82,6 +82,7 @@ private:
 
     // Wheel
     Ogre::Vector3     m_flexit_center;
+    Ogre::AxisAlignedBox m_bounds;
     RoR::GfxActor*    m_gfx_actor;
     int               m_num_rays;
     bool              m_is_rimmed;

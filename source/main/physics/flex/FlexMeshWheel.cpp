@@ -27,6 +27,7 @@
 #include "GfxScene.h"
 
 #include <Ogre.h>
+#include "SimdVector3.h"
 
 using namespace Ogre;
 using namespace RoR;
@@ -160,7 +161,7 @@ FlexMeshWheel::FlexMeshWheel(
 
 
     // Set bounding information (for culling)
-    m_mesh->_setBounds(AxisAlignedBox(-1,-1,0,1,1,0), true);
+    m_mesh->_setBounds(m_bounds, true);
 
     m_mesh->load();
 }
@@ -187,46 +188,61 @@ FlexMeshWheel::~FlexMeshWheel()
 Vector3 FlexMeshWheel::updateVertices()
 {
     RoR::NodeSB* all_nodes = m_gfx_actor->GetSimNodeBuffer();
-    Vector3 center = (all_nodes[m_axis_node0_idx].AbsPosition + all_nodes[m_axis_node1_idx].AbsPosition) / 2.0;
-    Vector3 ray = all_nodes[m_start_node_idx].AbsPosition - all_nodes[m_axis_node0_idx].AbsPosition;
-    Vector3 axis = all_nodes[m_axis_node0_idx].AbsPosition - all_nodes[m_axis_node1_idx].AbsPosition;
+    const SimdVector3 axis_start(all_nodes[m_axis_node0_idx]);
+    const SimdVector3 axis_end(all_nodes[m_axis_node1_idx]);
+    const SimdVector3 center = (axis_start + axis_end) * 0.5f;
+    const SimdVector3 axis = Normalise(axis_start - axis_end);
+    const float norm_factor = 1.f / m_norm_y;
 
-    axis.normalise();
-    
-    for (size_t i=0; i<m_num_rays; i++)
+    /// From the axis towards a node of the tyre, square to the axis
+    auto get_ray = [&axis](SimdVector3 node, SimdVector3 axis_node)
     {
-        Plane pl=Plane(axis, all_nodes[m_axis_node0_idx].AbsPosition);
-        ray=all_nodes[m_start_node_idx+i*2].AbsPosition-all_nodes[m_axis_node0_idx].AbsPosition;
-        ray=pl.projectVector(ray);
-        ray.normalise();
-        m_vertices[i*6  ].position=all_nodes[m_axis_node0_idx].AbsPosition+m_rim_radius*ray-center;
+        const SimdVector3 ray = node - axis_node;
+        return Normalise(ray - axis * Dot(axis, ray));
+    };
+    auto load = [this](size_t i) { return SimdVector3(m_vertices[i].position); };
+    auto store_normal = [this](size_t i, SimdVector3 normal) { normal.Store(&m_vertices[i].normal.x); };
 
-        m_vertices[i*6+1].position=all_nodes[m_start_node_idx+i*2].AbsPosition-0.05  *(all_nodes[m_start_node_idx+i*2].AbsPosition-all_nodes[m_axis_node0_idx].AbsPosition)-center;
-        m_vertices[i*6+2].position=all_nodes[m_start_node_idx+i*2].AbsPosition-0.1   *(all_nodes[m_start_node_idx+i*2].AbsPosition-all_nodes[m_start_node_idx+i*2+1].AbsPosition)-center;
-        m_vertices[i*6+3].position=all_nodes[m_start_node_idx+i*2+1].AbsPosition-0.1 *(all_nodes[m_start_node_idx+i*2+1].AbsPosition-all_nodes[m_start_node_idx+i*2].AbsPosition)-center;
-        m_vertices[i*6+4].position=all_nodes[m_start_node_idx+i*2+1].AbsPosition-0.05*(all_nodes[m_start_node_idx+i*2+1].AbsPosition-all_nodes[m_axis_node1_idx].AbsPosition)-center;
-
-        pl=Plane(-axis, all_nodes[m_axis_node1_idx].AbsPosition);
-        ray=all_nodes[m_start_node_idx+i*2+1].AbsPosition-all_nodes[m_axis_node1_idx].AbsPosition;
-        ray=pl.projectVector(ray);
-        ray.normalise();
-        m_vertices[i*6+5].position=all_nodes[m_axis_node1_idx].AbsPosition+m_rim_radius*ray-center;
-
-        //normals
-        m_vertices[i*6  ].normal=axis;
-        m_vertices[i*6+1].normal=(m_vertices[i*6].position-m_vertices[i*6+1].position).crossProduct(m_vertices[i*6].position-m_vertices[((i+1)%m_num_rays)*6+1].position)/m_norm_y;
-        m_vertices[i*6+2].normal=ray;
-        m_vertices[i*6+3].normal=ray;
-        m_vertices[i*6+4].normal=(m_vertices[i*6+4].position-m_vertices[i*6+5].position).crossProduct(m_vertices[i*6+4].position-m_vertices[((i+1)%m_num_rays)*6+4].position)/m_norm_y;
-        m_vertices[i*6+5].normal=-axis;
-    }
-    for (int i=0; i<6; i++)
+    SimdBounds bounds(axis_start - center);
+    for (size_t i = 0; i < m_num_rays; i++)
     {
-        m_vertices[m_num_rays*6+i].position=m_vertices[i].position;
-        m_vertices[m_num_rays*6+i].normal=m_vertices[i].normal;
+        const SimdVector3 start(all_nodes[m_start_node_idx + i * 2]);
+        const SimdVector3 end(all_nodes[m_start_node_idx + i * 2 + 1]);
+        const SimdVector3 end_ray = get_ray(end, axis_end);
+        const SimdVector3 positions[6] = {
+            axis_start + get_ray(start, axis_start) * m_rim_radius - center,
+            start - (start - axis_start) * 0.05f - center,
+            start - (start - end) * 0.1f - center,
+            end - (end - start) * 0.1f - center,
+            end - (end - axis_end) * 0.05f - center,
+            axis_end + end_ray * m_rim_radius - center };
+        for (size_t k = 0; k < 6; k++)
+        {
+            positions[k].StoreOver(&m_vertices[i * 6 + k].position.x);
+            bounds.Merge(positions[k]);
+        }
+        store_normal(i * 6, axis);
+        store_normal(i * 6 + 2, end_ray);
+        store_normal(i * 6 + 3, end_ray);
+        store_normal(i * 6 + 5, -axis);
     }
 
-    return center;
+    // The sidewalls need the position of the next ray
+    for (size_t i = 0; i < m_num_rays; i++)
+    {
+        const size_t vert = i * 6;
+        const size_t next = ((i + 1) % m_num_rays) * 6;
+        store_normal(vert + 1, Cross(load(vert) - load(vert + 1), load(vert) - load(next + 1)) * norm_factor);
+        store_normal(vert + 4, Cross(load(vert + 4) - load(vert + 5), load(vert + 4) - load(next + 4)) * norm_factor);
+    }
+    for (size_t i = 0; i < 6; i++)
+    {
+        m_vertices[m_num_rays * 6 + i].position = m_vertices[i].position;
+        m_vertices[m_num_rays * 6 + i].normal = m_vertices[i].normal;
+    }
+
+    m_bounds = bounds.ToOgre();
+    return center.ToOgre();
 }
 
 void FlexMeshWheel::setVisible(bool visible)
@@ -261,5 +277,6 @@ void FlexMeshWheel::flexitCompute()
 Vector3 FlexMeshWheel::flexitFinal()
 {
     m_hw_vbuf->writeData(0, m_hw_vbuf->getSizeInBytes(), m_vertices.data(), true);
+    m_mesh->_setBounds(m_bounds, true);
     return m_flexit_center;
 }

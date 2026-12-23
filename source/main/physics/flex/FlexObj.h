@@ -74,7 +74,8 @@ public:
 
     ~FlexObj();
 
-    Ogre::Vector3   UpdateFlexObj();
+    void            ComputeFlexObj(); //!< Can run on any thread
+    Ogre::Vector3   FinishFlexObj();  //!< Uploads the vertices, returns the position for the scene node
     void            ScaleFlexObj(float factor);
 
 private:
@@ -94,6 +95,8 @@ private:
     std::vector<Ogre::SubMesh*> m_submeshes;
     RoR::GfxActor*              m_gfx_actor;
     float*                      m_s_ref;
+    Ogre::Vector3               m_flexit_center = Ogre::Vector3::ZERO;
+    Ogre::AxisAlignedBox        m_bounds;
 
     size_t                      m_vertex_count;
     int*                        m_vertex_nodes;
