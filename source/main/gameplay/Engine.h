@@ -160,6 +160,7 @@ public:
     /// @name Updates
     /// @{
     void           updateShifts();             //!< Changes gears. Plays sounds.
+    void           matchSelectorToGear();      //!< Automatic mode: after shifting by keys, triggers or scripts, the selector must not show 'drive' without a gear
     void           UpdateEngine(float dt, int doUpdate);
     void           UpdateEngineAudio();
     void           UpdateInputEvents(float dt);

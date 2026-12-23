@@ -539,13 +539,11 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                 {
                     // engage a gear
                     SOUND_START(m_actor, SS_TRIG_SHIFT);
-                    if (m_autoselect != NEUTRAL)
-                    {
-                        m_cur_gear += m_shift_val;
-                        m_cur_gear = std::max(-1, m_cur_gear);
-                        m_cur_gear = std::min(m_cur_gear, m_num_gears);
-                    }
+                    m_cur_gear += m_shift_val;
+                    m_cur_gear = std::max(-1, m_cur_gear);
+                    m_cur_gear = std::min(m_cur_gear, m_num_gears);
                     m_shift_val = 0;
+                    this->matchSelectorToGear();
                 }
             }
 
@@ -827,24 +825,32 @@ void Engine::UpdateEngineAudio()
 #endif // USE_OPENAL
 }
 
+void Engine::matchSelectorToGear()
+{
+    if (m_auto_mode != SimGearboxMode::AUTO)
+        return;
+
+    if (m_cur_gear < 0)
+    {
+        m_autoselect = REAR;
+    }
+    else if (m_cur_gear == 0)
+    {
+        m_autoselect = NEUTRAL;
+    }
+    else if (m_autoselect == REAR || m_autoselect == NEUTRAL || m_autoselect == MANUALMODE)
+    {
+        m_autoselect = DRIVE;
+    }
+}
+
 void Engine::toggleAutoMode()
 {
     m_auto_mode = static_cast<SimGearboxMode>(
         (static_cast<int>(m_auto_mode) + 1) % (static_cast<int>(SimGearboxMode::MANUAL_RANGES) + 1));
 
-    if (m_auto_mode == SimGearboxMode::AUTO)
-    {
-        if (m_cur_gear > 0)
-            m_autoselect = DRIVE;
-        if (m_cur_gear < 0)
-            m_autoselect = REAR;
-        if (m_cur_gear == 0)
-            m_autoselect = NEUTRAL;
-    }
-    else
-    {
-        m_autoselect = MANUALMODE;
-    }
+    m_autoselect = MANUALMODE;
+    this->matchSelectorToGear();
 
     if (m_auto_mode == SimGearboxMode::MANUAL_RANGES)
     {
@@ -910,6 +916,7 @@ void Engine::pushNetworkState(float rpm, float acc, float clutch, int gear, bool
     if (autoselect != -1)
     {
         m_autoselect = (autoswitch)autoselect;
+        this->matchSelectorToGear(); // Older savegames may have the selector in 'drive' without a gear
     }
 }
 
@@ -1057,6 +1064,7 @@ int Engine::getGear()
 void Engine::setGear(int v)
 {
     m_cur_gear = v;
+    this->matchSelectorToGear();
 }
 
 int Engine::getGearRange()
@@ -1127,6 +1135,13 @@ void Engine::updateShifts()
 {
     if (m_autoselect == MANUALMODE)
         return;
+
+    if (m_shifting) // Else the gear chosen here would still be changed by it
+    {
+        SOUND_STOP(m_actor, SS_TRIG_SHIFT);
+        m_shifting = 0;
+        m_shift_val = 0;
+    }
 
     if (!m_engine_is_electric)
     {
