@@ -51,15 +51,19 @@ public:
     float       height_offset = 0.f;   //!< Meters above the ground
 
     void Update(TerrainEditorInput const& input, float dt) override;
-    void Deactivate() override { this->DestroyGhost(); }
+    void Deactivate() override;
     bool UsesBrush() const override { return false; }
     void OnWheel(float direction) override
     {
-        if (rails) { rail_end += (direction > 0) ? 1 : 2; rail_end %= 3; }
+        if (rails && m_is_rail_snapped) { rail_end += (direction > 0) ? 1 : 2; rail_end %= 3; } // The track decides about the direction
         else { this->Rotate(direction > 0 ? 15.f : -15.f); }
     }
     void Rotate(float degrees) { yaw = std::fmod(yaw + degrees + 360.f, 360.f); }
     void MirrorRail();   //!< Left turnout <-> right turnout, curves attach with the other end
+    void FinishTrack();  //!< Puts the piece away; the next click takes it up again for a new track. Also with the middle mouse button
+    void TakeRail() { m_is_rail_in_hand = true; }
+    bool IsRailInHand() const { return m_is_rail_in_hand; } //!< A click on the terrain sets it
+    bool IsRailSnapped() const { return m_is_rail_snapped; } //!< To the end of a track
     void RemoveLast();   //!< The piece placed last
     void DeleteNearest(Ogre::Vector3 const& position); //!< A vehicle if placing those, else a static object
     bool IsMapObject(std::string const& name); //!< The .odef comes with the terrain
@@ -90,6 +94,7 @@ private:
         Ogre::Vector3 rotation;
         float         rendering_distance = 0.f;
         int           tobj_cache_id = -1;
+        bool          is_snapped = false; //!< Rails: to the end of a track
         TObjSpecialObject special_type = TObjSpecialObject::NONE; //!< Else a preloaded vehicle
     };
 
@@ -106,6 +111,9 @@ private:
     std::vector<std::string> m_placed; //!< Instance names, newest last
     float                    m_level = 0.f; //!< Height of the previous object
     bool                     m_has_level = false;
+    bool                     m_is_rail_in_hand = true;
+    bool                     m_is_rail_snapped = false;
+    bool                     m_is_track_begun = false; //!< The next piece goes on from it
 };
 
 /// @} // addtogroup Terrain

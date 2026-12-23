@@ -914,9 +914,10 @@ void TerrainEditorPanel::DrawRailWindow()
                 Ogre::TexturePtr preview;
                 if (ImGui::IsRectVisible(ImVec2(width, em * 6.f)))
                     preview = m_thumbnails.Get(name);
-                if (this->Card(name, group.pieces[i].label, preview, placer.rail_name == name, width, em * 4.5f))
+                if (this->Card(name, group.pieces[i].label, preview, placer.IsRailInHand() && placer.rail_name == name, width, em * 4.5f))
                 {
                     placer.rail_name = name;
+                    placer.TakeRail();
                 }
             }
             ImGui::Spacing();
@@ -932,6 +933,8 @@ void TerrainEditorPanel::DrawRailWindow()
         ImGui::SameLine();
         if (ImGui::Button(_LC("TerrainEditor", "Remove last piece"), half))
             placer.RemoveLast();
+        if (Toggle(_LC("TerrainEditor", "Done"), placer.IsRailInHand(), ImVec2(-1.f, 0.f)) && placer.IsRailInHand())
+            placer.FinishTrack();
     }
     this->EndWindow();
 }
@@ -1463,8 +1466,23 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::RAILS:
+        if (!GetEditor()->GetPlacer().IsRailInHand())
+        {
+            Hint(lmb.c_str(), _LC("TerrainEditor", "new track"), true);
+            Hint("Shift + click", _LC("TerrainEditor", "delete"));
+            break;
+        }
         Hint(lmb.c_str(), _LC("TerrainEditor", "set piece"), true);
-        Hint("Ctrl + wheel", _LC("TerrainEditor", "other end"));
+        if (GetEditor()->GetPlacer().IsRailSnapped())
+        {
+            Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "other end"));
+        }
+        else
+        {
+            Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
+            Hint("Ctrl + wheel", _LC("TerrainEditor", "rotate finely"));
+        }
+        Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "finish track"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
     case TerrainEditorMode::ROADS:
@@ -1764,7 +1782,8 @@ void TerrainEditorPanel::DrawCursorOutline()
     const TerrainEditorMode mode = editor->GetMode();
     // An object tool shows the object itself instead of a ring
     if ((mode == TerrainEditorMode::OBJECTS && !editor->GetPlacer().object_name.empty())
-        || (mode == TerrainEditorMode::VEHICLES && !editor->GetPlacer().vehicle_name.empty()) || mode == TerrainEditorMode::RAILS)
+        || (mode == TerrainEditorMode::VEHICLES && !editor->GetPlacer().vehicle_name.empty())
+        || (mode == TerrainEditorMode::RAILS && editor->GetPlacer().IsRailInHand()))
         return;
     if (mode == TerrainEditorMode::ROADS && editor->GetRoadBuilder().IsMouseOnRoad())
         return;

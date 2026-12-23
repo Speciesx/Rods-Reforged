@@ -317,7 +317,10 @@ bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
     const bool ctrl = IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL);
     if (this->GetMode() == TerrainEditorMode::OBJECTS && ctrl)
         m_placer->height_offset += 0.25f * direction;
-    else if (this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::VEHICLES)
+    else if (this->GetMode() == TerrainEditorMode::RAILS && ctrl && !m_placer->IsRailSnapped())
+        m_placer->Rotate(direction);
+    else if (this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::VEHICLES
+        || (this->GetMode() == TerrainEditorMode::RAILS && m_placer->IsRailInHand()))
         tool->OnWheel(direction); // Rotates, zoom with the right mouse button held
     else if (tool && ctrl)
         tool->OnWheel(direction);

@@ -39,7 +39,8 @@ using Ogre::Vector3;
 
 const char* const TerrainObjectPlacer::TREES_FOLDER = "Trees";
 const char* const TerrainObjectPlacer::BUSHES_FOLDER = "Bushes";
-static const float SNAP_DISTANCE = 15.f;
+static const float SNAP_DISTANCE = 15.f;      //!< Of the next piece
+static const float FIRST_SNAP_DISTANCE = 3.f; //!< Of the first piece, same as for roads: a new track may begin beside another one
 static const float DELETE_DISTANCE = 15.f;
 static const float RAIL_HEIGHT = 0.4f;   //!< Above the ground, for pieces which don't snap
 
@@ -202,6 +203,11 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     const std::string& name = rails ? rail_name : (vehicles ? vehicle_name : object_name);
 
+    if (rails && input.finish)
+    {
+        this->FinishTrack();
+    }
+    m_is_rail_snapped = false;
     if (input.cursor_valid && input.shift)
     {
         this->DestroyGhost();
@@ -209,6 +215,12 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         {
             this->DeleteNearest(input.cursor);
         }
+        return;
+    }
+
+    if (rails && !m_is_rail_in_hand)
+    {
+        if (input.pressed) { this->TakeRail(); }
         return;
     }
 
@@ -222,6 +234,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     if (rails && IsRail(name))
     {
         placement = this->SnapRail(input.cursor);
+        m_is_rail_snapped = placement.is_snapped;
     }
     else if (vehicles)
     {
@@ -271,6 +284,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         {
             m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
             m_placed.push_back(placement.instance_name);
+            m_is_track_begun = rails;
             if (!vehicles)
             {
                 m_level = placement.position.y - height_offset;
@@ -337,7 +351,7 @@ TerrainObjectPlacer::Placement TerrainObjectPlacer::SnapRail(Vector3 const& curs
         }
     }
 
-    float nearest = SNAP_DISTANCE;
+    float nearest = m_is_track_begun ? SNAP_DISTANCE : FIRST_SNAP_DISTANCE;
     WorldEnd const* target = nullptr;
     for (WorldEnd const& end : world_ends)
     {
@@ -355,6 +369,7 @@ TerrainObjectPlacer::Placement TerrainObjectPlacer::SnapRail(Vector3 const& curs
     placement.odef = rail_name;
     if (target)
     {
+        placement.is_snapped = true;
         const float piece_yaw = target->heading + 180.f - attach.heading;
         placement.rotation = Vector3(0.f, piece_yaw, 0.f);
         placement.position = target->position - YawRotation(piece_yaw) * Vector3(attach.x, 0.f, attach.z);
@@ -455,6 +470,20 @@ void TerrainObjectPlacer::RemoveLast()
             }
         }
     }
+}
+
+void TerrainObjectPlacer::Deactivate()
+{
+    this->FinishTrack();
+    m_is_rail_in_hand = true;
+}
+
+void TerrainObjectPlacer::FinishTrack()
+{
+    this->DestroyGhost();
+    m_is_rail_in_hand = false;
+    m_is_rail_snapped = false;
+    m_is_track_begun = false;
 }
 
 void TerrainObjectPlacer::MirrorRail()
