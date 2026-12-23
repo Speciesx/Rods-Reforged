@@ -266,6 +266,124 @@ std::vector<std::string> const& TerrainObjectPlacer::GetObjectNames()
     return m_object_names;
 }
 
+/// Trains spawn along its X axis, with the wheels at its height
+static bool IsTrainSpawner(std::string const& name)
+{
+    ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(name);
+    if (odef == nullptr)
+        return false;
+
+    auto has_event = [odef](const char* event_name)
+    {
+        return std::any_of(odef->collision_boxes.begin(), odef->collision_boxes.end(), [event_name](ODefCollisionBox const& box) { return box.event_name == event_name; });
+    };
+    std::string lowercase = name; // Some open the menu for all vehicles
+    Ogre::StringUtil::toLowerCase(lowercase);
+    return has_event("spawnzone") && (has_event("shoptrain") || lowercase.find("train") != std::string::npos);
+}
+
+bool TerrainObjectPlacer::SnapToTrack(Vector3 const& cursor, Placement& placement) const
+{
+    static const float RANGE = 12.f;           // From the mouse to the track
+    static const float SEARCH_RANGE = 60.f;    // For a straight part
+    static const float SEARCH_STEP = 2.f;
+    static const float STRAIGHT_LENGTH = 15.f; // To both sides, a locomotive needs that much
+    static const float TOLERANCE = 0.08f;
+
+    auto flat = [](Vector3 const& v) { return Ogre::Vector2(v.x, v.z); };
+    struct Line { Vector3 start, end; };
+    std::vector<Line> lines;
+    auto add_track = [&](RailTrack const& track)
+    {
+        for (size_t i = 1; i < track.size(); i++)
+        {
+            if (track[i].squaredDistance(track[i - 1]) > 0.0001f) { lines.push_back({ track[i - 1], track[i] }); }
+        }
+    };
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    for (TerrainEditorObjectPtr const& object : terrain->getObjectManager()->GetEditorObjects())
+    {
+        if (!IsRail(object->name))
+            continue;
+        for (RailTrack const& track : MakeRailTracks(object->name, object->position, TerrainObjectManager::CalcObjectOrientation(object->rotation, /*mode_standard:*/true)))
+        {
+            add_track(track);
+        }
+    }
+    ProceduralManagerPtr manager = terrain->getProceduralManager();
+    for (int i = 0; i < manager->getNumObjects(); i++)
+    {
+        if (ProceduralManager::IsRailway(manager->getObject(i))) { add_track(ProceduralManager::GetRailTrack(manager->getObject(i))); }
+    }
+
+    auto get_nearest = [&flat](Line const& line, Ogre::Vector2 const& point)
+    {
+        const Ogre::Vector2 path = flat(line.end) - flat(line.start);
+        const float part = Ogre::Math::Clamp((point - flat(line.start)).dotProduct(path) / std::max(path.squaredLength(), 0.0001f), 0.f, 1.f);
+        return line.start + (line.end - line.start) * part;
+    };
+    const Ogre::Vector2 mouse = flat(cursor);
+    float nearest = RANGE;
+    Vector3 position, direction;
+    bool is_found = false;
+    for (Line const& line : lines)
+    {
+        const Vector3 place = get_nearest(line, mouse);
+        const float distance = flat(place).distance(mouse);
+        if (distance < nearest)
+        {
+            nearest = distance;
+            position = place;
+            direction = (line.end - line.start).normalisedCopy();
+            is_found = true;
+        }
+    }
+    if (!is_found)
+        return false;
+
+    lines.erase(std::remove_if(lines.begin(), lines.end(), [&](Line const& line)
+        { return flat(get_nearest(line, mouse)).distance(mouse) > SEARCH_RANGE + STRAIGHT_LENGTH + RANGE; }), lines.end());
+    auto is_straight = [&](Vector3 const& place, Vector3 const& along)
+    {
+        for (float offset : { -1.f, -0.5f, 0.5f, 1.f })
+        {
+            const Vector3 wanted = place + along * (offset * STRAIGHT_LENGTH);
+            if (std::none_of(lines.begin(), lines.end(), [&](Line const& line) { return get_nearest(line, flat(wanted)).distance(wanted) < TOLERANCE; }))
+                return false;
+        }
+        return true;
+    };
+    if (!is_straight(position, direction))
+    {
+        float shortest = SEARCH_RANGE;
+        const Vector3 wanted = position;
+        for (Line const& line : lines)
+        {
+            const Vector3 along = (line.end - line.start).normalisedCopy();
+            const int steps = static_cast<int>(line.end.distance(line.start) / SEARCH_STEP) + 1;
+            for (int step = 0; step <= steps; step++)
+            {
+                const Vector3 place = line.start + (line.end - line.start) * (static_cast<float>(step) / steps);
+                const float distance = place.distance(wanted);
+                if (distance < shortest && is_straight(place, along))
+                {
+                    shortest = distance;
+                    position = place;
+                    direction = along;
+                }
+            }
+        }
+    }
+
+    // The building stands on the side of the mouse
+    if ((cursor - position).dotProduct(direction.crossProduct(Vector3::UNIT_Y)) < 0.f) { direction = -direction; }
+    placement.position = position;
+    placement.rotation = Vector3(0.f, Ogre::Math::RadiansToDegrees(std::atan2(-direction.z, direction.x)),
+        Ogre::Math::RadiansToDegrees(std::asin(Ogre::Math::Clamp(direction.y, -1.f, 1.f))));
+    placement.is_snapped = true;
+    return true;
+}
+
 void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
@@ -336,6 +454,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
             placement.rotation = Vector3(rx.valueDegrees(), ry.valueDegrees(), rz.valueDegrees());
         }
     }
+    if (!rails && !vehicles && IsTrainSpawner(name)) { this->SnapToTrack(input.cursor, placement); }
     if (!vehicles) // Their meshes aren't known before spawning; the panel draws an outline
     {
         this->UpdateGhost(placement);
@@ -347,10 +466,9 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         placement.type = "";
         placement.tobj_cache_id = objects->GetEditorTobjIndex();
         const size_t count = objects->GetEditorObjects().size();
-        this->Place(placement);
+        this->PlaceUndoable(placement);
         if (objects->GetEditorObjects().size() > count)
         {
-            m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
             m_placed.push_back(placement.instance_name);
             m_is_track_begun = rails;
             if (!vehicles)
@@ -371,11 +489,52 @@ void TerrainObjectPlacer::PlaceObject(std::string const& odef_name, Vector3 cons
     placement.tobj_cache_id = objects->GetEditorTobjIndex();
     placement.position = position;
     placement.rotation = rotation;
+    this->PlaceUndoable(placement);
+}
+
+void TerrainObjectPlacer::PlaceUndoable(Placement placement)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    const size_t count = objects->GetEditorObjects().size();
     this->Place(placement);
+    if (objects->GetEditorObjects().size() == count)
+        return; // Couldn't be loaded
+
+    m_history.BeginGroup();
     m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
+    const std::string switch_name = (placement.special_type == TObjSpecialObject::NONE) ? GetSwitchName(placement.odef) : "";
+    if (!switch_name.empty())
+    {
+        placement.odef = switch_name;
+        placement.special_type = TObjSpecialObject::LOAD;
+        placement.instance_name = objects->MakeEditorInstanceName();
+        this->Place(placement);
+        m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
+    }
+    m_history.EndGroup();
 }
 
 void TerrainObjectPlacer::Delete(TerrainEditorObjectID_t id)
+{
+    static const float SAME_PLACE = 0.05f;
+
+    TerrainEditorObjectPtrVec const& list = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
+    const TerrainEditorObjectPtr object = list[id];
+    m_history.BeginGroup();
+    this->DeleteAlone(id);
+    for (int i = 0; i < static_cast<int>(list.size()); i++) // A turnout and its switch go together
+    {
+        const bool belongs_to_it = GetSwitchName(list[i]->name) == object->name || GetSwitchName(object->name) == list[i]->name;
+        if (belongs_to_it && list[i]->position.positionEquals(object->position, SAME_PLACE))
+        {
+            this->DeleteAlone(i);
+            break;
+        }
+    }
+    m_history.EndGroup();
+}
+
+void TerrainObjectPlacer::DeleteAlone(TerrainEditorObjectID_t id)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     TerrainEditorObjectPtr object = objects->GetEditorObjects()[id];

@@ -1347,7 +1347,16 @@ void TerrainEditorPanel::DrawRailwayWindow()
         else
         {
             m_has_turnout_failed = false;
-            ImGui::TextDisabled("%s", _LC("TerrainEditor", "Click on a track to add a turnout"));
+            if (builder.IsTurnoutSelected())
+            {
+                ImGui::TextUnformatted(_LC("TerrainEditor", "Turnout"));
+                ImGui::TextDisabled("%s %s / %s", _LC("TerrainEditor", "In the game, on foot beside it:"),
+                    App::GetInputEngine()->getEventCommandTrimmed(EV_COMMANDS_01).c_str(), App::GetInputEngine()->getEventCommandTrimmed(EV_COMMANDS_02).c_str());
+            }
+            else
+            {
+                ImGui::TextDisabled("%s", _LC("TerrainEditor", "Click on a track to add a turnout"));
+            }
         }
 
         const bool has_piece = !builder.GetSelectedPiece().empty();

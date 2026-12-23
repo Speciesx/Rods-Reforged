@@ -104,7 +104,10 @@ private:
     };
 
     void Place(Placement const& placement);
+    void PlaceUndoable(Placement placement); //!< A turnout gets its switch
+    void DeleteAlone(TerrainEditorObjectID_t id);
     Placement SnapRail(Ogre::Vector3 const& cursor) const;
+    bool SnapToTrack(Ogre::Vector3 const& cursor, Placement& placement) const; //!< Train spawners: trains appear on the rails
     void UpdateGhost(Placement const& placement);
     void DestroyGhost();
 

@@ -115,6 +115,16 @@ std::vector<WorldRailEnd> RoR::GetRailEnds(std::string const& odef_name, Vector3
     return world_ends;
 }
 
+std::string RoR::GetSwitchName(std::string const& odef_name)
+{
+    return (odef_name == TURNOUT_LEFT || odef_name == TURNOUT_RIGHT) ? odef_name + ".fixed" : "";
+}
+
+bool RoR::IsSwitch(std::string const& vehicle_name)
+{
+    return vehicle_name == GetSwitchName(TURNOUT_LEFT) || vehicle_name == GetSwitchName(TURNOUT_RIGHT);
+}
+
 std::vector<RailTrack> RoR::MakeRailTracks(std::string const& odef_name, Vector3 const& position, Ogre::Quaternion const& orientation)
 {
     const std::vector<WorldRailEnd> ends = GetRailEnds(odef_name, position, orientation);

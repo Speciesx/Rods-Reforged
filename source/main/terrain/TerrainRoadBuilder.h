@@ -98,9 +98,11 @@ public:
     bool IsRailMode() const { return m_is_rail_mode; }
 
     /// In the selected piece of a railway, if there's a straight part which is long enough. Then building starts at its third end
+    bool IsTurnoutSelected() const;
     bool CanPlaceTurnout() const { return m_is_rail_mode && m_road && m_selected_piece > 0; }
     bool PlaceTurnout(bool to_left, bool is_reversed);
     std::function<void(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation)> place_object; //!< Undoable
+    std::function<void(TerrainEditorObjectPtr const& object)> delete_object; //!< Undoable
 
     /// Left click on an end: build on from there; on the terrain: next point; on the road: select the piece between two points.
     /// Dragging moves a point, Shift+click removes it, a double click on the road inserts one.
@@ -114,8 +116,9 @@ public:
     bool IsBuilding() const { return m_is_building; } //!< A click on the terrain adds a point to the current road
     void DeleteRoad();
     void DeleteEndPoint(); //!< Where the road is being built
-    void DeleteSelectedPiece(); //!< In the middle this leaves two roads
+    void DeleteSelectedPiece(); //!< In the middle this leaves two roads. Where a turnout was, the track is closed again
     void ApplySettings(); //!< What was changed since the last time is applied to all points of the current road
+    void SelectPieceAt(ProceduralObjectPtr road, Ogre::Vector3 const& position); //!< It must fit the mode
     bool HasSharpBends() const; //!< The current road was made with the old smoothing or without any
     void RoundCurrentRoad(); //!< All bends get the radius
     float GetSteepestSlope() const { return m_road ? GetSteepestSlope(m_road) : 0.f; } //!< Of the current road
@@ -142,9 +145,9 @@ public:
     std::vector<Handle> const& GetHandles() const { return m_handles; }
     bool IsHovered(Handle const& handle) const { return handle == m_hovered_point; }
     bool IsActiveEnd(Handle const& handle) const; //!< Building goes on here
-    bool IsMouseOnRoad() const { return m_hovered_point.road || m_hovered_piece.road || m_junction_target.main || m_join_road || m_drag_point >= 0; }
-    std::vector<Segment> GetSelectedPiece() const { return GetPiece(m_road, m_selected_piece); }
-    std::vector<Segment> GetHoveredPiece() const { return GetPiece(m_hovered_piece.road, m_hovered_piece.point); }
+    bool IsMouseOnRoad() const { return m_hovered_point.road || m_hovered_piece.road || m_junction_target.main || m_join_road || m_hovered_object || m_drag_point >= 0; }
+    std::vector<Segment> GetSelectedPiece() const { return m_selected_object ? GetKitSegments(m_selected_object) : GetPiece(m_road, m_selected_piece); }
+    std::vector<Segment> GetHoveredPiece() const { return m_hovered_object ? GetKitSegments(m_hovered_object) : GetPiece(m_hovered_piece.road, m_hovered_piece.point); }
 
     /// For drawing the current road from the side
     struct ProfilePoint
@@ -283,6 +286,10 @@ private:
     };
     std::vector<Turnout> FindTurnouts(ProceduralObjectPtr const& road, Ogre::Vector3 const& place) const; //!< At the nearest straight part: both sides and directions
     void InsertTurnout(ProceduralObjectPtr road, Turnout const& turnout);
+    static std::vector<Segment> GetKitSegments(TerrainEditorObjectPtr const& object); //!< Of a piece of the rail kit; empty for other objects
+    static TerrainEditorObjectPtr FindKitPiece(TerrainEditorInput const& input); //!< Under the mouse
+    void DeleteKitPiece(TerrainEditorObjectPtr object);
+    Handle FindRailwayEnd(Ogre::Vector3 const& position) const;
     void JoinWithTurnout(); //!< The current track ends in the side of `m_join_road`
     void UpdateRailPreview(TerrainEditorInput const& input);
     bool PressRail(TerrainEditorInput const& input, bool is_deselected);
@@ -349,6 +356,7 @@ private:
     std::map<std::string, std::vector<FoundRailEnd>> m_ends_in_meshes; //!< By name and size
     Ogre::Vector3       m_mouse_position = Ogre::Vector3::ZERO;
     TrackEnd            m_track_end;                  //!< Under the mouse
+    TerrainEditorObjectPtr m_hovered_object, m_selected_object; //!< Pieces of the rail kit, i.e. turnouts
     ProceduralObjectPtr m_join_road;                  //!< Its side is under the mouse
     Ogre::Vector3       m_join_place = Ogre::Vector3::ZERO;
     Turnout             m_join_turnout;               //!< See `UpdateRailPreview()`

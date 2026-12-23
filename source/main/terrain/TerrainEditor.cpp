@@ -75,6 +75,12 @@ TerrainEditor::TerrainEditor():
     {
         m_placer->PlaceObject(odef_name, position, rotation);
     };
+    m_road_builder->delete_object = [this](TerrainEditorObjectPtr const& object)
+    {
+        TerrainEditorObjectPtrVec const& objects = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
+        const auto found = std::find(objects.begin(), objects.end(), object);
+        if (found != objects.end()) { m_placer->Delete(static_cast<TerrainEditorObjectID_t>(found - objects.begin())); }
+    };
     m_river_builder->on_ground_changed = [this] { m_road_builder->UpdateAllBridges(); };
 }
 
@@ -487,6 +493,13 @@ void TerrainEditor::UpdateInputEvents(float dt)
         const TerrainPick pick = TerrainPicker::Pick(m_select_position, Ogre::Vector2(screen_size.x, screen_size.y));
         if (pick.tree_id != -1)
             this->SelectTree(pick.tree_id);
+        else if (pick.road) // Has its own tool, which can do more than move it
+        {
+            this->SetMode(ProceduralManager::IsRailway(pick.road) ? TerrainEditorMode::RAILWAY : TerrainEditorMode::ROADS);
+            m_road_builder->SelectPieceAt(pick.road, pick.position);
+            m_was_mouse_down = true; // This click is used up
+            return;
+        }
         else
             this->SetSelectedObjectByID(pick.object_id); // Nothing there: deselect
     }

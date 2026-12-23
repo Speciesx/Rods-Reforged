@@ -65,6 +65,9 @@ std::vector<WorldRailEnd> GetRailEnds(std::string const& odef_name, Ogre::Vector
 
 const char* const TURNOUT_LEFT = "rail1tPnt190r634dL";
 const char* const TURNOUT_RIGHT = "rail1tPnt190r634dR";
+/// The moving rails and the lever of a turnout, at the same place; empty for other pieces. On foot beside it, the first two command keys set it
+std::string GetSwitchName(std::string const& odef_name);
+bool IsSwitch(std::string const& vehicle_name);
 
 /// @} // addtogroup Terrain
 

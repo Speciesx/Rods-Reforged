@@ -22,6 +22,8 @@
 #include "ActorManager.h"
 #include "CameraManager.h"
 #include "GameContext.h"
+#include "ProceduralRoad.h"
+#include "RailTrack.h"
 #include "Terrain.h"
 #include "TerrainGeometryManager.h"
 
@@ -110,6 +112,9 @@ static std::vector<Candidate> CollectCandidates()
     TerrainEditorObjectPtrVec const& list = objects->GetEditorObjects();
     for (int i = 0; i < static_cast<int>(list.size()); i++)
     {
+        if (IsSwitch(list[i]->name))
+            continue; // The turnout itself is meant
+
         const TerrainEditorBox bounds = TerrainPicker::GetObjectBox(list[i]);
         Candidate candidate;
         candidate.pick.object_id = i;
@@ -145,6 +150,20 @@ static std::vector<Candidate> CollectCandidates()
         candidate.box = bounds.box;
         candidate.to_local = bounds.transform.inverse();
         candidate.meshes.push_back(objects->GetTreeEntity(tree.second.def.mesh)->getMesh());
+        candidates.push_back(candidate);
+    }
+    ProceduralManagerPtr roads = App::GetGameContext()->GetTerrain()->getProceduralManager();
+    for (int i = 0; i < roads->getNumObjects(); i++)
+    {
+        ProceduralObjectPtr road = roads->getObject(i);
+        if (!road->road || !road->road->getMesh())
+            continue;
+
+        Candidate candidate;
+        candidate.pick.road = road;
+        candidate.box = road->road->getMesh()->getBounds();
+        candidate.to_local = Ogre::Affine3::IDENTITY;
+        candidate.meshes.push_back(road->road->getMesh());
         candidates.push_back(candidate);
     }
     return candidates;
@@ -276,6 +295,7 @@ TerrainPick TerrainPicker::Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const&
         }
         if (found)
         {
+            result.position = ray.getPoint(nearest);
             return result;
         }
     }

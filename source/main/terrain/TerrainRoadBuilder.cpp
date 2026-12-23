@@ -166,6 +166,7 @@ void TerrainRoadBuilder::OnHistoryChanged()
     m_changed_meshes.clear();
 
     m_selected_piece = -1;
+    m_hovered_object = m_selected_object = TerrainEditorObjectPtr(); // It may be gone
     if (m_road && m_road->getNumPoints() == 0)
     {
         this->FinishRoad();
@@ -586,6 +587,7 @@ void TerrainRoadBuilder::UpdateHover(TerrainEditorInput const& input)
     m_junction_target = JunctionTarget();
     m_track_end = TrackEnd();
     m_join_road = ProceduralObjectPtr();
+    m_hovered_object = TerrainEditorObjectPtr();
     if (input.pixel_size <= 0.f)
         return;
 
@@ -636,11 +638,30 @@ void TerrainRoadBuilder::UpdateHover(TerrainEditorInput const& input)
         m_join_place = position;
         if (piece.road && piece.road != m_road) { m_hovered_piece = piece; }
     }
+    if (m_is_rail_mode && !m_is_building && !m_hovered_piece.road) { m_hovered_object = FindKitPiece(input); }
+}
+
+/// Where does the line of sight meet the plane of a segment?
+/// @param nearest Distance from the eye, only nearer hits count
+static bool HitSegment(Ogre::Ray const& ray, TerrainRoadBuilder::Segment const& segment, float& nearest, Vector3& position)
+{
+    const Vector3 path = segment.end - segment.start;
+    const Ogre::Plane plane(Vector3(-path.z, 0.f, path.x).crossProduct(path), segment.start);
+    const std::pair<bool, float> hit = ray.intersects(plane);
+    if (!hit.first || hit.second >= nearest)
+        return false;
+
+    const Vector3 point = ray.getPoint(hit.second);
+    if (segment.GetDistance(point.x, point.z) > 0.f)
+        return false;
+
+    nearest = hit.second;
+    position = point;
+    return true;
 }
 
 TerrainRoadBuilder::Handle TerrainRoadBuilder::FindPiece(std::vector<ProceduralObjectPtr> const& roads, TerrainEditorInput const& input, Vector3& position, Handle const& ignored)
 {
-    // Where does the line of sight meet the plane of a segment?
     Handle piece;
     float nearest_hit = input.cursor_valid ? input.ray.getOrigin().distance(input.cursor) + 3.f : 1e6f;
     for (ProceduralObjectPtr const& road : roads)
@@ -650,19 +671,7 @@ TerrainRoadBuilder::Handle TerrainRoadBuilder::FindPiece(std::vector<ProceduralO
             if (road == ignored.road && segment.point_index == ignored.point)
                 continue;
 
-            const Vector3 path = segment.end - segment.start;
-            const Ogre::Plane plane(Vector3(-path.z, 0.f, path.x).crossProduct(path), segment.start);
-            const std::pair<bool, float> hit = input.ray.intersects(plane);
-            if (!hit.first || hit.second >= nearest_hit)
-                continue;
-
-            const Vector3 point = input.ray.getPoint(hit.second);
-            if (segment.GetDistance(point.x, point.z) <= 0.f)
-            {
-                nearest_hit = hit.second;
-                position = point;
-                piece = {road, segment.point_index, false};
-            }
+            if (HitSegment(input.ray, segment, nearest_hit, position)) { piece = {road, segment.point_index, false}; }
         }
     }
     return piece;
@@ -958,7 +967,9 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
 void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
 {
     const int old_selected_piece = m_selected_piece;
+    const bool had_object = m_selected_object != nullptr;
     m_selected_piece = -1;
+    m_selected_object = TerrainEditorObjectPtr();
 
     if (input.shift)
     {
@@ -969,7 +980,7 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
         return;
     }
 
-    if (!m_preview.is_possible || (m_is_rail_mode && this->PressRail(input, /*is_deselected:*/old_selected_piece != -1)))
+    if (!m_preview.is_possible || (m_is_rail_mode && this->PressRail(input, /*is_deselected:*/old_selected_piece != -1 || had_object)))
         return;
 
     if (m_snap_target.road)
@@ -1139,6 +1150,7 @@ void TerrainRoadBuilder::Deactivate()
     m_hovered_point = m_hovered_piece = m_snap_target = Handle();
     m_junction_target = JunctionTarget();
     m_track_end = TrackEnd();
+    m_hovered_object = m_selected_object = TerrainEditorObjectPtr();
     m_preview = Preview();
 }
 
@@ -1453,6 +1465,11 @@ void TerrainRoadBuilder::DeleteEndPoint()
 void TerrainRoadBuilder::DeleteSelectedPiece()
 {
     this->EndStroke();
+    if (m_selected_object)
+    {
+        this->DeleteKitPiece(m_selected_object);
+        return;
+    }
     if (!m_road || m_selected_piece < 1 || m_selected_piece >= m_road->getNumPoints())
         return;
 
@@ -1534,6 +1551,7 @@ void TerrainRoadBuilder::FinishRoad()
     m_is_building = false;
     m_builds_at_front = false;
     m_selected_piece = -1;
+    m_selected_object = TerrainEditorObjectPtr();
 }
 
 void TerrainRoadBuilder::ApplySettings()
@@ -2585,6 +2603,12 @@ bool TerrainRoadBuilder::PressRail(TerrainEditorInput const& input, bool is_dese
     {
         if (has_end)
             this->StartRailway(m_track_end);
+        else if (m_hovered_object)
+        {
+            const TerrainEditorObjectPtr object = m_hovered_object;
+            this->FinishRoad();
+            m_selected_object = object;
+        }
         else if (!m_hovered_point.road && !m_hovered_piece.road && !is_deselected)
             this->StartRailway({ input.cursor + Vector3(0.f, RAIL_HEIGHT, 0.f), Vector3::ZERO });
         else
@@ -2793,6 +2817,111 @@ void TerrainRoadBuilder::JoinWithTurnout()
         {
             this->InsertTurnout(main, turnout);
             break;
+        }
+    }
+    m_history.EndGroup();
+    this->FinishRoad();
+}
+
+void TerrainRoadBuilder::SelectPieceAt(ProceduralObjectPtr road, Vector3 const& position)
+{
+    this->FinishRoad();
+    float nearest = Ogre::Math::POS_INFINITY;
+    int piece = 1;
+    for (Segment const& segment : GetSegments(road))
+    {
+        const float distance = segment.GetDistance(position.x, position.z);
+        if (distance < nearest)
+        {
+            nearest = distance;
+            piece = segment.point_index;
+        }
+    }
+    this->SelectRoad(road, piece);
+    m_selected_piece = piece;
+    m_selected_place = position;
+}
+
+std::vector<TerrainRoadBuilder::Segment> TerrainRoadBuilder::GetKitSegments(TerrainEditorObjectPtr const& object)
+{
+    std::vector<Segment> segments;
+    if (GetRailPieces().count(object->name) == 0)
+        return segments;
+
+    for (RailTrack const& track : MakeRailTracks(object->name, object->position, TerrainObjectManager::CalcObjectOrientation(object->rotation, /*mode_standard:*/true)))
+    {
+        for (size_t i = 1; i < track.size(); i++)
+        {
+            const Vector3 path = track[i] - track[i - 1];
+            const Vector3 side = Vector3(-path.z, 0.f, path.x).normalisedCopy() * Settings::RAIL_HALF_WIDTH;
+            segments.push_back({ track[i - 1], track[i], Settings::RAIL_HALF_WIDTH, /*is_on_ground:*/true, /*point_index:*/0, side, side, false, /*is_railway:*/true });
+        }
+    }
+    return segments;
+}
+
+TerrainEditorObjectPtr TerrainRoadBuilder::FindKitPiece(TerrainEditorInput const& input)
+{
+    TerrainEditorObjectPtr found;
+    float nearest = input.cursor_valid ? input.ray.getOrigin().distance(input.cursor) + 3.f : 1e6f;
+    Vector3 position;
+    for (TerrainEditorObjectPtr const& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
+    {
+        for (Segment const& segment : GetKitSegments(object))
+        {
+            if (HitSegment(input.ray, segment, nearest, position)) { found = object; }
+        }
+    }
+    return found;
+}
+
+TerrainRoadBuilder::Handle TerrainRoadBuilder::FindRailwayEnd(Vector3 const& position) const
+{
+    static const float SAME_PLACE = 0.1f;
+
+    for (ProceduralObjectPtr const& road : this->GetVisibleRoads())
+    {
+        const int last = road->getNumPoints() - 1;
+        for (int point : {0, last})
+        {
+            if (last > 0 && road->points[point]->position.positionEquals(position, SAME_PLACE)) { return { road, point, true }; }
+        }
+    }
+    return Handle();
+}
+
+bool TerrainRoadBuilder::IsTurnoutSelected() const
+{
+    return m_selected_object && !GetSwitchName(m_selected_object->name).empty();
+}
+
+void TerrainRoadBuilder::DeleteKitPiece(TerrainEditorObjectPtr object)
+{
+    const std::vector<WorldRailEnd> ends = GetRailEnds(object->name, object->position,
+        TerrainObjectManager::CalcObjectOrientation(object->rotation, /*mode_standard:*/true));
+    this->FinishRoad();
+    m_history.BeginGroup();
+    delete_object(object);
+
+    // A turnout: the track goes straight on again, only the branch ends here
+    if (ends.size() == 3)
+    {
+        const Handle toe = this->FindRailwayEnd(ends[0].position), heel = this->FindRailwayEnd(ends[1].position);
+        if (toe.road && heel.road)
+        {
+            const bool at_front = toe.point == 0;
+            this->SelectRoad(toe.road, at_front ? 1 : toe.point); // The new piece gets its settings
+            const RoadState before = CopyState(m_road);
+            if (heel.road != toe.road && CanMerge(toe.road, heel.road))
+                this->Merge(before, at_front, heel, /*is_same_point:*/false);
+            else
+            {
+                if (heel.road == toe.road)
+                    this->CloseRing(m_road, at_front);
+                else // Too long for one mesh
+                    this->AddPoint(m_road, at_front, heel.road->points[heel.point]->position);
+                this->Commit(m_road, before);
+            }
         }
     }
     m_history.EndGroup();

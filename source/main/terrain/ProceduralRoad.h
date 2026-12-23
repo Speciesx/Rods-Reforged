@@ -108,6 +108,7 @@ public:
     void addCollisionQuad(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, Ogre::Vector3 p4, ground_model_t* gm, bool flip = false);
     void addCollisionQuad(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, Ogre::Vector3 p4, std::string const& gm_name, bool flip = false);
     void finish(Ogre::SceneNode* snode, const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
+    Ogre::MeshPtr const& getMesh() const { return msh; } //!< In world coordinates; null before `finish()`
     void setCollisionEnabled(bool v) { collision = v; } //!< Must be set before any quads are added. Default: true.
 
     static const unsigned int MAX_VERTEX = 50000;

@@ -28,6 +28,7 @@
 #include "PlatformUtils.h"
 #include "ProceduralManager.h"
 #include "SoundScriptManager.h"
+#include "RailTrack.h"
 #include "Terrain.h"
 #include "TerrainEditor.h"
 #include "TerrainGeometryManager.h"
@@ -646,7 +647,7 @@ void PackageCollector::CollectMods()
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
     for (TerrainEditorObjectPtr const& object : terrain->getObjectManager()->GetEditorObjects())
     {
-        if (object->special_object_type == TObjSpecialObject::NONE)
+        if (object->special_object_type == TObjSpecialObject::NONE || IsSwitch(object->name)) // Switches come with the game
             continue;
 
         m_context = { PACKAGE_MODS, object->name, object->instance_name };
