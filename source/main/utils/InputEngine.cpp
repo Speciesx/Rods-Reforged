@@ -32,7 +32,6 @@
 
 using namespace RoR;
 
-const char* mOISDeviceType[6] = {"Unknown Device", "Keyboard", "Mouse", "JoyStick", "Tablet", "Other Device"};
 
 InputEvent eventInfo[] = {
     // Common: generic
@@ -400,222 +399,53 @@ InputEvent eventInfo[] = {
 #define strnlen(str,len) strlen(str)
 #endif
 
-//Use this define to signify OIS will be used as a DLL
-//(so that dll import/export macros are in effect)
-#define OIS_DYNAMIC_LIB
-#include <OIS.h>
-
-#if OGRE_PLATFORM == OGRE_PLATFORM_LINUX
-#include <X11/Xlib.h>
-//#include <linux/LinuxMouse.h>
-#endif
-
 using namespace std;
 using namespace Ogre;
-using namespace OIS;
 
 const std::string InputEngine::DEFAULT_MAPFILE = "input.map";
 
 InputEngine::InputEngine() :
-     free_joysticks(0)
-    , mForceFeedback(0)
-    , mInputManager(0)
-    , mKeyboard(0)
-    , mMouse(0)
-    , uniqueCounter(0)
+    uniqueCounter(0)
 {
-    for (int i = 0; i < MAX_JOYSTICKS; i++)
-        mJoy[i] = 0;
-
-    LOG("*** Loading OIS ***");
-
     initAllKeys();
     setup();
-    windowResized(App::GetAppContext()->GetRenderWindow());
 }
 
 InputEngine::~InputEngine()
 {
-    destroy();
-}
-
-void InputEngine::destroy()
-{
-    if (mInputManager)
-    {
-        LOG("*** Terminating OIS ***");
-        if (mMouse)
-        {
-            mInputManager->destroyInputObject(mMouse);
-            mMouse = 0;
-        }
-        if (mKeyboard)
-        {
-            mInputManager->destroyInputObject(mKeyboard);
-            mKeyboard = 0;
-        }
-        if (mJoy)
-        {
-            for (int i = 0; i < MAX_JOYSTICKS; i++)
-            {
-                if (!mJoy[i])
-                    continue;
-                mInputManager->destroyInputObject(mJoy[i]);
-                mJoy[i] = 0;
-            }
-        }
-
-        OIS::InputManager::destroyInputSystem(mInputManager);
-        mInputManager = 0;
-    }
 }
 
 void InputEngine::setup()
 {
-    size_t hWnd = App::GetAppContext()->GetNativeWindowHandle();
+    Ogre::RenderWindow* rw = App::GetAppContext()->GetRenderWindow();
+    m_platform = std::make_unique<InputPlatform>(App::GetAppContext()->GetNativeWindowHandle(), rw->getWidth(), rw->getHeight(),
+        /*is_exclusive:*/App::io_input_grab_mode->getEnum<IoInputGrabMode>() == IoInputGrabMode::ALL);
 
-    LOG("*** Initializing OIS ***");
-
-    //try to delete old ones first (linux can only handle one at a time)
-    destroy();
-
-    ParamList pl;
-    pl.insert(OIS::ParamList::value_type("WINDOW", TOSTRING(hWnd)));
-    if (App::io_input_grab_mode->getEnum<IoInputGrabMode>() != RoR::IoInputGrabMode::ALL)
+    for (int i = 0; i < m_platform->GetNumJoysticks(); i++)
     {
-#if OGRE_PLATFORM == OGRE_PLATFORM_LINUX
-        pl.insert(OIS::ParamList::value_type("x11_mouse_hide", "true"));
-        pl.insert(OIS::ParamList::value_type("XAutoRepeatOn", "false"));
-        pl.insert(OIS::ParamList::value_type("x11_mouse_grab", "false"));
-        pl.insert(OIS::ParamList::value_type("x11_keyboard_grab", "false"));
-#else
-        pl.insert(OIS::ParamList::value_type("w32_mouse", "DISCL_FOREGROUND"));
-        pl.insert(OIS::ParamList::value_type("w32_mouse", "DISCL_NONEXCLUSIVE"));
-        pl.insert(OIS::ParamList::value_type("w32_keyboard", "DISCL_FOREGROUND"));
-        pl.insert(OIS::ParamList::value_type("w32_keyboard", "DISCL_NONEXCLUSIVE"));
-#endif // LINUX
+        m_joysticks.push_back({ m_platform->GetJoystickName(i), m_platform->GetJoystickState(i), "" });
     }
-
-#if OGRE_PLATFORM == OGRE_PLATFORM_WIN32
-    if (App::io_input_grab_mode->getEnum<IoInputGrabMode>() != IoInputGrabMode::ALL)
-    {
-        ShowCursor(FALSE);
-    }
-    else
-    {
-        ShowCursor(TRUE); // To make `MSG_APP_REINIT_INPUT_REQUESTED` work correctly
-    }
-#endif
-
-    mInputManager = OIS::InputManager::createInputSystem(pl);
-
-    //Print debugging information
-    unsigned int v = mInputManager->getVersionNumber();
-    LOG("OIS Version: " + TOSTRING(v>>16) + String(".") + TOSTRING((v>>8) & 0x000000FF) + String(".") + TOSTRING(v & 0x000000FF));
-    LOG("+ Release Name: " + mInputManager->getVersionName());
-    LOG("+ Manager: " + mInputManager->inputSystemName());
-    LOG("+ Total Keyboards: " + TOSTRING(mInputManager->getNumberOfDevices(OISKeyboard)));
-    LOG("+ Total Mice: " + TOSTRING(mInputManager->getNumberOfDevices(OISMouse)));
-    LOG("+ Total JoySticks: " + TOSTRING(mInputManager->getNumberOfDevices(OISJoyStick)));
-
-    //List all devices
-    OIS::DeviceList deviceList = mInputManager->listFreeDevices();
-    for (OIS::DeviceList::iterator i = deviceList.begin(); i != deviceList.end(); ++i)
-    LOG("* Device: " + String(mOISDeviceType[i->first]) + String(" Vendor: ") + i->second);
-
-    //Create all devices (We only catch joystick exceptions here, as, most people have Key/Mouse)
-    mKeyboard = 0;
-
-    try
-    {
-        mKeyboard = static_cast<Keyboard*>(mInputManager->createInputObject(OISKeyboard, true));
-        mKeyboard->setTextTranslation(OIS::Keyboard::Unicode);
-    }
-    catch (OIS::Exception& ex)
-    {
-        LOG(String("Exception raised on keyboard creation: ") + String(ex.eText));
-    }
-
-
-    try
-    {
-        //This demo uses at most 10 joysticks - use old way to create (i.e. disregard vendor)
-        int numSticks = std::min(mInputManager->getNumberOfDevices(OISJoyStick), 10);
-        free_joysticks = 0;
-        for (int i = 0; i < numSticks; ++i)
-        {
-            mJoy[i] = (JoyStick*)mInputManager->createInputObject(OISJoyStick, true);
-            free_joysticks++;
-            //create force feedback too
-            //here, we take the first device we can get, but we could take a device index
-            if (!mForceFeedback)
-                mForceFeedback = (OIS::ForceFeedback*)mJoy[i]->queryInterface(OIS::Interface::ForceFeedback);
-
-            LOG("Creating Joystick " + TOSTRING(i + 1) + " (" + mJoy[i]->vendor() + ")");
-            LOG("* Axes: " + TOSTRING(mJoy[i]->getNumberOfComponents(OIS_Axis)));
-            LOG("* Sliders: " + TOSTRING(mJoy[i]->getNumberOfComponents(OIS_Slider)));
-            LOG("* POV/HATs: " + TOSTRING(mJoy[i]->getNumberOfComponents(OIS_POV)));
-            LOG("* Buttons: " + TOSTRING(mJoy[i]->getNumberOfComponents(OIS_Button)));
-            LOG("* Vector3: " + TOSTRING(mJoy[i]->getNumberOfComponents(OIS_Vector3)));
-        }
-    }
-    catch (OIS::Exception& ex)
-    {
-        LOG(String("Exception raised on joystick creation: ") + String(ex.eText));
-    }
-
-    try
-    {
-        mMouse = static_cast<Mouse*>(mInputManager->createInputObject(OISMouse, true));
-    }
-    catch (OIS::Exception& ex)
-    {
-        LOG(String("Exception raised on mouse creation: ") + String(ex.eText));
-    }
-
-
-    if (free_joysticks)
-    {
-        for (int i = 0; i < free_joysticks; i++)
-            joyState[i] = mJoy[i]->getJoyStickState();
-    }
-
-    // set the mouse to the middle of the screen, hackish!
-#if _WIN32
-    // under linux, this will not work and the cursor will never reach (0,0)
-    if (mMouse && RoR::App::GetAppContext()->GetRenderWindow())
-    {
-        OIS::MouseState& mutableMouseState = const_cast<OIS::MouseState &>(mMouse->getMouseState());
-        mutableMouseState.X.abs = RoR::App::GetAppContext()->GetRenderWindow()->getWidth() * 0.5f;
-        mutableMouseState.Y.abs = RoR::App::GetAppContext()->GetRenderWindow()->getHeight() * 0.5f;
-    }
-#endif // _WIN32
 
     // load default mappings
     this->loadConfigFile(-1);
 
     // then load device (+OS) specific mappings
-    for (int i = 0; i < free_joysticks; ++i)
+    for (int i = 0; i < this->getNumJoysticks(); ++i)
     {
         this->loadConfigFile(i);
     }
     completeMissingEvents();
 }
 
-OIS::MouseState InputEngine::getMouseState()
+MouseState InputEngine::getMouseState()
 {
-    // When window regains focus, OIS sends a fake LMB-down event, which is never followed by a LMB-up event.
-    // See commentary in `resetKeysAndMouseButtons()`
-    // To work around, we keep internal button states and pay attention not to get them polluted by OIS.
-    // -----------------------------------------------------------------------------------------------------
-
     mouseState.width = (int)App::GetAppContext()->GetRenderWindow()->getWidth();
     mouseState.height = (int)App::GetAppContext()->GetRenderWindow()->getHeight();
 
     return mouseState;
 }
 
-String InputEngine::getKeyNameForKeyCode(OIS::KeyCode keycode)
+String InputEngine::getKeyNameForKeyCode(KeyCode keycode)
 {
     if (keycode == KC_LSHIFT || keycode == KC_RSHIFT)
         return "SHIFT";
@@ -633,101 +463,49 @@ String InputEngine::getKeyNameForKeyCode(OIS::KeyCode keycode)
 
 void InputEngine::Capture()
 {
-    mKeyboard->capture();
-    mMouse->capture();
-
-    for (int i = 0; i < free_joysticks; i++)
-    {
-        if (mJoy[i])
-        {
-            mJoy[i]->capture();
-        }
-    }
-
-    m_oisworkaround_frames_since_reset++;
+    m_platform->Capture();
 }
 
 void InputEngine::windowResized(Ogre::RenderWindow* rw)
 {
-    //update mouse area
-    unsigned int width, height;
-    int left, top;
-    rw->getMetrics(width, height, left, top);
-    const OIS::MouseState& ms = mMouse->getMouseState();
-    ms.width = width;
-    ms.height = height;
-}
-
-void InputEngine::SetKeyboardListener(OIS::KeyListener* keyboard_listener)
-{
-    ROR_ASSERT(mKeyboard != nullptr);
-    mKeyboard->setEventCallback(keyboard_listener);
-}
-
-void InputEngine::SetMouseListener(OIS::MouseListener* mouse_listener)
-{
-    ROR_ASSERT(mMouse != nullptr);
-    mMouse->setEventCallback(mouse_listener);
-}
-
-void InputEngine::SetJoystickListener(OIS::JoyStickListener* obj)
-{
-    for (int i = 0; i < free_joysticks; i++)
-    {
-        mJoy[i]->setEventCallback(obj);
-    }
+    m_platform->SetWindowSize(rw->getWidth(), rw->getHeight());
 }
 
 /* --- Joystick Events ------------------------------------------ */
-void InputEngine::ProcessJoystickEvent(const OIS::JoyStickEvent& arg)
+void InputEngine::ProcessJoystickEvent(int joystick, JoystickState const& state)
 {
-    int i = arg.device->getID();
-    if (i < 0 || i >= MAX_JOYSTICKS)
-        i = 0;
-    joyState[i] = arg.state;
+    m_joysticks[joystick].state = state;
 }
 
 /* --- Key Events ------------------------------------------ */
-void InputEngine::ProcessKeyPress(const OIS::KeyEvent& arg)
+void InputEngine::ProcessKeyPress(KeyEvent const& event)
 {
-    keyState[arg.key] = 1;
+    keyState[event.key] = 1;
 }
 
-void InputEngine::ProcessKeyRelease(const OIS::KeyEvent& arg)
+void InputEngine::ProcessKeyRelease(KeyEvent const& event)
 {
-    keyState[arg.key] = 0;
+    keyState[event.key] = 0;
 }
 
 /* --- Mouse Events ------------------------------------------ */
-void InputEngine::processMouseMotionEvent(const OIS::MouseEvent& arg)
+void InputEngine::processMouseMotionEvent(MouseState const& mouse)
 {
-    // Only pick position info; button info may be dirty, see commentary in `getMouseState()`
-    mouseState.X = arg.state.X;
-    mouseState.Y = arg.state.Y;
-    mouseState.Z = arg.state.Z;
+    // Only pick position info; the device doesn't notice buttons released in another window, see `OnWindowFocusChanged()`
+    mouseState.X = mouse.X;
+    mouseState.Y = mouse.Y;
+    mouseState.Z = mouse.Z;
 }
 
-void InputEngine::processMousePressEvent(const OIS::MouseEvent& arg, OIS::MouseButtonID _id)
+void InputEngine::processMousePressEvent(MouseButton button)
 {
-    // Skip false 'LMB press' event after restoring window focus; see commentary in `resetKeysAndMouseButtons()`.
-    if (_id == OIS::MB_Left)
-    {
-        if (m_oisworkaround_lmbdowns_since_reset == 0 && m_oisworkaround_frames_since_reset < 1)
-        {
-            return;
-        }
-        m_oisworkaround_lmbdowns_since_reset++;
-    }
-
-    // Only update the one particular button, OIS's persistent state may be dirty, see commentary in `getMouseState()`
-    BitMask_t btnmask = 1 << _id;
+    BitMask_t btnmask = 1 << button;
     BITMASK_SET_1(mouseState.buttons, btnmask);
 }
 
-void InputEngine::processMouseReleaseEvent(const OIS::MouseEvent& arg, OIS::MouseButtonID _id)
+void InputEngine::processMouseReleaseEvent(MouseButton button)
 {
-    // Only update the one particular button, OIS's persistent state may be dirty, see commentary in `getMouseState()`
-    BitMask_t btnmask = 1 << _id;
+    BitMask_t btnmask = 1 << button;
     BITMASK_SET_0(mouseState.buttons, btnmask);
 }
 
@@ -739,15 +517,19 @@ void InputEngine::resetKeysAndMouseButtons()
         iter->second = false;
     }
 
-    // OIS WORKAROUND: After a window focus is restored for the 2nd+ time, OIS delivers a fabricated 'LMB pressed' event,
-    //    without ever sending matching 'LMB released', see analysis: https://github.com/RigsOfRods/rigs-of-rods/pull/3184#issuecomment-2380397463
-    // This has a very prominent negative effect, see https://github.com/RigsOfRods/rigs-of-rods/issues/2468
-    // There's no way to recognize the event as fake, we must track number of frames and LMB presses since last reset.
-    m_oisworkaround_frames_since_reset = 0u;
-    m_oisworkaround_lmbdowns_since_reset = 0u;
-
-    // Reset internal button states; see commentary in `getMouseState()`
     mouseState.buttons = 0;
+}
+
+void InputEngine::OnWindowFocusChanged()
+{
+    // Keys and buttons released in another window are never reported
+    this->resetKeysAndMouseButtons();
+    m_platform->OnWindowFocusChanged();
+}
+
+InputEngine::Joystick const* InputEngine::findJoystick(int joystickNumber) const
+{
+    return (joystickNumber >= 0 && joystickNumber < static_cast<int>(m_joysticks.size())) ? &m_joysticks[joystickNumber] : nullptr;
 }
 
 void InputEngine::setEventSimulatedValue(RoR::events eventID, float value)
@@ -1010,44 +792,44 @@ float InputEngine::getEventValue(int eventID, bool pure, InputSourceType valueSo
                 value = 1;
                 break;
             case ET_MouseButton:
-                //if (t.mouseButtonNumber == 0)
-                // TODO: FIXME
-                value = mouseState.buttonDown(MB_Left);
+                value = mouseState.buttonDown(MB_Left); // TODO: FIXME
                 break;
             case ET_JoystickButton:
                 {
-                    if (t.joystickNumber > free_joysticks || !mJoy[t.joystickNumber])
+                    Joystick const* joystick = this->findJoystick(t.joystickNumber);
+                    if (joystick == nullptr)
                     {
                         value = 0;
                         continue;
                     }
-                    if (t.joystickButtonNumber >= (int)mJoy[t.joystickNumber]->getNumberOfComponents(OIS_Button))
+                    if (t.joystickButtonNumber >= (int)joystick->state.buttons.size())
                     {
 #ifndef NOOGRE
-                        LOG("*** Joystick has not enough buttons for mapping: need button "+TOSTRING(t.joystickButtonNumber) + ", availabe buttons: "+TOSTRING(mJoy[t.joystickNumber]->getNumberOfComponents(OIS_Button)));
+                        LOG("*** Joystick has not enough buttons for mapping: need button "+TOSTRING(t.joystickButtonNumber) + ", availabe buttons: "+TOSTRING(joystick->state.buttons.size()));
 #endif
                         value = 0;
                         continue;
                     }
-                    value = joyState[t.joystickNumber].mButtons[t.joystickButtonNumber];
+                    value = joystick->state.buttons[t.joystickButtonNumber];
                 }
                 break;
             case ET_JoystickPov:
                 {
-                    if (t.joystickNumber > free_joysticks || !mJoy[t.joystickNumber])
+                    Joystick const* joystick = this->findJoystick(t.joystickNumber);
+                    if (joystick == nullptr)
                     {
                         value = 0;
                         continue;
                     }
-                    if (t.joystickPovNumber >= (int)mJoy[t.joystickNumber]->getNumberOfComponents(OIS_POV))
+                    if (t.joystickPovNumber >= (int)joystick->state.povs.size())
                     {
 #ifndef NOOGRE
-                        LOG("*** Joystick has not enough POVs for mapping: need POV "+TOSTRING(t.joystickPovNumber) + ", availabe POVs: "+TOSTRING(mJoy[t.joystickNumber]->getNumberOfComponents(OIS_POV)));
+                        LOG("*** Joystick has not enough POVs for mapping: need POV "+TOSTRING(t.joystickPovNumber) + ", availabe POVs: "+TOSTRING(joystick->state.povs.size()));
 #endif
                         value = 0;
                         continue;
                     }
-                    if (joyState[t.joystickNumber].mPOV[t.joystickPovNumber].direction & t.joystickPovDirection)
+                    if (joystick->state.povs[t.joystickPovNumber] & t.joystickPovDirection)
                         value = 1;
                     else
                         value = 0;
@@ -1072,28 +854,29 @@ float InputEngine::getEventValue(int eventID, bool pure, InputSourceType valueSo
             case ET_JoystickAxisRel:
             case ET_JoystickAxisAbs:
                 {
-                    if (t.joystickNumber > free_joysticks || !mJoy[t.joystickNumber])
+                    Joystick const* joystick = this->findJoystick(t.joystickNumber);
+                    if (joystick == nullptr)
                     {
                         value = 0;
                         continue;
                     }
-                    if (t.joystickAxisNumber >= (int)joyState[t.joystickNumber].mAxes.size())
+                    if (t.joystickAxisNumber >= (int)joystick->state.axes.size())
                     {
 #ifndef NOOGRE
-                        LOG("*** Joystick has not enough axis for mapping: need axe "+TOSTRING(t.joystickAxisNumber) + ", availabe axis: "+TOSTRING(joyState[t.joystickNumber].mAxes.size()));
+                        LOG("*** Joystick has not enough axis for mapping: need axe "+TOSTRING(t.joystickAxisNumber) + ", availabe axis: "+TOSTRING(joystick->state.axes.size()));
 #endif
                         value = 0;
                         continue;
                     }
-                    Axis axe = joyState[t.joystickNumber].mAxes[t.joystickAxisNumber];
+                    JoystickAxis axe = joystick->state.axes[t.joystickAxisNumber];
 
                     if (t.eventtype == ET_JoystickAxisRel)
                     {
-                        value = (float)axe.rel / (float)mJoy[t.joystickNumber]->MAX_AXIS;
+                        value = (float)axe.rel / (float)JoystickState::MAX_AXIS;
                     }
                     else
                     {
-                        value = (float)axe.abs / (float)mJoy[t.joystickNumber]->MAX_AXIS;
+                        value = (float)axe.abs / (float)JoystickState::MAX_AXIS;
                         switch (t.joystickAxisRegion)
                         {
                         case 0:
@@ -1150,15 +933,21 @@ float InputEngine::getEventValue(int eventID, bool pure, InputSourceType valueSo
             case ET_JoystickSliderX:
             case ET_JoystickSliderY:
                 {
-                    if (t.joystickNumber > free_joysticks || !mJoy[t.joystickNumber])
+                    Joystick const* joystick = this->findJoystick(t.joystickNumber);
+                    if (joystick == nullptr)
+                    {
+                        value = 0;
+                        continue;
+                    }
+                    if (t.joystickSliderNumber >= (int)joystick->state.sliders.size())
                     {
                         value = 0;
                         continue;
                     }
                     if (t.eventtype == ET_JoystickSliderX)
-                        value = (float)joyState[t.joystickNumber].mSliders[t.joystickSliderNumber].abX / (float)mJoy[t.joystickNumber]->MAX_AXIS;
+                        value = (float)joystick->state.sliders[t.joystickSliderNumber].x / (float)JoystickState::MAX_AXIS;
                     else if (t.eventtype == ET_JoystickSliderY)
-                        value = (float)joyState[t.joystickNumber].mSliders[t.joystickSliderNumber].abY / (float)mJoy[t.joystickNumber]->MAX_AXIS;
+                        value = (float)joystick->state.sliders[t.joystickSliderNumber].y / (float)JoystickState::MAX_AXIS;
                     value = (value + 1) / 2; // full axis
                     if (t.joystickSliderReverse)
                         value = 1.0 - value; // reversed
@@ -1173,19 +962,17 @@ float InputEngine::getEventValue(int eventID, bool pure, InputSourceType valueSo
     return returnValue;
 }
 
-bool InputEngine::isKeyDown(OIS::KeyCode key)
+bool InputEngine::isKeyDown(KeyCode key)
 {
-    if (!mKeyboard)
-        return false;
-    return this->mKeyboard->isKeyDown(key);
+    return m_platform->IsKeyDown(key);
 }
 
-bool InputEngine::isKeyDownEffective(OIS::KeyCode mod)
+bool InputEngine::isKeyDownEffective(KeyCode mod)
 {
     return this->keyState[mod];
 }
 
-bool InputEngine::isKeyDownValueBounce(OIS::KeyCode mod, float time)
+bool InputEngine::isKeyDownValueBounce(KeyCode mod, float time)
 {
     if (event_times[-mod] > 0)
         return false;
@@ -1395,7 +1182,7 @@ bool InputEngine::processLine(const char* line, int deviceID)
             char keycodes[256] = {};
             char keycodes_work[256] = {};
 
-            OIS::KeyCode key = KC_UNASSIGNED;
+            KeyCode key = KC_UNASSIGNED;
 
             sscanf(line, "%s %s %s", eventName, evtype, keycodes);
             // separate all keys and construct the key combination
@@ -1589,23 +1376,23 @@ bool InputEngine::processLine(const char* line, int deviceID)
             if (eventID == -1)
                 return false;
 
-            int direction = OIS::Pov::Centered;
+            int direction = POV_CENTERED;
             if (!strcmp(dir, "North"))
-                direction = OIS::Pov::North;
+                direction = POV_NORTH;
             if (!strcmp(dir, "South"))
-                direction = OIS::Pov::South;
+                direction = POV_SOUTH;
             if (!strcmp(dir, "East"))
-                direction = OIS::Pov::East;
+                direction = POV_EAST;
             if (!strcmp(dir, "West"))
-                direction = OIS::Pov::West;
+                direction = POV_WEST;
             if (!strcmp(dir, "NorthEast"))
-                direction = OIS::Pov::NorthEast;
+                direction = POV_NORTH | POV_EAST;
             if (!strcmp(dir, "SouthEast"))
-                direction = OIS::Pov::SouthEast;
+                direction = POV_SOUTH | POV_EAST;
             if (!strcmp(dir, "NorthWest"))
-                direction = OIS::Pov::NorthWest;
+                direction = POV_NORTH | POV_WEST;
             if (!strcmp(dir, "SouthWest"))
-                direction = OIS::Pov::SouthWest;
+                direction = POV_SOUTH | POV_WEST;
 
             event_trigger_t t_pov = newEvent();
             t_pov.configDeviceID = deviceID;
@@ -1677,11 +1464,12 @@ bool InputEngine::processLine(const char* line, int deviceID)
 
 int InputEngine::getCurrentJoyButton(int& joystickNumber, int& button)
 {
-    for (int j = 0; j < free_joysticks; j++)
+    for (int j = 0; j < this->getNumJoysticks(); j++)
     {
-        for (int i = 0; i < (int)joyState[j].mButtons.size(); i++)
+        std::vector<bool> const& buttons = m_joysticks[j].state.buttons;
+        for (int i = 0; i < (int)buttons.size(); i++)
         {
-            if (joyState[j].mButtons[i])
+            if (buttons[i])
             {
                 joystickNumber = j;
                 button = i;
@@ -1694,15 +1482,16 @@ int InputEngine::getCurrentJoyButton(int& joystickNumber, int& button)
 
 int InputEngine::getCurrentPovValue(int& joystickNumber, int& pov, int& povdir)
 {
-    for (int j = 0; j < free_joysticks; j++)
+    for (int j = 0; j < this->getNumJoysticks(); j++)
     {
-        for (int i = 0; i < MAX_JOYSTICK_POVS; i++)
+        std::vector<int> const& povs = m_joysticks[j].state.povs;
+        for (int i = 0; i < (int)povs.size(); i++)
         {
-            if (joyState[j].mPOV[i].direction != Pov::Centered)
+            if (povs[i] != POV_CENTERED)
             {
                 joystickNumber = j;
                 pov = i;
-                povdir = joyState[j].mPOV[i].direction;
+                povdir = povs[i];
                 return 1;
             }
         }
@@ -1712,7 +1501,7 @@ int InputEngine::getCurrentPovValue(int& joystickNumber, int& pov, int& povdir)
 
 Ogre::Vector2 InputEngine::getMouseNormalizedScreenPos()
 {
-    OIS::MouseState const& mstate = mMouse->getMouseState();
+    const MouseState mstate = m_platform->GetMouseState();
     Ogre::Vector2 res;
     res.x = static_cast<float>(mstate.X.abs) / static_cast<float>(mstate.width);
     res.y = static_cast<float>(mstate.Y.abs) / static_cast<float>(mstate.height);
@@ -1726,25 +1515,10 @@ event_trigger_t InputEngine::newEvent()
     return res;
 }
 
-int InputEngine::getJoyComponentCount(OIS::ComponentType type, int joystickNumber)
-{
-    if (joystickNumber > free_joysticks || !mJoy[joystickNumber])
-        return 0;
-    return mJoy[joystickNumber]->getNumberOfComponents(type);
-}
-
 std::string InputEngine::getJoyVendor(int joystickNumber)
 {
-    if (joystickNumber > free_joysticks || !mJoy[joystickNumber])
-        return "unknown";
-    return mJoy[joystickNumber]->vendor();
-}
-
-JoyStickState* InputEngine::getCurrentJoyState(int joystickNumber)
-{
-    if (joystickNumber > free_joysticks)
-        return 0;
-    return &joyState[joystickNumber];
+    Joystick const* joystick = this->findJoystick(joystickNumber);
+    return (joystick != nullptr) ? joystick->name : "unknown";
 }
 
 int InputEngine::getCurrentKeyCombo(String* combo)
@@ -1761,7 +1535,7 @@ int InputEngine::getCurrentKeyCombo(String* combo)
             if (i->first != KC_LSHIFT && i->first != KC_RSHIFT && i->first != KC_LCONTROL && i->first != KC_RCONTROL && i->first != KC_LMENU && i->first != KC_RMENU)
                 continue;
             modCounter++;
-            String keyName = getKeyNameForKeyCode((OIS::KeyCode)i->first);
+            String keyName = getKeyNameForKeyCode((KeyCode)i->first);
             if (*combo == "")
                 *combo = keyName;
             else
@@ -1776,7 +1550,7 @@ int InputEngine::getCurrentKeyCombo(String* combo)
         {
             if (i->first == KC_LSHIFT || i->first == KC_RSHIFT || i->first == KC_LCONTROL || i->first == KC_RCONTROL || i->first == KC_LMENU || i->first == KC_RMENU)
                 continue;
-            String keyName = getKeyNameForKeyCode((OIS::KeyCode)i->first);
+            String keyName = getKeyNameForKeyCode((KeyCode)i->first);
             if (*combo == "")
                 *combo = keyName;
             else
@@ -1906,9 +1680,9 @@ bool InputEngine::loadConfigFile(int deviceID)
     }
     else
     {
-        ROR_ASSERT(deviceID < free_joysticks);
+        ROR_ASSERT(deviceID < this->getNumJoysticks());
 
-        String deviceStr = mJoy[deviceID]->vendor();
+        String deviceStr = m_joysticks[deviceID].name;
 
         // care about unsuitable chars
         String repl = "\\/ #@?!$%^&*()+=-><.:'|\";";
@@ -1935,7 +1709,7 @@ bool InputEngine::loadConfigFile(int deviceID)
             fileName = deviceStr + ".map";
         }
 
-        m_loaded_configs[deviceID] = fileName;
+        m_joysticks[deviceID].loaded_config = fileName;
     }
 
     return this->loadMapping(fileName, deviceID);
@@ -1943,21 +1717,21 @@ bool InputEngine::loadConfigFile(int deviceID)
 
 bool InputEngine::saveConfigFile(int deviceID)
 {
-    ROR_ASSERT(deviceID < free_joysticks);
+    ROR_ASSERT(deviceID < this->getNumJoysticks());
 
     if (deviceID == -1)
         return this->saveMapping(DEFAULT_MAPFILE, deviceID);
     else
-        return this->saveMapping(m_loaded_configs[deviceID], deviceID);
+        return this->saveMapping(m_joysticks[deviceID].loaded_config, deviceID);
 }
 
 std::string const& InputEngine::getLoadedConfigFile(int deviceID /*= -1*/)
 {
-    ROR_ASSERT(deviceID < free_joysticks);
+    ROR_ASSERT(deviceID < this->getNumJoysticks());
     if (deviceID == -1)
         return DEFAULT_MAPFILE;
     else
-        return m_loaded_configs[deviceID];
+        return m_joysticks[deviceID].loaded_config;
 }
 
 bool InputEngine::loadMapping(String fileName, int deviceID)
@@ -2241,20 +2015,20 @@ String InputEngine::getKeyForCommand(int eventID)
         return String();
 
     std::vector<event_trigger_t>::iterator it2 = it->second.begin();
-    return getKeyNameForKeyCode((OIS::KeyCode)it2->keyCode);
+    return getKeyNameForKeyCode((KeyCode)it2->keyCode);
 }
 
-Ogre::String InputEngine::getModifierKeyName(OIS::KeyCode key)
+Ogre::String InputEngine::getModifierKeyName(KeyCode key)
 {
     switch (key)
     {
-    case OIS::KC_LMENU: return _LC("ModifierKey", "Left Alt");
-    case OIS::KC_LSHIFT: return _LC("ModifierKey", "Left Shift");
-    case OIS::KC_LCONTROL: return _LC("ModifierKey", "Left Ctrl");
+    case KC_LMENU: return _LC("ModifierKey", "Left Alt");
+    case KC_LSHIFT: return _LC("ModifierKey", "Left Shift");
+    case KC_LCONTROL: return _LC("ModifierKey", "Left Ctrl");
 
-    case OIS::KC_RMENU: return _LC("ModifierKey", "Right Alt");
-    case OIS::KC_RSHIFT: return _LC("ModifierKey", "Right Shift");
-    case OIS::KC_RCONTROL: return _LC("ModifierKey", "Right Ctrl");
+    case KC_RMENU: return _LC("ModifierKey", "Right Alt");
+    case KC_RSHIFT: return _LC("ModifierKey", "Right Shift");
+    case KC_RCONTROL: return _LC("ModifierKey", "Right Ctrl");
 
     default: return "";
     }

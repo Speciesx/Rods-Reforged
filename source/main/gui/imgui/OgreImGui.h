@@ -27,10 +27,10 @@
 
 #include "OgreImGuiOverlay.h" // RoR's ported version
 
+#include "InputTypes.h"
+
 #include <imgui.h>
 #include <Ogre.h>
-#include <OISMouse.h>
-#include <OISKeyboard.h>
 #include <memory>
 
 // DearIMGUI math functions, copypasted from <imgui_internal.h>
@@ -46,7 +46,7 @@ static inline ImVec2& operator*=(ImVec2& lhs, const float rhs)                  
 static inline ImVec2& operator/=(ImVec2& lhs, const float rhs)                  { lhs.x /= rhs; lhs.y /= rhs; return lhs; }
 
 /// DearIMGUI integration.
-/// Input handling is done by injecting OIS events to ImGUI
+/// Input handling is done by injecting events from RoR::InputListener to ImGUI
 /// Rendering is done via port of Ogre::ImGuiOverlay; this is temporary until we migrate to OGRE 1.12.x
 ///   however, since our OGRE version doesn't have `OverlayManager::addOverlay()`,
 ///   we queue it for rendering ourselves via RenderQueueListener
@@ -59,11 +59,11 @@ public:
     void SaveSettings(); //!< Writes window positions and sizes to 'imgui.ini' (config directory) when ImGui asks for it.
 
     // Input-injecting functions
-    void InjectMouseMoved( const OIS::MouseEvent &arg );
-    void SetMouseButtonState(OIS::MouseButtonID id, bool down);
+    void InjectMouseMoved(RoR::MouseState const& mouse);
+    void SetMouseButtonState(RoR::MouseButton id, bool down);
     void ResetAllMouseButtons();
-    void InjectKeyPressed( const OIS::KeyEvent &arg );
-    void InjectKeyReleased( const OIS::KeyEvent &arg );
+    void InjectKeyPressed(RoR::KeyEvent const& event);
+    void InjectKeyReleased(RoR::KeyEvent const& event);
 
     // Ogre::RenderQueueListener
     virtual void renderQueueStarted(Ogre::uint8 queueGroupId,

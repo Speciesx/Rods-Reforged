@@ -27,7 +27,6 @@
 #include "GameContext.h"
 #include "InputEngine.h"
 
-#include <OISForceFeedback.h>
 #include <OgreString.h>
 
 namespace RoR {
@@ -40,12 +39,10 @@ void ForceFeedback::Setup()
     {
         return;
     }
-    LOG(String("ForceFeedback: ")+TOSTRING(m_device->getFFAxesNumber())+" axe(s)");
+    LOG(String("ForceFeedback: ")+TOSTRING(m_device->GetNumAxes())+" axe(s)");
 
-    m_device->setAutoCenterMode(false);
-    m_device->setMasterGain(0.0);
-
-    //do not load effect now, its too early
+    m_device->DisableAutoCenter();
+    m_device->SetGain(0.0);
 }
 
 void ForceFeedback::SetForces(float roll, float pitch, float wspeed, float dircommand, float stress)
@@ -53,41 +50,11 @@ void ForceFeedback::SetForces(float roll, float pitch, float wspeed, float dirco
     if (!m_device) { return; }
 
     //LOG(String("ForceFeedback: R=")+TOSTRING(roll)+" D="+TOSTRING(dir)+" S="+TOSTRING(wspeed)+" H="+TOSTRING(stress));
-    if (!m_hydro_effect)
-    {
-        //we create effect at the last moment, because it does not works otherwise
-        m_hydro_effect = new OIS::Effect(OIS::Effect::ConstantForce, OIS::Effect::Constant);
-        m_hydro_effect->direction = OIS::Effect::North;
-        m_hydro_effect->trigger_button = 0;
-        m_hydro_effect->trigger_interval = 0;
-        m_hydro_effect->replay_length = OIS::Effect::OIS_INFINITE; // Linux/Win32: Same behaviour as 0.
-        m_hydro_effect->replay_delay = 0;
-        m_hydro_effect->setNumAxes(1);
-        OIS::ConstantEffect* hydroConstForce = dynamic_cast<OIS::ConstantEffect*>(m_hydro_effect->getForceEffect());
-        if (hydroConstForce != nullptr)
-        {
-            hydroConstForce->level = 0; //-10K to +10k
-            hydroConstForce->envelope.attackLength = 0;
-            hydroConstForce->envelope.attackLevel = (unsigned short)hydroConstForce->level;
-            hydroConstForce->envelope.fadeLength = 0;
-            hydroConstForce->envelope.fadeLevel = (unsigned short)hydroConstForce->level;
-        }
-        m_device->upload(m_hydro_effect);
-    }
-
-    OIS::ConstantEffect* hydroConstForce = dynamic_cast<OIS::ConstantEffect*>(m_hydro_effect->getForceEffect());
-    if (hydroConstForce != nullptr)
-    {
-        float stress_gain = App::io_ffb_stress_gain->getFloat();
-        float centering_gain = App::io_ffb_center_gain->getFloat();
-        float ff = -stress * stress_gain + dircommand * 100.0 * centering_gain * wspeed * wspeed;
-        if (ff > 10000)
-            ff = 10000;
-        if (ff < -10000)
-            ff = -10000;
-        hydroConstForce->level = ff; //-10K to +10k
-    }
-    m_device->modify(m_hydro_effect);
+    const float stress_gain = App::io_ffb_stress_gain->getFloat();
+    const float centering_gain = App::io_ffb_center_gain->getFloat();
+    const float force = -stress * stress_gain + dircommand * 100.0 * centering_gain * wspeed * wspeed;
+    const float max_force = ForceFeedbackDevice::MAX_FORCE;
+    m_device->SetForce(static_cast<int>(Ogre::Math::Clamp(force, -max_force, max_force)));
 }
 
 void ForceFeedback::SetEnabled(bool b)
@@ -97,7 +64,7 @@ void ForceFeedback::SetEnabled(bool b)
     if (b != m_enabled)
     {
         float gain = (b) ? App::io_ffb_master_gain->getFloat() : 0.f;
-        m_device->setMasterGain(gain);
+        m_device->SetGain(gain);
     }
     m_enabled = b;
 }

@@ -277,11 +277,11 @@ void Replay::UpdateInputEvents()
             this->ar_replay_pos -= 10;
         }
 
-        if (App::GetInputEngine()->isKeyDown(OIS::KC_LMENU))
+        if (App::GetInputEngine()->isKeyDown(KC_LMENU))
         {
             if (this->ar_replay_pos <= 0 && this->ar_replay_pos >= -this->getNumFrames())
             {
-                if (App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) || App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT))
+                if (App::GetInputEngine()->isKeyDown(KC_LSHIFT) || App::GetInputEngine()->isKeyDown(KC_RSHIFT))
                 {
                     this->ar_replay_pos += App::GetInputEngine()->getMouseState().X.rel * 1.5f;
                 }

@@ -27,11 +27,9 @@
 #include "InputEngine.h"
 #include "ScriptEngine.h"
 
-#include <OIS.h>
 
 using namespace AngelScript;
 using namespace RoR;
-using namespace OIS;
 
 void RoR::RegisterInputEngineNative(asIScriptEngine* engine)
 {

@@ -30,7 +30,6 @@
 #include "Application.h"
 
 #include <Overlay/OgreTextAreaOverlayElement.h>
-#include <OIS.h>
 
 namespace RoR {
 

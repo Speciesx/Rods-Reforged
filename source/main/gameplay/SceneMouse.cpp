@@ -122,12 +122,12 @@ void SceneMouse::reset()
 
 bool SceneMouse::handleMouseMoved()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
 
-    if (ms.buttonDown(OIS::MB_Left) && mouseGrabState == 0)
+    if (ms.buttonDown(MB_Left) && mouseGrabState == 0)
     {
         lastMouseY = ms.Y.abs;
         lastMouseX = ms.X.abs;
@@ -187,7 +187,7 @@ bool SceneMouse::handleMouseMoved()
             }
         }
     }
-    else if (App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Left) && mouseGrabState == 1)
+    else if (App::GetInputEngine()->getMouseState().buttonDown(MB_Left) && mouseGrabState == 1)
     {
         // force applying and so forth happens in update()
         lastMouseY = ms.Y.abs;
@@ -195,7 +195,7 @@ bool SceneMouse::handleMouseMoved()
         // not fixed
         return false;
     }
-    else if (!App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Left) && mouseGrabState == 1)
+    else if (!App::GetInputEngine()->getMouseState().buttonDown(MB_Left) && mouseGrabState == 1)
     {
         this->ReleaseActorGrab(grab_truck);
         // not fixed
@@ -241,11 +241,11 @@ bool SceneMouse::handleMousePressed()
 {
     if (App::sim_state->getEnum<SimState>() == SimState::PAUSED) { return true; } // Do nothing when paused
 
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
-    if (ms.buttonDown(OIS::MB_Middle))
+    if (ms.buttonDown(MB_Middle))
     {
         lastMouseY = ms.Y.abs;
         lastMouseX = ms.X.abs;

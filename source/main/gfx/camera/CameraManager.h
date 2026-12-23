@@ -23,7 +23,6 @@
 
 #include "Application.h"
 
-#include <OIS.h>
 #include <Ogre.h>
 
 namespace RoR {

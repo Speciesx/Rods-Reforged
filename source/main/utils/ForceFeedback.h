@@ -22,9 +22,9 @@
 #pragma once
 
 // Forward decl.
-namespace OIS { class ForceFeedback; class Effect; }
-
 namespace RoR {
+
+class ForceFeedbackDevice;
 
 class ForceFeedback
 {
@@ -42,9 +42,8 @@ private:
     /// -hydro beam stress, the ideal data source for FF wheels
     void SetForces(float roll, float pitch, float wspeed, float dircommand, float stress);
 
-    OIS::ForceFeedback* m_device = nullptr;
-    OIS::Effect*        m_hydro_effect = nullptr;
-    bool                m_enabled = false; /// Disables FF when not in vehicle
+    ForceFeedbackDevice* m_device = nullptr;
+    bool                 m_enabled = false; /// Disables FF when not in vehicle
 };
 
 } // namespace RoR

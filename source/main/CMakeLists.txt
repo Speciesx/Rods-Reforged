@@ -276,6 +276,8 @@ set(SOURCE_FILES
         utils/GenericFileFormat.{h,cpp}
         utils/ImprovedConfigFile.h
         utils/InputEngine.{h,cpp}
+        utils/InputPlatform.{h,cpp}
+        utils/InputTypes.h
         utils/InterThreadStoreVector.h
         utils/Language.{h,cpp}
         utils/MeshObject.{h,cpp}

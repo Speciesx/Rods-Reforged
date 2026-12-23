@@ -69,10 +69,9 @@ using namespace RoR;
 bool AppContext::SetUpInput()
 {
     App::CreateInputEngine();
-    App::GetInputEngine()->SetMouseListener(this);
-    App::GetInputEngine()->SetKeyboardListener(this);
-    App::GetInputEngine()->SetJoystickListener(this);
+    App::GetInputEngine()->SetListener(this);
 
+    m_force_feedback = ForceFeedback(); // The device of the previous input engine is gone
     if (App::io_ffb_enabled->getBool())
     {
         m_force_feedback.Setup();
@@ -80,11 +79,11 @@ bool AppContext::SetUpInput()
     return true;
 }
 
-bool AppContext::mouseMoved(const OIS::MouseEvent& arg) // overrides OIS::MouseListener
+void AppContext::OnMouseMoved(MouseState const& mouse)
 {
     App::GetGuiManager()->WakeUpGUI();
-    App::GetGuiManager()->GetImGui().InjectMouseMoved(arg);
-    App::GetInputEngine()->processMouseMotionEvent(arg);
+    App::GetGuiManager()->GetImGui().InjectMouseMoved(mouse);
+    App::GetInputEngine()->processMouseMotionEvent(mouse);
 
     if (!ImGui::GetIO().WantCaptureMouse) // true if mouse is over any window
     {
@@ -100,15 +99,13 @@ bool AppContext::mouseMoved(const OIS::MouseEvent& arg) // overrides OIS::MouseL
             }
         }
     }
-
-    return true;
 }
 
-bool AppContext::mousePressed(const OIS::MouseEvent& arg, OIS::MouseButtonID _id) // overrides OIS::MouseListener
+void AppContext::OnMousePressed(MouseButton button)
 {
     App::GetGuiManager()->WakeUpGUI();
-    App::GetGuiManager()->GetImGui().SetMouseButtonState(_id, /*down:*/true);
-    App::GetInputEngine()->processMousePressEvent(arg, _id);
+    App::GetGuiManager()->GetImGui().SetMouseButtonState(button, /*down:*/true);
+    App::GetInputEngine()->processMousePressEvent(button);
 
     if (!ImGui::GetIO().WantCaptureMouse) // true if mouse is over any window
     {
@@ -121,15 +118,13 @@ bool AppContext::mousePressed(const OIS::MouseEvent& arg, OIS::MouseButtonID _id
             }
         }
     }
-
-    return true;
 }
 
-bool AppContext::mouseReleased(const OIS::MouseEvent& arg, OIS::MouseButtonID _id) // overrides OIS::MouseListener
+void AppContext::OnMouseReleased(MouseButton button)
 {
     App::GetGuiManager()->WakeUpGUI();
-    App::GetGuiManager()->GetImGui().SetMouseButtonState(_id, /*down:*/false);
-    App::GetInputEngine()->processMouseReleaseEvent(arg, _id);
+    App::GetGuiManager()->GetImGui().SetMouseButtonState(button, /*down:*/false);
+    App::GetInputEngine()->processMouseReleaseEvent(button);
 
     if (!ImGui::GetIO().WantCaptureMouse) // true if mouse is over any window
     {
@@ -141,46 +136,39 @@ bool AppContext::mouseReleased(const OIS::MouseEvent& arg, OIS::MouseButtonID _i
             }
         }
     }
-
-    return true;
 }
 
-bool AppContext::keyPressed(const OIS::KeyEvent& arg)
+void AppContext::OnKeyPressed(KeyEvent const& event)
 {
-    App::GetGuiManager()->GetImGui().InjectKeyPressed(arg);
+    App::GetGuiManager()->GetImGui().InjectKeyPressed(event);
 
     if (!App::GetGuiManager()->IsGuiCaptureKeyboardRequested() &&
         !ImGui::GetIO().WantCaptureKeyboard)
     {
-        App::GetInputEngine()->ProcessKeyPress(arg);
+        App::GetInputEngine()->ProcessKeyPress(event);
     }
-
-    return true;
 }
 
-bool AppContext::keyReleased(const OIS::KeyEvent& arg)
+void AppContext::OnKeyReleased(KeyEvent const& event)
 {
-    App::GetGuiManager()->GetImGui().InjectKeyReleased(arg);
+    App::GetGuiManager()->GetImGui().InjectKeyReleased(event);
 
     if (!App::GetGuiManager()->IsGuiCaptureKeyboardRequested() &&
         !ImGui::GetIO().WantCaptureKeyboard)
     {
-        App::GetInputEngine()->ProcessKeyRelease(arg);
+        App::GetInputEngine()->ProcessKeyRelease(event);
     }
-    else if (App::GetInputEngine()->isKeyDownEffective(arg.key))
+    else if (App::GetInputEngine()->isKeyDownEffective(event.key))
     {
         // If capturing is requested, still pass release events for already-pressed keys.
-        App::GetInputEngine()->ProcessKeyRelease(arg);
+        App::GetInputEngine()->ProcessKeyRelease(event);
     }
-
-    return true;
 }
 
-bool AppContext::buttonPressed(const OIS::JoyStickEvent& arg, int)  { App::GetInputEngine()->ProcessJoystickEvent(arg); return true; }
-bool AppContext::buttonReleased(const OIS::JoyStickEvent& arg, int) { App::GetInputEngine()->ProcessJoystickEvent(arg); return true; }
-bool AppContext::axisMoved(const OIS::JoyStickEvent& arg, int)      { App::GetInputEngine()->ProcessJoystickEvent(arg); return true; }
-bool AppContext::sliderMoved(const OIS::JoyStickEvent& arg, int)    { App::GetInputEngine()->ProcessJoystickEvent(arg); return true; }
-bool AppContext::povMoved(const OIS::JoyStickEvent& arg, int)       { App::GetInputEngine()->ProcessJoystickEvent(arg); return true; }
+void AppContext::OnJoystickChanged(int joystick, JoystickState const& state)
+{
+    App::GetInputEngine()->ProcessJoystickEvent(joystick, state);
+}
 
 void AppContext::windowResized(Ogre::RenderWindow* rw)
 {
@@ -200,12 +188,9 @@ void AppContext::windowResized(Ogre::RenderWindow* rw)
 
 void AppContext::windowFocusChange(Ogre::RenderWindow* rw)
 {
-    // If you alt+TAB out of the window while any mouse button is down, OIS will not release it until you click in the window again.
-    // See https://github.com/RigsOfRods/rigs-of-rods/issues/2468
-    // To work around, we reset all internal mouse button states here and pay attention not to get them polluted by OIS again.
+    // Keys and buttons released in another window are never reported, see https://github.com/RigsOfRods/rigs-of-rods/issues/2468
     App::GetGuiManager()->GetImGui().ResetAllMouseButtons();
-    // Same applies to keyboard keys - reset them manually otherwise OIS will hold them 'down' the entire time.
-    App::GetInputEngine()->resetKeysAndMouseButtons();
+    App::GetInputEngine()->OnWindowFocusChanged();
 }
 
 // --------------------------

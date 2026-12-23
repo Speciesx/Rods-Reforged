@@ -28,10 +28,10 @@
 
 #include "Application.h"
 #include "ForceFeedback.h"
+#include "InputPlatform.h"
 
 #include <Bites/OgreWindowEventUtilities.h>
 #include <Ogre.h>
-#include <OIS.h>
 
 namespace RoR {
 
@@ -41,9 +41,7 @@ namespace RoR {
 /// Central setup and event handler for input/windowing/rendering.
 /// Inspired by OgreBites::ApplicationContext.
 class AppContext: public OgreBites::WindowEventListener,
-                  public OIS::MouseListener,
-                  public OIS::KeyListener,
-                  public OIS::JoyStickListener
+                  public InputListener
 {
 public:
     // Startup (in order)
@@ -77,21 +75,13 @@ private:
     virtual void         windowResized(Ogre::RenderWindow* rw) override;
     virtual void         windowFocusChange(Ogre::RenderWindow* rw) override;
 
-    // OIS::MouseListener
-    virtual bool         mouseMoved(const OIS::MouseEvent& arg) override;
-    virtual bool         mousePressed(const OIS::MouseEvent& arg, OIS::MouseButtonID id) override;
-    virtual bool         mouseReleased(const OIS::MouseEvent& arg, OIS::MouseButtonID id) override;
-
-    // OIS::KeyListener
-    virtual bool         keyPressed(const OIS::KeyEvent& arg) override;
-    virtual bool         keyReleased(const OIS::KeyEvent& arg) override;
-
-    // OIS::JoyStickListener
-    virtual bool         buttonPressed(const OIS::JoyStickEvent& arg, int button) override;
-    virtual bool         buttonReleased(const OIS::JoyStickEvent& arg, int button) override;
-    virtual bool         axisMoved(const OIS::JoyStickEvent& arg, int axis) override;
-    virtual bool         sliderMoved(const OIS::JoyStickEvent& arg, int) override;
-    virtual bool         povMoved(const OIS::JoyStickEvent& arg, int) override;
+    // InputListener
+    virtual void         OnKeyPressed(KeyEvent const& event) override;
+    virtual void         OnKeyReleased(KeyEvent const& event) override;
+    virtual void         OnMouseMoved(MouseState const& mouse) override;
+    virtual void         OnMousePressed(MouseButton button) override;
+    virtual void         OnMouseReleased(MouseButton button) override;
+    virtual void         OnJoystickChanged(int joystick, JoystickState const& state) override;
 
     // Rendering and window management
     void                 SetRenderWindowIcon(Ogre::RenderWindow* rw);

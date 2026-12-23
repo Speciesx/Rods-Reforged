@@ -28,11 +28,9 @@
 #include "InputEngine.h"
 
 #include <angelscript.h>
-#include <OIS.h>
 
 using namespace AngelScript;
 using namespace RoR;
-using namespace OIS;
 
 static void registerInputSourceTypeEnum(asIScriptEngine* engine)
 {
@@ -379,7 +377,7 @@ static void registerEventTypeEnum(asIScriptEngine* engine)
 static void registerKeyCodeEnum(asIScriptEngine* engine)
 {
     // Names are a blend of OIS and SDL.
-    // Values are OIS currently, but can be changed to SDL equivalents.
+    // Values are those of `RoR::KeyCode`, whichever library reads the keyboard.
     // ----------------------------------------------------------------
     int result = 0;
 

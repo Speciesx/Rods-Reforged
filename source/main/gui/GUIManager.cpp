@@ -356,12 +356,12 @@ void GUIManager::UpdateMouseCursorVisibility()
 void GUIManager::NewImGuiFrame(float dt)
 {
     ImGuiIO& io = ImGui::GetIO();
-    OIS::Keyboard* kb = App::GetInputEngine()->GetOisKeyboard();
+    InputEngine* input = App::GetInputEngine();
 
      // Read keyboard modifiers inputs
-    io.KeyCtrl = kb->isKeyDown(OIS::KC_LCONTROL);
-    io.KeyShift = kb->isKeyDown(OIS::KC_LSHIFT);
-    io.KeyAlt = kb->isKeyDown(OIS::KC_LMENU);
+    io.KeyCtrl = input->isKeyDown(KC_LCONTROL);
+    io.KeyShift = input->isKeyDown(KC_LSHIFT);
+    io.KeyAlt = input->isKeyDown(KC_LMENU);
     io.KeySuper = false;
 
     // Call IMGUI

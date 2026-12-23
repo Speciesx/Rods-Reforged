@@ -551,9 +551,9 @@ bool CameraManager::handleMouseMoved()
         return true; // Do nothing when paused
     }
 
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
     switch(m_current_behavior)
     {
@@ -602,11 +602,11 @@ bool CameraManager::handleMouseMoved()
 
 bool CameraManager::handleMousePressed()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
-    if (ms.buttonDown(OIS::MB_Right) && ms.buttonDown(OIS::MB_Middle))
+    if (ms.buttonDown(MB_Right) && ms.buttonDown(MB_Middle))
     {
         ResetCurrentBehavior();
     }
@@ -842,13 +842,13 @@ void CameraManager::UpdateCameraBehaviorStatic()
 
 bool CameraManager::CameraBehaviorStaticMouseMoved()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
-    if (ms.buttonDown(OIS::MB_Right))
+    if (ms.buttonDown(MB_Right))
     {
-        float scale = RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LMENU) ? 0.00002f : 0.0002f;
+        float scale = RoR::App::GetInputEngine()->isKeyDown(KC_LMENU) ? 0.00002f : 0.0002f;
         m_staticcam_fov_exponent += ms.Z.rel * scale;
         m_staticcam_fov_exponent = Math::Clamp(m_staticcam_fov_exponent, 0.8f, 1.50f);
         App::gfx_static_cam_fov_exp->setVal(m_staticcam_fov_exponent);
@@ -907,7 +907,7 @@ void CameraManager::CameraBehaviorOrbitUpdate()
         ResetCurrentBehavior();
     }
 
-    if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT) && RoR::App::GetInputEngine()->isKeyDownValueBounce(OIS::KC_SPACE))
+    if (RoR::App::GetInputEngine()->isKeyDown(KC_RSHIFT) && RoR::App::GetInputEngine()->isKeyDownValueBounce(KC_SPACE))
     {
         m_cam_limit_movement = !m_cam_limit_movement;
         if (m_cam_limit_movement)
@@ -992,14 +992,14 @@ void CameraManager::CameraBehaviorOrbitUpdate()
 
 bool CameraManager::CameraBehaviorOrbitMouseMoved()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
-    if (ms.buttonDown(OIS::MB_Right))
+    if (ms.buttonDown(MB_Right))
     {
         App::GetGuiManager()->SetMouseCursorVisibility(GUIManager::MouseCursorVisibility::HIDDEN);
-        float scale = RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LMENU) ? 0.002f : 0.02f;
+        float scale = RoR::App::GetInputEngine()->isKeyDown(KC_LMENU) ? 0.002f : 0.02f;
         if (App::io_invert_orbitcam->getBool() && this->GetCurrentBehavior() != CameraManager::CAMERA_BEHAVIOR_VEHICLE_CINECAM)
         {
             m_cam_rot_x += Degree(ms.X.rel * -0.13f);
@@ -1035,17 +1035,17 @@ void CameraManager::UpdateCameraBehaviorFree()
     Vector3 mTrans(Vector3::ZERO);
     Real cct_trans_scale(m_cct_trans_scale * 5.0f * m_cct_dt);
 
-    if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) || RoR::App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT))
+    if (RoR::App::GetInputEngine()->isKeyDown(KC_LSHIFT) || RoR::App::GetInputEngine()->isKeyDown(KC_RSHIFT))
     {
         cct_rot_scale *= 3.0f;
         cct_trans_scale *= 5.0f;
     }
-    if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL))
+    if (RoR::App::GetInputEngine()->isKeyDown(KC_LCONTROL))
     {
         cct_rot_scale *= 6.0f;
         cct_trans_scale *= 10.0f;
     }
-    if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LMENU))
+    if (RoR::App::GetInputEngine()->isKeyDown(KC_LMENU))
     {
         cct_rot_scale *= 0.2f;
         cct_trans_scale *= 0.2f;
@@ -1141,11 +1141,11 @@ void CameraManager::CameraBehaviorVehicleReset()
 
 bool CameraManager::CameraBehaviorVehicleMousePressed()
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
-	if ( ms.buttonDown(OIS::MB_Middle) && RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) )
+	if ( ms.buttonDown(MB_Middle) && RoR::App::GetInputEngine()->isKeyDown(KC_LSHIFT) )
 	{
 		if ( m_cct_player_actor && m_cct_player_actor->ar_custom_camera_node != NODENUM_INVALID)
 		{
@@ -1206,7 +1206,7 @@ void CameraManager::CameraBehaviorVehicleSplineUpdate()
 
     m_cam_look_at = m_splinecam_spline->interpolate(m_splinecam_spline_pos);
 
-    if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) && RoR::App::GetInputEngine()->isKeyDownValueBounce(OIS::KC_SPACE))
+    if (RoR::App::GetInputEngine()->isKeyDown(KC_LSHIFT) && RoR::App::GetInputEngine()->isKeyDownValueBounce(KC_SPACE))
     {
         m_splinecam_auto_tracking = !m_splinecam_auto_tracking;
         if (m_splinecam_auto_tracking)
@@ -1239,22 +1239,22 @@ void CameraManager::CameraBehaviorVehicleSplineUpdate()
 
 bool CameraManager::CameraBehaviorVehicleSplineMouseMoved(  )
 {
-    // IMPORTANT: get mouse button state from InputEngine, not from OIS directly
-    //  - that state may be dirty, see commentary in `InputEngine::getMouseState()`
-    const OIS::MouseState ms = App::GetInputEngine()->getMouseState();
+    // IMPORTANT: get mouse button state from InputEngine, not from the device directly
+    //  - that state may be dirty, see `InputEngine::OnWindowFocusChanged()`
+    const MouseState ms = App::GetInputEngine()->getMouseState();
 
     m_cam_ratio = 1.0f / (m_cct_dt * 4.0f);
 
-    if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) && ms.buttonDown(OIS::MB_Right))
+    if (RoR::App::GetInputEngine()->isKeyDown(KC_LCONTROL) && ms.buttonDown(MB_Right))
     {
         Real splinePosDiff = ms.X.rel * std::max(0.00005f, m_splinecam_spline_len * 0.0000001f);
 
-        if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) || RoR::App::GetInputEngine()->isKeyDown(OIS::KC_RSHIFT))
+        if (RoR::App::GetInputEngine()->isKeyDown(KC_LSHIFT) || RoR::App::GetInputEngine()->isKeyDown(KC_RSHIFT))
         {
             splinePosDiff *= 3.0f;
         }
 
-        if (RoR::App::GetInputEngine()->isKeyDown(OIS::KC_LMENU))
+        if (RoR::App::GetInputEngine()->isKeyDown(KC_LMENU))
         {
             splinePosDiff *= 0.1f;
         }

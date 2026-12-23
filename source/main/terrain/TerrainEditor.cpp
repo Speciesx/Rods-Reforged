@@ -87,18 +87,18 @@ TerrainEditor::TerrainEditor():
 
 TerrainEditor::~TerrainEditor() = default;
 
-/// OIS key codes are physical positions. Follow the label instead: on a QWERTZ keyboard 'Y' and 'Z' trade places.
-static OIS::KeyCode GetKeyLabelled(OIS::KeyCode key)
+/// Key codes are physical positions. Follow the label instead: on a QWERTZ keyboard 'Y' and 'Z' trade places.
+static KeyCode GetKeyLabelled(KeyCode key)
 {
-    const bool swapped_yz = App::GetInputEngine()->GetOisKeyboard()->getAsString(OIS::KC_Y) == "Z";
-    if (swapped_yz && key == OIS::KC_Y)
-        return OIS::KC_Z;
-    if (swapped_yz && key == OIS::KC_Z)
-        return OIS::KC_Y;
+    const bool swapped_yz = App::GetInputEngine()->getKeyLabel(KC_Y) == "Z";
+    if (swapped_yz && key == KC_Y)
+        return KC_Z;
+    if (swapped_yz && key == KC_Z)
+        return KC_Y;
     return key;
 }
 
-static bool IsEitherKeyDown(OIS::KeyCode left, OIS::KeyCode right)
+static bool IsEitherKeyDown(KeyCode left, KeyCode right)
 {
     return App::GetInputEngine()->isKeyDown(left) || App::GetInputEngine()->isKeyDown(right);
 }
@@ -108,9 +108,9 @@ bool TerrainEditor::IsTogglePressed()
     // By position, the default Ctrl+Y would be the undo key Ctrl+Z of a QWERTZ keyboard
     if (App::GetInputEngine()->getEventCommand(EV_COMMON_TOGGLE_TERRAIN_EDITOR) == "EXPL+CTRL+Y")
     {
-        return IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL)
-            && !IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT) && !IsEitherKeyDown(OIS::KC_LMENU, OIS::KC_RMENU)
-            && App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(OIS::KC_Y));
+        return IsEitherKeyDown(KC_LCONTROL, KC_RCONTROL)
+            && !IsEitherKeyDown(KC_LSHIFT, KC_RSHIFT) && !IsEitherKeyDown(KC_LMENU, KC_RMENU)
+            && App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(KC_Y));
     }
     return App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_TOGGLE_TERRAIN_EDITOR);
 }
@@ -343,9 +343,9 @@ bool TerrainEditor::GetCursor(Ogre::Vector3& out_position) const
     return m_is_cursor_valid;
 }
 
-bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
+bool TerrainEditor::HandleMouseMoved(MouseState const& mouse)
 {
-    if (mouse.buttonDown(OIS::MB_Right))
+    if (mouse.buttonDown(MB_Right))
         return false; // Look around, or zoom
 
     // The free camera would turn with every movement, but here the mouse is needed for pointing
@@ -355,7 +355,7 @@ bool TerrainEditor::HandleMouseMoved(OIS::MouseState const& mouse)
 
     TerrainTool* tool = this->GetActiveTool();
     const float direction = mouse.Z.rel > 0 ? 1.f : -1.f;
-    const bool ctrl = IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL);
+    const bool ctrl = IsEitherKeyDown(KC_LCONTROL, KC_RCONTROL);
     if (this->GetMode() == TerrainEditorMode::OBJECTS && ctrl)
         m_placer->height_offset += 0.25f * direction;
     else if (this->GetMode() == TerrainEditorMode::RAILS && ctrl && !m_placer->IsRailSnapped())
@@ -377,7 +377,7 @@ void TerrainEditor::UpdateToolMode(float dt)
     TerrainEditorInput input;
     ImGuiIO& io = ImGui::GetIO();
     const bool save_prompt = App::GetGuiManager()->TerrainEditorWindow.IsDialogOpen();
-    if (!save_prompt && !io.WantCaptureMouse && !App::GetInputEngine()->getMouseState().buttonDown(OIS::MB_Right))
+    if (!save_prompt && !io.WantCaptureMouse && !App::GetInputEngine()->getMouseState().buttonDown(MB_Right))
     {
         const ImVec2 mouse = io.MousePos / io.DisplaySize;
         const Ogre::Ray ray = App::GetCameraManager()->GetCamera()->getCameraToViewportRay(mouse.x, mouse.y);
@@ -402,12 +402,12 @@ void TerrainEditor::UpdateToolMode(float dt)
     m_is_stroke_held = mouse_down && (m_is_stroke_held || input.pressed);
     m_was_mouse_down = mouse_down;
     input.held = m_is_stroke_held;
-    input.shift = IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT);
+    input.shift = IsEitherKeyDown(KC_LSHIFT, KC_RSHIFT);
     input.alt = io.KeyAlt;
 
     this->GetActiveTool()->Update(input, dt);
 
-    if (!save_prompt && !io.WantCaptureKeyboard && ImGui::IsKeyPressed(OIS::KC_DELETE, false))
+    if (!save_prompt && !io.WantCaptureKeyboard && ImGui::IsKeyPressed(KC_DELETE, false))
     {
         if (this->GetActiveTool() == m_placer.get() && input.cursor_valid)
             m_placer->DeleteNearest(input.cursor);
@@ -423,12 +423,12 @@ void TerrainEditor::UpdateHistoryKeys()
 {
     if (ImGui::GetIO().WantCaptureKeyboard // Ctrl+Z in a text field
         || App::GetGuiManager()->TerrainEditorWindow.IsDialogOpen()
-        || !IsEitherKeyDown(OIS::KC_LCONTROL, OIS::KC_RCONTROL)
-        || !App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(OIS::KC_Z)))
+        || !IsEitherKeyDown(KC_LCONTROL, KC_RCONTROL)
+        || !App::GetInputEngine()->isKeyDownValueBounce(GetKeyLabelled(KC_Z)))
     {
         return;
     }
-    if (IsEitherKeyDown(OIS::KC_LSHIFT, OIS::KC_RSHIFT))
+    if (IsEitherKeyDown(KC_LSHIFT, KC_RSHIFT))
         m_is_redo_requested = true;
     else
         m_is_undo_requested = true;
@@ -610,7 +610,7 @@ void TerrainEditor::UpdateInputEvents(float dt)
         std::string ssmsg = _L("Rotating: ") + axis;
         App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE, ssmsg, "information.png");
     }
-    if (App::GetInputEngine()->isKeyDownValueBounce(OIS::KC_SPACE))
+    if (App::GetInputEngine()->isKeyDownValueBounce(KC_SPACE))
     {
         m_object_tracking = !m_object_tracking;
         std::string ssmsg = m_object_tracking ? _L("Enabled object tracking") : _L("Disabled object tracking");
@@ -663,9 +663,9 @@ void TerrainEditor::UpdateInputEvents(float dt)
         if (translation != Vector3::ZERO || rotation != 0.0f)
         {
             moved_by_keys = true;
-            float scale = App::GetInputEngine()->isKeyDown(OIS::KC_LMENU) ? 0.1f : 1.0f;
-            scale *= App::GetInputEngine()->isKeyDown(OIS::KC_LSHIFT) ? 3.0f : 1.0f;
-            scale *= App::GetInputEngine()->isKeyDown(OIS::KC_LCONTROL) ? 10.0f : 1.0f;
+            float scale = App::GetInputEngine()->isKeyDown(KC_LMENU) ? 0.1f : 1.0f;
+            scale *= App::GetInputEngine()->isKeyDown(KC_LSHIFT) ? 3.0f : 1.0f;
+            scale *= App::GetInputEngine()->isKeyDown(KC_LCONTROL) ? 10.0f : 1.0f;
 
             Ogre::Vector3 new_position = object_list[m_selected_object_id]->getPosition();
             new_position += translation * scale * dt;
@@ -691,7 +691,7 @@ void TerrainEditor::UpdateInputEvents(float dt)
     }    
 
     if (this->HasSelection() && !ImGui::GetIO().WantCaptureKeyboard
-        && (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_REMOVE_CURRENT_TRUCK) || ImGui::IsKeyPressed(OIS::KC_DELETE, false)))
+        && (App::GetInputEngine()->getEventBoolValueBounce(EV_COMMON_REMOVE_CURRENT_TRUCK) || ImGui::IsKeyPressed(KC_DELETE, false)))
     {
         this->DeleteSelection();
     }

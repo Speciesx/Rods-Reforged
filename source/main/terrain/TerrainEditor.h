@@ -177,7 +177,7 @@ public:
     TerrainRiverBuilder& GetRiverBuilder() { return *m_river_builder; }
     bool GetCursor(Ogre::Vector3& out_position) const; //!< Terrain point under the mouse
     /// Camera movement is left to the right mouse button while a tool is out. Returns true to consume the event.
-    bool HandleMouseMoved(OIS::MouseState const& mouse);
+    bool HandleMouseMoved(MouseState const& mouse);
     void RequestUndo() { m_is_undo_requested = true; }
     void RequestRedo() { m_is_redo_requested = true; }
     void RequestRevert() { m_is_revert_requested = true; }

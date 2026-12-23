@@ -27,19 +27,13 @@
 #pragma once
 
 #include "Application.h"
-#include "ForceFeedback.h"
+#include "InputPlatform.h"
+#include "InputTypes.h"
 
-#include "OISEvents.h"
-#include "OISForceFeedback.h"
-#include "OISInputManager.h"
-#include "OISJoyStick.h"
-#include "OISKeyboard.h"
-#include "OISMouse.h"
-
-#define MAX_JOYSTICKS 10
-#define MAX_JOYSTICK_POVS 4
-#define MAX_JOYSTICK_SLIDERS 4
-#define MAX_JOYSTICK_AXIS 32
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace RoR {
 
@@ -472,23 +466,20 @@ public:
 
     /// @name Setup
     /// @{
-    void                SetKeyboardListener(OIS::KeyListener* obj);
-    OIS::Keyboard*      GetOisKeyboard() { return mKeyboard; }
-    void                SetMouseListener(OIS::MouseListener* obj);
-    void                SetJoystickListener(OIS::JoyStickListener* obj);
-    void                destroy();
+    void                SetListener(InputListener* listener) { m_platform->SetListener(listener); }
     /// @}
 
     /// @name Input processing
     /// @{
     void                Capture();
     void                updateKeyBounces(float dt);
-    void                processMouseMotionEvent(const OIS::MouseEvent& arg);
-    void                processMousePressEvent(const OIS::MouseEvent& arg, OIS::MouseButtonID _id);
-    void                processMouseReleaseEvent(const OIS::MouseEvent& arg, OIS::MouseButtonID _id);
-    void                ProcessKeyPress(const OIS::KeyEvent& arg);
-    void                ProcessKeyRelease(const OIS::KeyEvent& arg);
-    void                ProcessJoystickEvent(const OIS::JoyStickEvent& arg);
+    void                processMouseMotionEvent(MouseState const& mouse);
+    void                processMousePressEvent(MouseButton button);
+    void                processMouseReleaseEvent(MouseButton button);
+    void                ProcessKeyPress(KeyEvent const& event);
+    void                ProcessKeyRelease(KeyEvent const& event);
+    void                ProcessJoystickEvent(int joystick, JoystickState const& state);
+    void                OnWindowFocusChanged();
     void                resetKeysAndMouseButtons();
     void                setEventSimulatedValue(events eventID, float value);
     void                setEventStatusSupressed(events eventID, bool supress);
@@ -497,7 +488,7 @@ public:
     /// @name Event info
     /// @{
     Ogre::String        getKeyForCommand(int eventID);
-    Ogre::String        getModifierKeyName(OIS::KeyCode key);
+    Ogre::String        getModifierKeyName(KeyCode key);
     Ogre::String        getDeviceName(event_trigger_t const& evt);
     Ogre::String        getEventCommand(int eventID);
     std::string         getEventCommandTrimmed(int eventID);                //!< Omits 'EXPL' modifier
@@ -506,9 +497,8 @@ public:
     Ogre::String        getEventDefaultConfig(int eventID);
     bool                isEventDefined(int eventID);
     int                 getKeboardKeyForCommand(int eventID);               //!< Returns -1 if not Keyboard
-    int                 getJoyComponentCount(OIS::ComponentType type, int joystickNumber);
     std::string         getJoyVendor(int joystickNumber);
-    int                 getNumJoysticks() { return free_joysticks; }
+    int                 getNumJoysticks() const { return static_cast<int>(m_joysticks.size()); }
     EventMap&           getEvents() { return events; };
     /// @}
 
@@ -541,15 +531,14 @@ public:
     bool                isEventAnalog(int eventID);
     bool                getEventBoolValueBounce(int eventID, float time = 0.2f);
     float               getEventBounceTime(int eventID);
-    bool                isKeyDownEffective(OIS::KeyCode mod);               //!< Reads RoR internal buffer
-    bool                isKeyDownValueBounce(OIS::KeyCode mod, float time = 0.2f);
+    bool                isKeyDownEffective(KeyCode mod);                    //!< Reads RoR internal buffer
+    bool                isKeyDownValueBounce(KeyCode mod, float time = 0.2f);
     /// @}
 
     /// @name Direct input device states
     /// @{
-    OIS::JoyStickState* getCurrentJoyState(int joystickNumber);
-    OIS::MouseState     getMouseState();
-    bool                isKeyDown(OIS::KeyCode mod);                        //!< Asks OIS directly
+    MouseState          getMouseState();
+    bool                isKeyDown(KeyCode mod);                             //!< Asks the device directly
     int                 getCurrentKeyCombo(Ogre::String* combo);            //!< Returns number of non-modifier keys pressed (or modifier count as negative number).
     int                 getCurrentJoyButton(int& joystickNumber, int& button);
     int                 getCurrentPovValue(int& joystickNumber, int& pov, int& povdir);
@@ -562,45 +551,45 @@ public:
     static int          resolveEventName(Ogre::String eventName);
     static Ogre::String eventIDToName(int eventID);
     static Ogre::String eventIDToDescription(int eventID);
-    std::string         getKeyNameForKeyCode(OIS::KeyCode keycode);
+    std::string         getKeyNameForKeyCode(KeyCode keycode);              //!< As in config files
+    std::string         getKeyLabel(KeyCode keycode) const { return m_platform->GetKeyLabel(keycode); } //!< As printed on the keyboard
     /// @}
 
     /// @name Misc
     /// @{
     void windowResized(Ogre::RenderWindow* rw);
-    OIS::ForceFeedback* getForceFeedbackDevice() { return mForceFeedback; };
+    ForceFeedbackDevice* getForceFeedbackDevice() { return m_platform->GetForceFeedbackDevice(); }
     /// @}
 
 protected:
 
-    //OIS Input devices
-    OIS::InputManager* mInputManager;
-    OIS::Mouse* mMouse;
-    OIS::Keyboard* mKeyboard;
-    OIS::JoyStick* mJoy[MAX_JOYSTICKS];
-    int free_joysticks; //!< Number of detected game controllers
-    OIS::ForceFeedback* mForceFeedback;
+    std::unique_ptr<InputPlatform> m_platform;
     int uniqueCounter;
 
     // this stores the key/button/axis values
     std::map<int, bool> keyState;
-    OIS::JoyStickState joyState[MAX_JOYSTICKS];
-    OIS::MouseState mouseState;
+    struct Joystick
+    {
+        std::string name;
+        JoystickState state;
+        std::string loaded_config;
+    };
+    std::vector<Joystick> m_joysticks;
+    MouseState mouseState;
 
     // define event aliases
     std::map<int, std::vector<event_trigger_t>> events;
     std::map<int, float> event_values_simulated;
     std::map<int, float> event_times;
     std::map<int, bool> event_states_supressed;
-    std::string m_loaded_configs[MAX_JOYSTICKS];
     bool loadMapping(Ogre::String fileName, int deviceID);
     bool saveMapping(Ogre::String fileName, int deviceID);
     void completeMissingEvents();
 
     void initAllKeys();
     void setup();
-    std::map<std::string, OIS::KeyCode> allkeys;
-    std::map<std::string, OIS::KeyCode>::iterator allit;
+    std::map<std::string, KeyCode> allkeys;
+    std::map<std::string, KeyCode>::iterator allit;
 
     float deadZone(float axis, float dz);
     float axisLinearity(float axisValue, float linearity);
@@ -612,12 +601,7 @@ protected:
 
     event_trigger_t newEvent();
 
-    // OIS WORKAROUND: After a window focus is restored for the 2nd+ time, OIS delivers a fabricated 'LMB pressed' event,
-    //    without ever sending matching 'LMB released', see analysis: https://github.com/RigsOfRods/rigs-of-rods/pull/3184#issuecomment-2380397463
-    // This has a very prominent negative effect, see https://github.com/RigsOfRods/rigs-of-rods/issues/2468
-    // There's no way to recognize the event as fake, we must track number of frames and LMB presses since last reset.
-    size_t m_oisworkaround_frames_since_reset = 0u;
-    size_t m_oisworkaround_lmbdowns_since_reset = 0u;
+    Joystick const* findJoystick(int joystickNumber) const; //!< Nothing if it isn't connected
 };
 
 /// @} // @addtogroup Input
