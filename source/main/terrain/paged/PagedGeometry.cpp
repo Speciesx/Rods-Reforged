@@ -549,9 +549,10 @@ void GeometryPageManager::update(unsigned long deltaTime, Vector3 &camPos, Vecto
 				}
 				
 				//Apply fade settings
-				if (enable != blk->_fadeEnable){
+				if (enable != blk->_fadeEnable || (enable && fadeFar != blk->_fadeFar)){
 					blk->setFade(enable, fadeNear, fadeFar);
 					blk->_fadeEnable = enable;
+					blk->_fadeFar = fadeFar;
 				}
 			}
 			//Non-fade visibility
@@ -940,6 +941,7 @@ void GeometryPageManager::_scrollGridPages(int shiftX, int shiftZ)
 
 GeometryPage::GeometryPage()
 {
+	_fadeFar = 0;
 	_visible = _fadeEnable = _pending = _pending = _loaded = _needsUnload = false;
 	_trueBoundsUndefined = true;
 	_inactiveTime = 0; _xIndex = _zIndex = 0; 

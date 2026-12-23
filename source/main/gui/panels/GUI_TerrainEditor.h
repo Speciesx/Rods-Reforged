@@ -100,6 +100,8 @@ private:
     char                    m_project_name[100] = {};
     int                     m_category = 0;
     float                   m_stroke_start_height = 0.f;
+    float                   m_view_distance = 1.f;      //!< On the slider, see `sim_editor_view_distance`
+    bool                    m_is_view_distance_dragged = false;
     int                     m_gizmo_axis = -1;          //!< Ring being dragged: 0=X, 1=Y, 2=Z
     float                   m_gizmo_angle = 0.f;        //!< Mouse angle on the ring plane in the last frame
     float                   m_gizmo_total = 0.f;        //!< Turned since the drag began, radians

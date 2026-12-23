@@ -88,6 +88,7 @@ TerrainObjectManager::TerrainObjectManager(Terrain* terrainManager) :
 
 TerrainObjectManager::~TerrainObjectManager()
 {
+    this->SetViewDistance(1.f); // The camera stays
     for (auto& entry : m_static_batches)
     {
         if (entry.second.geom)
@@ -357,6 +358,7 @@ void TerrainObjectManager::ProcessTree(
     {
         geom->addDetailLevel<ImpostorPage>(max, max / 10);
     }
+    this->AddTreeRange(geom);
 
     TreeLoader2D *treeLoader = new TreeLoader2D(geom, TBounds(0, 0, mapsizex, mapsizez));
     treeLoader->setMinimumScale(scalefrom);
@@ -1428,8 +1430,32 @@ void TerrainObjectManager::UpdateRoads(float dt)
     }
 }
 
+void TerrainObjectManager::AddTreeRange(Forests::PagedGeometry* geom)
+{
+    Forests::GeometryPageManager* farthest = geom->getDetailLevels().back();
+    m_tree_ranges.push_back({ geom, farthest->getFarRange() });
+    farthest->setFarRange(farthest->getFarRange() * m_view_distance);
+}
+
+void TerrainObjectManager::SetViewDistance(float factor)
+{
+    if (factor == m_view_distance)
+        return;
+
+    m_view_distance = factor;
+    for (auto const& tree_range : m_tree_ranges)
+    {
+        tree_range.first->getDetailLevels().back()->setFarRange(tree_range.second * factor);
+    }
+    // Objects may be limited by the map or by their definition
+    App::GetCameraManager()->GetCamera()->setUseRenderingDistance(factor <= 1.f);
+}
+
 bool TerrainObjectManager::UpdateTerrainObjects(float dt)
 {
+    const bool is_editing = App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE;
+    this->SetViewDistance(is_editing ? Math::Clamp(App::sim_editor_view_distance->getFloat(), 1.f, 10.f) : 1.f);
+
     this->UpdateRailTracks(dt);
     this->UpdateRoads(dt);
 
@@ -1803,6 +1829,7 @@ void TerrainObjectManager::CreatePaintedVegetation()
     m_painted_vegetation->setBounds(bounds);
     m_painted_vegetation->addDetailLevel<BatchPage>(batch_range, 50.f);
     m_painted_vegetation->addDetailLevel<ImpostorPage>(impostor_range, 50.f);
+    this->AddTreeRange(m_painted_vegetation);
 
     m_painted_tree_loader = new TreeLoader2D(m_painted_vegetation, bounds);
     m_painted_tree_loader->setMinimumScale(MIN_TREE_SCALE); // Range of the stored scale

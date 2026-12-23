@@ -673,6 +673,7 @@ extern CVar* sim_quickload_dialog;
 extern CVar* sim_live_repair_interval; //!< Hold EV_COMMON_REPAIR_TRUCK to enter LiveRepair mode. 0 or negative interval disables.
 extern CVar* sim_tuning_enabled;
 extern CVar* sim_editor_pbr_ground;       //!< New maps of the terrain editor get physically based ground textures
+extern CVar* sim_editor_view_distance;    //!< Trees are visible this many times as far in the terrain editor
 extern CVar* sim_weather_grip;            //!< Less grip on wet and snowy ground, snow slows wheels down (not in multiplayer)
 extern CVar* sim_snow_height;             //!< Meters, when everything is covered
 

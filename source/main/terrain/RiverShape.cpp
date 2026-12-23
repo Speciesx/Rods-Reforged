@@ -35,7 +35,7 @@ static const float MAX_BANK_LENGTH = 80.f;   //!< ... and ends here at the lates
 static const float EDGE_MARGIN = 3.f;        //!< The ground isn't known everywhere
 
 /// Where in its pattern the river is; each has its own rhythm
-enum RiverPattern { PATTERN_WIDTH_LEFT, PATTERN_WIDTH_RIGHT, PATTERN_DEPTH, PATTERN_ANGLE_LEFT, PATTERN_ANGLE_RIGHT, PATTERN_COUNT };
+enum RiverPattern { PATTERN_WIDTH_LEFT, PATTERN_WIDTH_RIGHT, PATTERN_ANGLE_LEFT, PATTERN_ANGLE_RIGHT, PATTERN_COUNT };
 
 /// 0 - 1, always the same for the same numbers
 static float GetRandom(int index, int pattern, uint32_t seed)
@@ -139,7 +139,6 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
     const float spacing = Math::Clamp(settings.width.to, 12.f, 60.f);
     // Length per height changes evenly; flat banks would end in spikes if the angle did
     const RiverRange run = { 1.f / std::tan(Math::DegreesToRadians(settings.angle.from)), 1.f / std::tan(Math::DegreesToRadians(settings.angle.to)) };
-    std::vector<float> depths;
     for (RiverSection& section : m_sections)
     {
         auto get_value = [&](RiverRange const& range, RiverPattern pattern, float spacing_factor)
@@ -149,13 +148,12 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
         section.half_width = { get_value(settings.width, PATTERN_WIDTH_LEFT, 1.f) * 0.5f, get_value(settings.width, PATTERN_WIDTH_RIGHT, 1.15f) * 0.5f };
         section.slope = { 1.f / get_value(run, PATTERN_ANGLE_LEFT, 1.3f), 1.f / get_value(run, PATTERN_ANGLE_RIGHT, 1.5f) };
         section.edge = section.half_width;
-        depths.push_back(get_value(settings.depth, PATTERN_DEPTH, 1.7f));
     }
 
     if (!surroundings)
         return;
 
-    this->ComputeHeights(settings, surroundings->get_natural_ground, depths);
+    this->ComputeHeights(settings, surroundings->get_natural_ground);
     for (RiverShape const* main : surroundings->main_rivers)
     {
         this->JoinRiver(*main);
@@ -226,8 +224,10 @@ static std::vector<float> SmoothAlong(std::vector<RiverSection> const& sections,
     return smoothed;
 }
 
-void RiverShape::ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground, std::vector<float> const& depths)
+void RiverShape::ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground)
 {
+    static const float CLEARLY_HIGHER = 0.5f; // On flat ground the river flows as it was drawn
+
     std::vector<float> heights;
     for (RiverSection& section : m_sections)
     {
@@ -238,7 +238,8 @@ void RiverShape::ComputeHeights(RiverSettings const& settings, GetHeight const& 
     std::vector<float> surface = SmoothAlong(m_sections, heights);
     if (settings.only_downhill)
     {
-        const bool is_start_higher = surface.front() >= surface.back();
+        const bool is_start_higher = surface.front() + CLEARLY_HIGHER >= surface.back();
+        m_flow = is_start_higher ? 1 : -1;
         if (!is_start_higher) { std::reverse(surface.begin(), surface.end()); }
         for (size_t i = 1; i < surface.size(); i++) { surface[i] = std::min(surface[i], surface[i - 1]); }
         if (!is_start_higher) { std::reverse(surface.begin(), surface.end()); }
@@ -246,7 +247,8 @@ void RiverShape::ComputeHeights(RiverSettings const& settings, GetHeight const& 
     }
     for (size_t i = 0; i < m_sections.size(); i++)
     {
-        m_sections[i].position.y = surface[i] - depths[i];
+        const float part = m_sections[i].along / std::max(this->GetLength(), 0.01f);
+        m_sections[i].position.y = surface[i] - Math::lerp(settings.depth.from, settings.depth.to, (m_flow < 0) ? 1.f - part : part);
     }
 }
 
@@ -290,7 +292,18 @@ void RiverShape::JoinRiver(RiverShape const& main)
     auto is_joined = [&places](int i) { return places[i].hit.beside < 0.f; };
     auto fade_out = [&](int from, int step) // From the edge of the other river along this one
     {
-        const float offset = places[from].hit.bed - old_sections[from].position.y;
+        const float bed = places[from].hit.bed;
+        const float offset = bed - old_sections[from].position.y;
+        const bool is_upstream = step == -m_flow;
+        if (m_flow != 0 && is_upstream == (offset > 0.f)) // Going back to the old height would be uphill
+        {
+            for (int i = from + step; i >= 0 && i < count && !is_joined(i); i += step)
+            {
+                float& height = m_sections[i].position.y;
+                height = is_upstream ? std::max(height, bed) : std::min(height, bed);
+            }
+            return;
+        }
         const float length = std::max(LENGTH, std::abs(offset) * LENGTH_PER_HEIGHT);
         for (int i = from + step; i >= 0 && i < count && !is_joined(i); i += step)
         {

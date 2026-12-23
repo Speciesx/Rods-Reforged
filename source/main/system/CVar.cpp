@@ -62,6 +62,7 @@ void Console::cVarSetupBuiltins()
     App::sim_live_repair_interval = this->cVarCreate("sim_live_repair_interval", "",                         CVAR_ARCHIVE | CVAR_TYPE_FLOAT,   "2.f");
     App::sim_tuning_enabled      = this->cVarCreate("sim_tuning_enabled",      "",                           CVAR_ARCHIVE | CVAR_TYPE_BOOL,    "true");
     App::sim_editor_pbr_ground   = this->cVarCreate("sim_editor_pbr_ground",   "",                           CVAR_ARCHIVE | CVAR_TYPE_BOOL,    "true");
+    App::sim_editor_view_distance = this->cVarCreate("sim_editor_view_distance", "",                         CVAR_ARCHIVE | CVAR_TYPE_FLOAT,   "1.0");
     App::sim_weather_grip        = this->cVarCreate("sim_weather_grip",        "",                           CVAR_ARCHIVE | CVAR_TYPE_BOOL,    "true");
     App::sim_snow_height         = this->cVarCreate("sim_snow_height",         "",                           CVAR_ARCHIVE | CVAR_TYPE_FLOAT,   "0.08");
 

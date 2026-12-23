@@ -272,32 +272,7 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
                 if (is_curved_road && pillartype != 2)
                     width2 = std::max(width2, 0.5f);
 
-                m_is_adding_pillar = true;
-                //sides
-                addQuad(middle + Vector3(-width2, -len, -width2),
-                    middle + Vector3(-width2, 0, -width2),
-                    middle + Vector3(width2, 0, -width2),
-                    middle + Vector3(width2, -len, -width2),
-                    TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width2);
-
-                addQuad(middle + Vector3(width2, -len, width2),
-                    middle + Vector3(width2, 0, width2),
-                    middle + Vector3(-width2, 0, width2),
-                    middle + Vector3(-width2, -len, width2),
-                    TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width2);
-
-                addQuad(middle + Vector3(-width2, -len, width2),
-                    middle + Vector3(-width2, 0, width2),
-                    middle + Vector3(-width2, 0, -width2),
-                    middle + Vector3(-width2, -len, -width2),
-                    TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width2);
-
-                addQuad(middle + Vector3(width2, -len, -width2),
-                    middle + Vector3(width2, 0, -width2),
-                    middle + Vector3(width2, 0, width2),
-                    middle + Vector3(width2, -len, width2),
-                    TextureFit::TEXFIT_CONCRETETOP, pos, lastpos, width2);
-                m_is_adding_pillar = false;
+                this->addPillar(middle, len, width2);
             }
         }
     }
@@ -352,6 +327,25 @@ void ProceduralRoad::addTarmac(Vector3 const* pts, Vector3 const* lpts, Vector3 
     this->addTexturedQuad({
         pts[4] + (pts[3] - pts[4]) * from, lpts[4] + (lpts[3] - lpts[4]) * from,
         lpts[4] + (lpts[3] - lpts[4]) * to, pts[4] + (pts[3] - pts[4]) * to }, cropped, TextureFit::TEXFIT_ROAD, /*flip:*/false);
+}
+
+void ProceduralRoad::addPillar(Vector3 const& top, float height, float half_width)
+{
+    // The concrete is a strip which only repeats lengthwise, so it runs down the pillar
+    static const float STRIP_MIDDLE = 0.6205f, STRIP_WIDTH = 0.245f;
+    static const float LENGTH = 10.f, WIDTH = 4.5f; // Meters, same scale as the rest of the bridge
+    const float half_strip = STRIP_WIDTH * std::min(0.5f, half_width / WIDTH);
+    const float v1 = STRIP_MIDDLE - half_strip, v2 = STRIP_MIDDLE + half_strip;
+
+    const std::array<Vector2, 4> corners = { Vector2(-1.f, -1.f), Vector2(1.f, -1.f), Vector2(1.f, 1.f), Vector2(-1.f, 1.f) };
+    for (int i = 0; i < 4; i++)
+    {
+        const Vector2 a = corners[i] * half_width, b = corners[(i + 1) % 4] * half_width;
+        const float u = i * 0.25f; // Each side looks different
+        const Vector2 texf[4] = { Vector2(u + height / LENGTH, v1), Vector2(u, v1), Vector2(u, v2), Vector2(u + height / LENGTH, v2) };
+        this->addTexturedQuad({ top + Vector3(a.x, -height, a.y), top + Vector3(a.x, 0.f, a.y), top + Vector3(b.x, 0.f, b.y), top + Vector3(b.x, -height, b.y) },
+            texf, TextureFit::TEXFIT_CONCRETETOP, /*flip:*/false);
+    }
 }
 
 void ProceduralRoad::addFacingQuad(std::array<Vector3, 4> const& p, std::array<Vector2, 4> const& texf, TextureFit texfit, Vector3 const& direction)
@@ -585,7 +579,7 @@ inline Vector3 ProceduralRoad::baseOf(Vector3 p)
 void ProceduralRoad::addQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, TextureFit texfit, Vector3 pos, Vector3 lastpos, float width, bool flip)
 {
     Vector2 texf[4];
-    if (m_distance >= 0.f && m_last_distance >= 0.f && !m_is_adding_pillar && texfit != TextureFit::TEXFIT_NONE)
+    if (m_distance >= 0.f && m_last_distance >= 0.f && texfit != TextureFit::TEXFIT_NONE)
         this->textureFitContinuous({ p1, p2, p3, p4 }, texfit, texf, pos, width);
     else
         textureFit(p1, p2, p3, p4, texfit, texf, pos, lastpos, width);

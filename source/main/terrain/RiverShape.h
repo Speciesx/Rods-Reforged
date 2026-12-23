@@ -34,7 +34,8 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
-/// Changes along the river between both values, always in the same way for the same river
+/// Changes along the river between both values, always in the same way for the same river. Only the depth changes evenly from one to the
+/// other: ups and downs of the bed would look like waves
 struct RiverRange
 {
     float from, to;
@@ -45,7 +46,7 @@ struct RiverRange
 struct RiverSettings
 {
     RiverRange width = { 5.f, 18.f };  //!< Meters, of the bed. The banks move independently
-    RiverRange depth = { 2.f, 4.4f };  //!< Meters
+    RiverRange depth = { 2.f, 4.4f };  //!< Meters, at the start and the end. `only_downhill`: at the higher and the lower end
     RiverRange angle = { 20.f, 50.f }; //!< Degrees, of each bank
     float      soft_edge = 1.f;        //!< Meters, where the bank meets the ground
     bool       only_downhill = true;   //!< Cuts through hills instead of running over them
@@ -119,7 +120,7 @@ public:
 
     RiverShape() {}
     /// @param points X, Z; at least two
-    /// @param seed Another river changes its width, depth and banks in another way
+    /// @param seed Another river changes its width and banks in another way
     /// @param marks For each point, where in this pattern it is, in meters. So the rest of a river stays as it is when a point moves
     /// @param surroundings Null: only the course and width, for a preview
     RiverShape(std::vector<Ogre::Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const* surroundings);
@@ -137,13 +138,14 @@ public:
 
 private:
     void ComputeCourse(std::vector<Ogre::Vector2> const& points);
-    void ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground, std::vector<float> const& depths);
+    void ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground);
     void JoinRiver(RiverShape const& main);
     void ComputeEdges(RiverSettings const& settings, GetHeight const& get_ground);
 
     std::vector<RiverSection> m_sections;
     std::vector<int>          m_point_sections;
     std::array<bool, 2>       m_open_ends = {}; //!< First, last
+    int                       m_flow = 0;       //!< Down to the last (1) or the first section (-1), 0: may go up and down
 };
 
 /// @} // addtogroup Terrain

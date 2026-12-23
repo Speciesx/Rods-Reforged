@@ -448,7 +448,7 @@ void TerrainEditorPanel::DrawRiverSettings()
     RiverSettings& settings = builder.settings;
 
     bool is_changed = RangeSlider(_LC("TerrainEditor", "Width of the bed"), settings.width, 1.f, 60.f, "%.0f m");
-    is_changed |= RangeSlider(_LC("TerrainEditor", "Depth"), settings.depth, 0.5f, 20.f, "%.1f m");
+    is_changed |= RangeSlider(_LC("TerrainEditor", "Depth, increases downstream"), settings.depth, 0.5f, 20.f, "%.1f m");
     is_changed |= RangeSlider(_LC("TerrainEditor", "Angle of the banks"), settings.angle, 10.f, 80.f, "%.0f\xC2\xB0");
     is_changed |= Slider(_LC("TerrainEditor", "Soft edge at the top"), "##soft_edge", settings.soft_edge, 0.f, 5.f, "%.1f m");
     if (GetEditor()->GetPainter().GetLayerNames().size() > 1)
@@ -1307,6 +1307,13 @@ void TerrainEditorPanel::DrawMapWindow()
     ImGui::SameLine();
     if (ImGui::Button(_LC("TerrainEditor", "Redo"), half) && history.CanRedo())
         editor->RequestRedo();
+    // Many trees may have to be loaded, so not on each step of the slider
+    if (!m_is_view_distance_dragged) { m_view_distance = App::sim_editor_view_distance->getFloat(); }
+    if (Slider(_LC("TerrainEditor", "View distance of trees and objects"), "##view_distance", m_view_distance, 1.f, 10.f, "%.1f x"))
+    {
+        App::sim_editor_view_distance->setVal(m_view_distance);
+    }
+    m_is_view_distance_dragged = ImGui::IsItemActive();
     if (Toggle(_LC("TerrainEditor", "Save map ..."), true, ImVec2(-1.f, 0.f)))
     {
         this->OpenSaveDialog(/*save_as:*/false);

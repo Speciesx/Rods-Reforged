@@ -872,6 +872,7 @@ private:
 	unsigned long _inactiveTime;	//How long this page has been inactive (used to calculate expired pages)
 	bool _visible;		//Flag indicating if page is visible
 	bool _fadeEnable;	//Flag indicating if page fading is enabled
+	Ogre::Real _fadeFar;	//Where the page is faded out completely, if fading is enabled
 
 	bool _pending;		//Flag indicating if page needs loading
 	bool _loaded;		//Flag indicating if page is loaded

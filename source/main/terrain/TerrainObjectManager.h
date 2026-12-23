@@ -204,6 +204,11 @@ protected:
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
     std::vector<Forests::PagedGeometry*> m_map_vegetation; //!< Also in `m_paged_geometry`: grass and trees spread by density maps
 
+    void           AddTreeRange(Forests::PagedGeometry* geom); //!< Once it has all its detail levels
+    void           SetViewDistance(float factor);
+    std::vector<std::pair<Forests::PagedGeometry*, float>> m_tree_ranges; //!< How far trees are visible in the game, meters
+    float                                m_view_distance = 1.f; //!< See `sim_editor_view_distance`
+
     struct MapTree //!< One with a collision mesh
     {
         std::string      source_name;

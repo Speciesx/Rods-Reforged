@@ -118,6 +118,7 @@ private:
     void addGrooveSides(std::vector<SurfaceVertex> const& polygon, RailGroove const& groove);
     ground_model_t* getGroundModel(TextureFit texfit) const;
     /// Turned so that its front faces `direction`
+    void addPillar(Ogre::Vector3 const& top, float height, float half_width);
     void addFacingQuad(std::array<Ogre::Vector3, 4> const& p, std::array<Ogre::Vector2, 4> const& texf, TextureFit texfit, Ogre::Vector3 const& direction);
     void addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut);
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
@@ -144,7 +145,6 @@ private:
     Ogre::Quaternion m_rot; //!< Of the block being added
     float m_distance = -1.f; //!< See `setDistance()`; negative = not used
     float m_last_distance = -1.f;
-    bool m_is_adding_pillar = false;
     bool m_open_sides[2] = {};
     std::vector<RailGroove> const* m_grooves = nullptr; //!< See `setRailGrooves()`
     std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> m_crossing_signs; //!< Position, direction
