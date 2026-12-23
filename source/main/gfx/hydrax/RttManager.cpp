@@ -74,11 +74,67 @@ namespace Hydrax
 		Ogre::Real mMaxHeight = 0;
 	};
 
+	/// RoR: draws entities with the depth material. Only those in the picture get it: going through all entities of the map twice
+	/// and finding each material by its name took longer than drawing.
+	class RttManager::DepthMaterials : public Ogre::SceneManager::Listener
+	{
+	public:
+		void begin(Hydrax* h, Ogre::Viewport* viewport)
+		{
+			mHydrax = h;
+			mViewport = viewport;
+			mHydrax->getSceneManager()->addListener(this);
+		}
+		void end()
+		{
+			for (auto const& pair : mReplaced)
+			{
+				pair.first->setMaterial(pair.second);
+			}
+			mReplaced.clear();
+			mHydrax->getSceneManager()->removeListener(this);
+		}
+
+		/// All positions are up to date now
+		void preFindVisibleObjects(Ogre::SceneManager* source, Ogre::SceneManager::IlluminationRenderStage irs, Ogre::Viewport* v) override
+		{
+			if (v != mViewport || !mReplaced.empty())
+				return;
+
+			const Ogre::Camera* camera = mHydrax->getCamera();
+			const Ogre::MaterialPtr material = mHydrax->getMaterialManager()->getMaterial(MaterialManager::MAT_DEPTH);
+			const Ogre::Entity* water = mHydrax->getMesh()->getEntity(); // Has its own material if it's in this picture at all
+			for (auto const& it : source->getMovableObjects("Entity"))
+			{
+				Ogre::Entity* entity = static_cast<Ogre::Entity*>(it.second);
+				if (entity == water || !entity->getVisible() || (entity->getVisibilityFlags() & mViewport->getVisibilityMask()) == 0)
+					continue;
+
+				// Like the scene manager: a node is drawn with everything attached to it
+				const Ogre::SceneNode* node = entity->getParentSceneNode();
+				if (node == nullptr || !camera->isVisible(node->_getWorldAABB()))
+					continue;
+
+				for (Ogre::SubEntity* subentity : entity->getSubEntities())
+				{
+					mReplaced.push_back(std::make_pair(subentity, subentity->getMaterial()));
+					subentity->setMaterial(material);
+				}
+			}
+		}
+
+	private:
+		Hydrax* mHydrax = nullptr;
+		Ogre::Viewport* mViewport = nullptr;
+		std::vector<std::pair<Ogre::SubEntity*, Ogre::MaterialPtr>> mReplaced;
+	};
+
 	RttManager::RttManager(Hydrax *h)
 		: mHydrax(h)
 		, mPlanesSceneNode(0)
 		, mReflectionDisplacementError(0.5f)
 		, mBelowWaterCulling(new BelowWaterCulling())
+		, mDepthMaterials(new DepthMaterials())
 	{
 		Ogre::String RttNames[6] = 
 		    {_def_Hydrax_Reflection_Rtt_Name,
@@ -705,24 +761,7 @@ namespace Hydrax
 
 		evt.source->getViewport(0)->setVisibilityMask(mHydrax->getDepthVisibilityMask());
 
-        Ogre::SceneManager::MovableObjectIterator EntityIterator = 
-			mHydrax->getSceneManager()->getMovableObjectIterator("Entity");
-        Ogre::Entity* CurrentEntity;
-		unsigned int k;
-
-        while (EntityIterator.hasMoreElements())
-        {
-            CurrentEntity = static_cast<Ogre::Entity*>(EntityIterator.peekNextValue());
-
-			for(k = 0; k < CurrentEntity->getNumSubEntities(); k++)
-			{
-				mMaterials.push(CurrentEntity->getSubEntity(k)->getMaterialName());
-
-			    CurrentEntity->getSubEntity(k)->setMaterialName(mHydrax->getMaterialManager()->getMaterial(MaterialManager::MAT_DEPTH)->getName());
-			}
-
-            EntityIterator.moveNext();
-        }
+		mRttManager->mDepthMaterials->begin(mHydrax, evt.source->getViewport(0));
 
 		mClipping = _getClipPlaneOffset(mHydrax, mPlaneOffset);
 		if (mClipping)
@@ -746,6 +785,7 @@ namespace Hydrax
 		if (mHydrax->_isCurrentFrameUnderwater())
 		{
             mHydrax->getMesh()->getEntity()->setVisible(true);
+			mWaterMaterial = mHydrax->getMesh()->getEntity()->getSubEntity(0)->getMaterial();
 			mHydrax->getMesh()->getEntity()->setMaterialName(
 				mHydrax->getMaterialManager()->getMaterial(MaterialManager::MAT_SIMPLE_RED)->
 				     getName());
@@ -764,26 +804,14 @@ namespace Hydrax
 
 		mRttManager->mBelowWaterCulling->end();
 
-        Ogre::SceneManager::MovableObjectIterator EntityIterator = 
-			mHydrax->getSceneManager()->getMovableObjectIterator("Entity");
-        Ogre::Entity* CurrentEntity;
-		unsigned int k;
-
-        while (EntityIterator.hasMoreElements())
-        {
-			CurrentEntity = static_cast<Ogre::Entity*>(EntityIterator.peekNextValue());
-
-			for(k = 0; k < CurrentEntity->getNumSubEntities(); k++)
-			{
-			    CurrentEntity->getSubEntity(k)->setMaterialName(mMaterials.front());
-
-				mMaterials.pop();
-			}
-
-            EntityIterator.moveNext();
-        }
+		mRttManager->mDepthMaterials->end();
 
         mHydrax->getMesh()->getEntity()->setVisible(true);
+		if (mWaterMaterial)
+		{
+			mHydrax->getMesh()->getEntity()->setMaterial(mWaterMaterial);
+			mWaterMaterial.reset();
+		}
 		mHydrax->getGodRaysManager()->setVisible(false);
 		mHydrax->getMesh()->getEntity()->setRenderQueueGroup(Ogre::RENDER_QUEUE_1);
 
@@ -811,24 +839,7 @@ namespace Hydrax
 
 		mHydrax->getMesh()->getEntity()->setVisible(false);
 
-        Ogre::SceneManager::MovableObjectIterator EntityIterator = 
-			mHydrax->getSceneManager()->getMovableObjectIterator("Entity");
-        Ogre::Entity* CurrentEntity;
-		unsigned int k;
-
-        while (EntityIterator.hasMoreElements())
-        {
-            CurrentEntity = static_cast<Ogre::Entity*>(EntityIterator.peekNextValue());
-
-			for(k = 0; k < CurrentEntity->getNumSubEntities(); k++)
-			{
-				mMaterials.push(CurrentEntity->getSubEntity(k)->getMaterialName());
-
-			    CurrentEntity->getSubEntity(k)->setMaterialName(mHydrax->getMaterialManager()->getMaterial(MaterialManager::MAT_DEPTH)->getName());
-			}
-
-            EntityIterator.moveNext();
-        }
+		mRttManager->mDepthMaterials->begin(mHydrax, evt.source->getViewport(0));
 
         mRttManager->mPlanes[RTT_DEPTH_REFLECTION]->getParentNode()->translate(0,-mHydrax->getPlanesError(),0);
 		
@@ -856,24 +867,7 @@ namespace Hydrax
     {
 		Hydrax *mHydrax = mRttManager->mHydrax;
 
-        Ogre::SceneManager::MovableObjectIterator EntityIterator = 
-			mHydrax->getSceneManager()->getMovableObjectIterator("Entity");
-        Ogre::Entity* CurrentEntity;
-		unsigned int k;
-
-        while (EntityIterator.hasMoreElements())
-        {
-			CurrentEntity = static_cast<Ogre::Entity*>(EntityIterator.peekNextValue());
-
-			for(k = 0; k < CurrentEntity->getNumSubEntities(); k++)
-			{
-			    CurrentEntity->getSubEntity(k)->setMaterialName(mMaterials.front());
-
-				mMaterials.pop();
-			}
-
-            EntityIterator.moveNext();
-        }
+		mRttManager->mDepthMaterials->end();
 
         mHydrax->getMesh()->getEntity()->setVisible(true);
 

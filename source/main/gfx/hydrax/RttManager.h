@@ -31,7 +31,6 @@ http://www.gnu.org/copyleft/lesser.txt.
 #include "Help.h"
 
 #include <memory>
-#include <queue>
 
 /// @addtogroup Gfx
 /// @{
@@ -247,6 +246,7 @@ namespace Hydrax
 
 	private:
 		class BelowWaterCulling;
+		class DepthMaterials;
 
 		/** RttManager::CRefractionListener class
 		 */
@@ -307,8 +307,8 @@ namespace Hydrax
 			/// Rtt manager pointer
 			RttManager* mRttManager;
 
-			/// std::string to store entity's original materials name
-			std::queue<std::string> mMaterials;
+			/// RoR: of the water itself, while it has another one
+			Ogre::MaterialPtr mWaterMaterial;
 
 			/// Camera.y - Plane.y difference
 			Ogre::Real mCameraPlaneDiff;
@@ -326,9 +326,6 @@ namespace Hydrax
 		public:
 			/// Rtt manager pointer
 			RttManager* mRttManager;
-
-			/// std::string to store entity's original materials name
-			std::queue<std::string> mMaterials;
 
 			/// Camera.y - Plane.y difference
 			Ogre::Real mCameraPlaneDiff;
@@ -387,6 +384,7 @@ namespace Hydrax
 		CRefractionListener      mRefractionListener;
 		CDepthListener           mDepthListener;
 		std::unique_ptr<BelowWaterCulling> mBelowWaterCulling; ///< RoR: for the refraction and the depth
+		std::unique_ptr<DepthMaterials> mDepthMaterials;
 		CDepthReflectionListener mDepthReflectionListener;
 		CGPUNormalMapListener    mGPUNormalMapListener;
 
