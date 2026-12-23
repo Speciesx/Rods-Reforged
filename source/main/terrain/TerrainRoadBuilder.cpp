@@ -740,6 +740,7 @@ void TerrainRoadBuilder::UpdateHover(TerrainEditorInput const& input)
     }
     Vector3 position;
     m_hovered_piece = FindPiece(roads, input, position, Handle());
+    m_hovered_place = position;
 
     if (m_is_rail_mode && m_is_building && m_road && m_road->getNumPoints() > 0)
     {
@@ -748,7 +749,11 @@ void TerrainRoadBuilder::UpdateHover(TerrainEditorInput const& input)
         const Handle piece = FindPiece(this->GetVisibleRoads(), input, position, active_piece);
         m_join_road = piece.road;
         m_join_place = position;
-        if (piece.road && piece.road != m_road) { m_hovered_piece = piece; }
+        if (piece.road && piece.road != m_road)
+        {
+            m_hovered_piece = piece;
+            m_hovered_place = position;
+        }
     }
     if (m_is_rail_mode && !m_is_building && !m_hovered_piece.road) { m_hovered_object = FindKitPiece(input); }
 }
@@ -885,8 +890,6 @@ TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::GetPlaceOnRoad(Procedural
 
 TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::FindJunctionTarget(TerrainEditorInput const& input) const
 {
-    static const float SAME_PLACE = 4.f; // Then it becomes a crossing
-
     if (!IsOnGround(settings.type) || m_is_rail_mode)
         return JunctionTarget(); // Crosses above
 
@@ -917,11 +920,21 @@ TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::FindJunctionTarget(Terrai
         if (!is_in_mouth) { target = GetPlaceOnRoad(piece.road, position, piece.road == m_road ? end_piece.point : -1); }
         roads.erase(std::remove(roads.begin(), roads.end(), piece.road), roads.end());
     }
-    for (ProceduralManager::Junction const& junction : junctions)
+    return SnapToJunction(target, m_road, is_start);
+}
+
+TerrainRoadBuilder::JunctionTarget TerrainRoadBuilder::SnapToJunction(JunctionTarget const& target, ProceduralObjectPtr const& road, bool is_road_start)
+{
+    static const float SAME_PLACE = 4.f;
+
+    for (ProceduralManager::Junction const& junction : App::GetGameContext()->GetTerrain()->getProceduralManager()->findJunctions())
     {
-        if (junction.main == target.main && (junction.road != m_road || junction.is_road_start != is_start)
-            && get_end(junction).distance(target.position) < SAME_PLACE)
-            return GetPlaceOnRoad(target.main, get_end(junction), target.main == m_road ? end_piece.point : -1);
+        if (junction.main != target.main || (junction.road == road && junction.is_road_start == is_road_start))
+            continue;
+
+        const Vector3 end = junction.road->points[junction.is_road_start ? 0 : junction.road->getNumPoints() - 1]->position;
+        if (end.distance(target.position) < SAME_PLACE)
+            return GetPlaceOnRoad(target.main, end, target.main == road ? GetEndPiece(road, is_road_start) : -1);
     }
     return target;
 }
@@ -962,6 +975,11 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
     if (m_is_rail_mode)
     {
         this->UpdateRailPreview(input);
+        return;
+    }
+    if (this->CanBranchOff(input))
+    {
+        this->UpdateBranchPreview(input);
         return;
     }
     const bool is_on_terrain = input.cursor_valid && !this->IsMouseOnRoad();
@@ -1026,15 +1044,77 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
         m_preview.snaps = true;
         const bool is_start = m_builds_at_front && m_road->getNumPoints() > 0;
         m_preview.is_possible = m_preview.is_possible && CanJoin(m_junction_target.main, road, is_start, m_road);
-        ProceduralMouth mouth;
-        if (m_preview.is_possible
-            && ProceduralManager::ComputeMouth(m_junction_target.main == m_road ? road : m_junction_target.main, road, is_start, mouth))
-        {
-            std::vector<Segment> surface = GetMouthSegments(mouth);
-            m_preview.segments = CutSegments(m_preview.segments, is_start ? mouth.road_cut : 0.f, is_start ? 0.f : mouth.road_cut);
-            m_preview.segments.insert(m_preview.segments.end(), surface.begin(), surface.end());
-        }
+        if (m_preview.is_possible) { this->ShowMouth(m_junction_target.main == m_road ? road : m_junction_target.main, road, is_start); }
     }
+}
+
+void TerrainRoadBuilder::ShowMouth(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start)
+{
+    ProceduralMouth mouth;
+    if (!ProceduralManager::ComputeMouth(main, road, is_road_start, mouth))
+        return;
+
+    const std::vector<Segment> surface = GetMouthSegments(mouth);
+    m_preview.segments = CutSegments(m_preview.segments, is_road_start ? mouth.road_cut : 0.f, is_road_start ? 0.f : mouth.road_cut);
+    m_preview.segments.insert(m_preview.segments.end(), surface.begin(), surface.end());
+}
+
+ProceduralObjectPtr TerrainRoadBuilder::MakeNewRoad() const
+{
+    ProceduralObjectPtr road(new ProceduralObject());
+    road->collision_enabled = settings.collision;
+    road->ramp_slope = settings.GetRampSlope();
+    return road;
+}
+
+ProceduralObjectPtr TerrainRoadBuilder::MakeBranch(Vector3 const& cursor) const
+{
+    ProceduralObjectPtr road = this->MakeNewRoad();
+    this->AddPoint(road, /*at_front:*/false, m_branch_start.position, m_branch_start.half_width);
+    this->ExtendRoad(road, /*at_front:*/false, cursor + Vector3(0.f, ROAD_HEIGHT, 0.f));
+    return road;
+}
+
+void TerrainRoadBuilder::UpdateBranchPreview(TerrainEditorInput const& input)
+{
+    m_branch_start = IsOnGround(settings.type) ? GetPlaceOnRoad(m_road, m_selected_place) : JunctionTarget();
+    if (!m_branch_start.main) // On a bridge or at an end
+        return;
+
+    m_branch_start = SnapToJunction(m_branch_start, ProceduralObjectPtr(), /*is_road_start:*/true);
+    ProceduralObjectPtr road = this->MakeBranch(input.cursor);
+    this->UpdateBridges(road, { 0, 1 });
+    m_preview.is_branch = m_preview.snaps = true;
+    m_preview.segments = Pick(GetSegments(road), { 1, 1 });
+    m_preview.slope = GetSteepestSlope(road);
+    m_preview.is_too_steep = this->IsTooSteep(road, 0.f);
+    m_preview.is_possible = !m_preview.is_too_steep && CanJoin(m_road, road, /*is_road_start:*/true, ProceduralObjectPtr());
+    if (m_preview.is_possible) { this->ShowMouth(m_road, road, /*is_road_start:*/true); }
+}
+
+/// One undo step
+void TerrainRoadBuilder::BranchOff(Vector3 const& cursor)
+{
+    ProceduralObjectPtr main = m_road;
+    this->FinishRoad();
+    if (m_is_rail_mode)
+    {
+        const Turnout turnout = m_branch_turnout;
+        m_history.BeginGroup();
+        this->StartRailway(turnout.branch);
+        const RoadState before = CopyState(m_road);
+        this->ExtendRailway(m_road, m_builds_at_front, cursor + Vector3(0.f, RAIL_HEIGHT, 0.f));
+        this->Commit(m_road, before);
+        this->InsertTurnout(main, turnout); // Last, the ground there stays as the whole track left it
+        m_history.EndGroup();
+        return;
+    }
+    m_road = this->MakeBranch(cursor);
+    m_is_building = true;
+    m_applied_settings = settings;
+    RoadState nothing = CopyState(m_road);
+    nothing.points.clear();
+    this->Commit(m_road, nothing);
 }
 
 void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
@@ -1059,7 +1139,7 @@ void TerrainRoadBuilder::Update(TerrainEditorInput const& input, float dt)
         }
         this->UpdateHandles();
     }
-    if (input.finish && m_is_building)
+    if (input.finish && (m_is_building || m_selected_piece > 0))
     {
         this->FinishRoad();
         this->UpdateHandles();
@@ -1092,6 +1172,14 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
         return;
     }
 
+    if (m_preview.is_branch)
+    {
+        if (m_preview.is_possible)
+            this->BranchOff(input.cursor);
+        else
+            m_selected_piece = old_selected_piece;
+        return;
+    }
     if (!m_preview.is_possible || (m_is_rail_mode && this->PressRail(input, /*is_deselected:*/old_selected_piece != -1 || had_object)))
         return;
 
@@ -1148,16 +1236,14 @@ void TerrainRoadBuilder::Press(TerrainEditorInput const& input)
         else
         {
             m_selected_piece = piece.point;
-            m_selected_place = input.cursor;
+            m_selected_place = m_hovered_place;
         }
     }
     else if (m_is_building || old_selected_piece == -1) // Else the click only deselects
     {
         if (!m_is_building)
         {
-            m_road = ProceduralObjectPtr(new ProceduralObject());
-            m_road->collision_enabled = settings.collision;
-            m_road->ramp_slope = settings.GetRampSlope();
+            m_road = this->MakeNewRoad();
             m_builds_at_front = false;
             m_is_building = true;
             m_applied_settings = settings;
@@ -1363,7 +1449,7 @@ void TerrainRoadBuilder::AddPoint(ProceduralObjectPtr road, bool at_front, Vecto
     }
     else
     {
-        if (road->getNumPoints() > 0)
+        if (road->getNumPoints() > 1) // Else it's still an end, which may join another road
         {
             this->RoundCorner(*road->points.back().GetRef());
         }
@@ -2619,10 +2705,27 @@ void TerrainRoadBuilder::UpdateRailPreview(TerrainEditorInput const& input)
 {
     const bool has_end = m_track_end.direction != Vector3::ZERO;
     const bool is_on_terrain = input.cursor_valid && !this->IsMouseOnRoad();
-    if (!m_is_building || !m_road || m_road->getNumPoints() == 0 || input.shift || (!is_on_terrain && !m_snap_target.road && !has_end && !m_join_road))
+    const bool is_branch = this->CanBranchOff(input);
+    if (is_branch)
+    {
+        if (!this->FindBranchTurnout(input.cursor + Vector3(0.f, RAIL_HEIGHT, 0.f)))
+        {
+            m_preview.is_possible = false;
+            m_preview.refusal = Refusal::NO_STRAIGHT_TRACK;
+            return;
+        }
+        m_preview.is_branch = true;
+    }
+    else if (!m_is_building || !m_road || m_road->getNumPoints() == 0 || input.shift || (!is_on_terrain && !m_snap_target.road && !has_end && !m_join_road))
         return;
 
     RoadState state = CopyState(m_road);
+    if (is_branch)
+    {
+        ProceduralObjectPtr branch = this->MakeNewRoad();
+        this->AddPoint(branch, /*at_front:*/false, m_branch_turnout.branch.position);
+        state = CopyState(branch);
+    }
     if (state.points.size() > 4) // The points further away don't matter
     {
         if (m_builds_at_front)
@@ -2631,6 +2734,8 @@ void TerrainRoadBuilder::UpdateRailPreview(TerrainEditorInput const& input)
             state.points.erase(state.points.begin(), state.points.end() - 4);
     }
     ProceduralObjectPtr road = MakeRoad(state);
+    const Vector3 start = m_builds_at_front ? state.points.front().position : state.points.back().position;
+    const Ogre::Vector2 heading = this->GetTrackHeading(road, m_builds_at_front);
 
     Vector3 target = input.cursor + Vector3(0.f, RAIL_HEIGHT, 0.f), target_heading = Vector3::ZERO;
     if (m_snap_target.road)
@@ -2675,7 +2780,7 @@ void TerrainRoadBuilder::UpdateRailPreview(TerrainEditorInput const& input)
         target = m_join_turnout.branch.position;
         target_heading = -m_join_turnout.branch.direction;
     }
-    m_preview.snaps = target_heading != Vector3::ZERO;
+    m_preview.snaps = is_branch || target_heading != Vector3::ZERO;
     const Extension extension = this->ExtendRailway(road, m_builds_at_front, target, target_heading);
     m_preview.is_possible = extension.is_possible;
     m_preview.refusal = extension.refusal;
@@ -2693,8 +2798,7 @@ void TerrainRoadBuilder::UpdateRailPreview(TerrainEditorInput const& input)
     if (!extension.is_wanted_target)
     {
         // The arc which the mouse asks for
-        const Vector3 start = m_builds_at_front ? m_road->points.front()->position : m_road->points.back()->position;
-        const Ogre::Vector2 heading = this->GetTrackHeading(m_road, m_builds_at_front), way = GetPlan(target) - GetPlan(start);
+        const Ogre::Vector2 way = GetPlan(target) - GetPlan(start);
         const float radius = GetNeededRadius(GetPlan(start), heading, GetPlan(target));
         const float turn = 2.f * std::atan2(heading.crossProduct(way), heading.dotProduct(way));
         m_preview.refused_radius = radius;
@@ -2710,10 +2814,33 @@ void TerrainRoadBuilder::UpdateRailPreview(TerrainEditorInput const& input)
     }
 }
 
+bool TerrainRoadBuilder::FindBranchTurnout(Vector3 const& target)
+{
+    // First of all it has to be possible, then it should end where the mouse is
+    static const float IMPOSSIBLE = 1e6f, MISSED = 10.f;
+
+    float best = Ogre::Math::POS_INFINITY;
+    for (Turnout const& turnout : this->FindTurnouts(m_road, m_selected_place))
+    {
+        m_start = turnout.branch;
+        ProceduralObjectPtr branch = this->MakeNewRoad();
+        this->AddPoint(branch, /*at_front:*/false, turnout.branch.position);
+        const bool is_possible = this->ExtendRailway(branch, /*at_front:*/false, target).is_possible;
+        const float score = (is_possible ? 0.f : IMPOSSIBLE) + ProceduralJunction::GetLength(ProceduralManager::ComputeBlocks(branch))
+            + GetPlan(branch->points.back()->position).distance(GetPlan(target)) * MISSED;
+        if (score < best)
+        {
+            best = score;
+            m_branch_turnout = turnout;
+        }
+    }
+    m_start = m_branch_turnout.branch;
+    return best < Ogre::Math::POS_INFINITY;
+}
+
 void TerrainRoadBuilder::StartRailway(TrackEnd const& start)
 {
-    m_road = ProceduralObjectPtr(new ProceduralObject());
-    m_road->collision_enabled = settings.collision;
+    m_road = this->MakeNewRoad();
     m_builds_at_front = false;
     m_is_building = true;
     m_applied_settings = settings;

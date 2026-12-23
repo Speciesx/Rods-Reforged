@@ -110,7 +110,8 @@ public:
     std::function<void(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation)> place_object; //!< Undoable
     std::function<void(TerrainEditorObjectPtr const& object)> delete_object; //!< Undoable
 
-    /// Left click on an end: build on from there; on the terrain: next point; on the road: select the piece between two points.
+    /// Left click on an end: build on from there; on the terrain: next point; on the road: select the piece between two points,
+    /// then on the terrain: a new road or track which begins in the side of that piece, with a junction or turnout.
     /// Dragging moves a point, Shift+click removes it, a double click on the road inserts one.
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;
@@ -176,6 +177,7 @@ public:
         bool                 is_too_steep = false;
         float                slope = 0.f; //!< Of the new piece
         bool                 snaps = false; //!< Connects to the end or side of another road
+        bool                 is_branch = false; //!< Begins in the side of the selected piece
         std::vector<Ogre::Vector3> refused; //!< Railways: the way to the mouse, if it needs a tighter curve than allowed
         float                refused_radius = 0.f;
         Refusal              refusal = Refusal::NONE; //!< Why a railway isn't possible
@@ -303,9 +305,18 @@ private:
     Handle FindRailwayEnd(Ogre::Vector3 const& position) const;
     void JoinWithTurnout(); //!< The current track ends in the side of `m_join_road`
     void UpdateRailPreview(TerrainEditorInput const& input);
+    ProceduralObjectPtr MakeNewRoad() const; //!< Without points, with the settings
+    bool CanBranchOff(TerrainEditorInput const& input) const { return !m_is_building && m_road && m_selected_piece > 0 && !input.shift && input.cursor_valid && !this->IsMouseOnRoad(); }
+    ProceduralObjectPtr MakeBranch(Ogre::Vector3 const& cursor) const; //!< Road from `m_branch_start`
+    void UpdateBranchPreview(TerrainEditorInput const& input);
+    void ShowMouth(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start); //!< In the preview, instead of the road's end
+    bool FindBranchTurnout(Ogre::Vector3 const& target); //!< The side and direction from which it's nearest, in `m_branch_turnout`
+    void BranchOff(Ogre::Vector3 const& cursor);
     bool PressRail(TerrainEditorInput const& input, bool is_deselected);
     void StartRailway(TrackEnd const& start);
     JunctionTarget FindJunctionTarget(TerrainEditorInput const& input) const;
+    /// Opposite another road which joins there it becomes a crossing. `road`: the one which would join with that end, if it exists
+    static JunctionTarget SnapToJunction(JunctionTarget const& target, ProceduralObjectPtr const& road, bool is_road_start);
     /// `main` is empty if there can't be a junction. `ignored_piece`: the one which would join, if it's the same road
     static JunctionTarget GetPlaceOnRoad(ProceduralObjectPtr const& main, Ogre::Vector3 const& position, int ignored_piece = -1);
     /// Is there enough room? `current`: the road as it is on the terrain, while `road` may be a preview
@@ -371,7 +382,10 @@ private:
     ProceduralObjectPtr m_join_road;                  //!< Its side is under the mouse
     Ogre::Vector3       m_join_place = Ogre::Vector3::ZERO;
     Turnout             m_join_turnout;               //!< See `UpdateRailPreview()`
+    Ogre::Vector3       m_hovered_place = Ogre::Vector3::ZERO;  //!< Of `m_hovered_piece`, on its surface
     Ogre::Vector3       m_selected_place = Ogre::Vector3::ZERO; //!< Where the selected piece was clicked
+    JunctionTarget      m_branch_start;               //!< Roads, see `Preview::is_branch`
+    Turnout             m_branch_turnout;             //!< Railways
 
     Settings            m_applied_settings;           //!< Of `m_road`
     bool                m_builds_at_front = false;

@@ -1365,7 +1365,7 @@ void TerrainEditorPanel::DrawRailwayWindow()
             }
             else
             {
-                ImGui::TextDisabled("%s", _LC("TerrainEditor", "Click on a track to add a turnout"));
+                ImGui::TextDisabled("%s", _LC("TerrainEditor", "Click on a track, then beside it: branches off with a turnout"));
             }
         }
 
@@ -2034,7 +2034,12 @@ void TerrainEditorPanel::DrawHintBar()
         if (!GetEditor()->GetRoadBuilder().GetSelectedPiece().empty())
         {
             Hint("Del", _LC("TerrainEditor", "delete piece"), true);
-            Hint(_LC("TerrainEditor", "Double click"), _LC("TerrainEditor", "insert point"));
+            if (GetEditor()->GetRoadBuilder().GetCurrentRoad())
+            {
+                Hint(lmb.c_str(), _LC("TerrainEditor", "on the terrain: branch off here"));
+                Hint(_LC("TerrainEditor", "Double click"), _LC("TerrainEditor", "insert point"));
+                Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "deselect"));
+            }
             break;
         }
         Hint(lmb.c_str(), _LC("TerrainEditor", "set point, pick end or piece"), true);
