@@ -217,6 +217,7 @@ private:
     float          m_hydropump_state;       //!< Engine
     float          m_min_idle_mixture;      //!< Minimum throttle to maintain the idle RPM ('engoption' attr #10)
     float          m_max_idle_mixture;      //!< Maximum throttle to maintain the idle RPM ('engoption' attr #9)
+    bool           m_is_idle_mixture_limited = false; //!< Is the maximum given by 'engoption' or a script? Otherwise it's exceeded if needed
     float          m_engine_inertia;        //!< ('engoption' attr #1)
     float          m_engine_max_rpm;        //!< Shift up RPM ('engine' attr #2)
     float          m_engine_min_rpm;        //!< Shift down RPM ('engine' attr #1)

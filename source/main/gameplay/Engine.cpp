@@ -210,7 +210,10 @@ void Engine::SetEngineOptions(float einertia, char etype, float eclutch, float c
     if (srpm > 0)
         m_engine_stall_rpm = srpm;
     if (maximix > 0)
+    {
         m_max_idle_mixture = maximix;
+        m_is_idle_mixture_limited = true;
+    }
     if (minimix > 0)
         m_min_idle_mixture = minimix;
     if (ebraking > 0)
@@ -1241,9 +1244,18 @@ float Engine::getEnginePower(float rpm)
 
 float Engine::getIdleMixture()
 {
-    if (m_cur_engine_rpm <= m_engine_idle_rpm)
+    if (m_cur_engine_rpm > m_engine_idle_rpm)
+        return m_min_idle_mixture;
+
+    // Unless the definition file sets a limit, the engine gets what it needs: many are weak at low RPM and would stall by themselves
+    const float power = this->getEnginePower();
+    if (m_is_idle_mixture_limited || m_engine_is_electric || power <= 0.f)
         return m_max_idle_mixture;
-    return m_min_idle_mixture;
+
+    const float RPM_RANGE = 100.f; // So far below the idle RPM, it's full throttle
+    const float holding = -m_braking_torque * (m_cur_engine_rpm / m_engine_max_rpm) / power; // Against the engine braking in `UpdateEngine()`
+    const float mixture = holding + (m_engine_idle_rpm - m_cur_engine_rpm) / RPM_RANGE;
+    return Math::Clamp(mixture, m_max_idle_mixture, 1.f);
 }
 
 float Engine::getPrimeMixture()
