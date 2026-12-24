@@ -21,6 +21,7 @@
 #include "HydraxWater.h"
 
 #include "Actor.h"
+#include "ActorManager.h"
 #include "AppContext.h"
 #include "Application.h"
 #include "CameraManager.h"
@@ -96,12 +97,9 @@ void HydraxWater::InitHydrax()
     // Hydrax makes the waves lower where the water is shallow (they keep a part of their height up to the shore)
     mCellMaxCacheSize = 1u << 16;
     mCellMaxCache.reset(new std::atomic<uint64_t>[mCellMaxCacheSize]);
-    for (size_t i = 0; i < mCellMaxCacheSize; ++i)
-        mCellMaxCache[i].store(0, std::memory_order_relaxed);
     mHeightCacheSize = 1u << 17;
     mHeightCache.reset(new std::atomic<uint64_t>[mHeightCacheSize]);
-    for (size_t i = 0; i < mHeightCacheSize; ++i)
-        mHeightCache[i].store(0, std::memory_order_relaxed);
+    this->ClearHeightCaches();
     mHydrax->setTerrainHeightFunction([this](Ogre::Real x, Ogre::Real z) { return this->SampleTerrainHeight(x, z); });
 
     // Bow and stern waves: drawn on top of the Hydrax waves, the physics does not see them
@@ -599,6 +597,20 @@ void HydraxWater::WaterSetSunPosition(Ogre::Vector3 pos)
 {
     if (mHydrax)
         mHydrax->setSunPosition(pos);
+}
+
+void HydraxWater::ClearHeightCaches()
+{
+    for (size_t i = 0; i < mCellMaxCacheSize; ++i)
+        mCellMaxCache[i].store(0, std::memory_order_relaxed);
+    for (size_t i = 0; i < mHeightCacheSize; ++i)
+        mHeightCache[i].store(0, std::memory_order_relaxed);
+}
+
+void HydraxWater::NotifyHeightsEdited()
+{
+    App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics fills the caches, too
+    this->ClearHeightCaches();
 }
 
 float HydraxWater::CachedTerrainHeight(Terrain* terrain, int ix, int iz)

@@ -48,6 +48,7 @@ public:
     virtual void           UpdateReflectionPlane(float) {}
     virtual void           WaterPrepareShutdown() {}
     virtual void           UpdateWater() = 0;
+    virtual void           NotifyHeightsEdited() {} //!< By the terrain editor
 
     /// Visible wave surface height at (x, z); lets physics (character, vehicles) follow the rendered waves. Returns false if not supported.
     virtual bool           GetWaveHeightAt(float /*x*/, float /*z*/, float& /*out_height*/) { return false; }

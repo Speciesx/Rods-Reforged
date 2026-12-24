@@ -599,6 +599,10 @@ void RoR::Terrain::NotifyHeightsEdited()
     {
         m_ground_patches->NotifyHeightsEdited();
     }
+    if (m_gfx_water)
+    {
+        m_gfx_water->NotifyHeightsEdited();
+    }
 }
 
 void RoR::Terrain::CleanUpGround(std::vector<Ogre::AxisAlignedBox> const& vehicles)

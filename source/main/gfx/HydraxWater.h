@@ -52,6 +52,7 @@ public:
     void WaterSetSunPosition(Ogre::Vector3) override;
     void FrameStepWater(float dt) override;
     void UpdateWater() override;
+    void NotifyHeightsEdited() override;
     bool GetWaveHeightAt(float x, float z, float& out_height) override;
     float GetMaxWaveAmplitude() override;
 
@@ -85,6 +86,7 @@ protected:
     float CellMaxHeight(Terrain* terrain, int cx, int cz);
     std::unique_ptr<std::atomic<uint64_t>[]> mCellMaxCache;
     size_t mCellMaxCacheSize = 0;
+    void ClearHeightCaches();
     float mDeepMargin = 6.f; //!< Terrain this far below the water does not influence the waves (the fade distance of the wave height)
 
     /// Bow and stern waves of everything that moves through the water (visual only)
