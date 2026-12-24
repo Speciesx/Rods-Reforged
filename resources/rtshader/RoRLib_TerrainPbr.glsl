@@ -90,8 +90,9 @@ void RoR_TerrainSelect(in f32vec4 isPatch, in f32vec4 area, in f32vec4 bounds, i
 }
 
 void RoR_TerrainTracks(in f32vec4 shape, in f32mat4 inverseView, in f32vec3 viewPos,
-                       inout vec4 colour, inout vec3 orm, inout f32vec3 normal, inout f32vec3 groundNormal)
+                       inout vec4 colour, inout vec3 orm, inout f32vec3 normal, inout f32vec3 groundNormal, out float mapUp)
 {
+    mapUp = mul(inverseView, FULL_VEC4(groundNormal, 0.0)).y; // Vertical part of the normal, without the tracks
     f32vec2 pos = RoR_WorldPosition(inverseView, viewPos).xz;
     float coverage = max(colour.a, TERRAIN_MIN_COVERAGE);
     colour.rgb = RoR_GroundColour(colour.rgb / coverage, shape, pos) * coverage;
@@ -108,7 +109,7 @@ void RoR_TerrainTracks(in f32vec4 shape, in f32mat4 inverseView, in f32vec3 view
 void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShelter, in f32vec4 shelterArea,
                       in sampler2D snowTracks, in f32vec4 tracksArea, in float snowHeight, in f32vec3 groundNormal, in f32vec3 viewPos, in f32mat4 inverseView,
 #ifdef GROUND_PATCHES
-                      in f32vec4 isPatch, in f32vec4 shape,
+                      in f32vec4 isPatch, in f32vec4 shape, in float mapUp,
 #endif
                       inout vec4 colour, inout vec3 orm, inout f32vec3 normal)
 {
@@ -136,7 +137,11 @@ void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShe
         orm = vec3(mix(occlusion, 1.0, puddle), roughness, orm.z / coverage * (1.0 - puddle)) * coverage;
         normal = normalize(mix(normal, groundNormal, puddle * 0.97));
 
+#ifdef GROUND_PATCHES
+        float snow = RoR_SnowAt(lyingSnow * openSky, water, pos, mapUp); // Old tracks get snowed in, their steep walls as well
+#else
         float snow = RoR_SnowAt(lyingSnow * openSky, water, pos, worldNormal.y);
+#endif
         vec3 track = vec3(0.0, 0.0, 0.0);
         TERRAIN_BRANCH if (snow > 0.0)
         {

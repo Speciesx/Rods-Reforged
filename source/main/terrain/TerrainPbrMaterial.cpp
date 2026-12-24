@@ -220,10 +220,12 @@ public:
         stage.callFunction("RoR_TerrainNormal", { In(global_normal), In(uv),
             In(ps_program->resolveParameter(GpuProgramParameters::ACT_NORMAL_MATRIX)), In(layer_normal), Out(view_normal), Out(ground_normal) });
 
+        ParameterPtr map_up;
         if (m_has_ground_patches)
         {
+            map_up = ps_main->resolveLocalParameter(GCT_FLOAT1, "mapUp");
             stage.callFunction("RoR_TerrainTracks", { In(ground_shape), In(inverse_view), In(view_position),
-                InOut(colour), InOut(orm), InOut(view_normal), InOut(ground_normal) });
+                InOut(colour), InOut(orm), InOut(view_normal), InOut(ground_normal), Out(map_up) });
         }
 
         UniformParameterPtr sky;
@@ -240,6 +242,7 @@ public:
             {
                 arguments.push_back(In(m_ground.ps_is_patch));
                 arguments.push_back(In(ground_shape));
+                arguments.push_back(In(map_up));
             }
             for (ParameterPtr const& parameter : { colour, orm, view_normal })
             {
