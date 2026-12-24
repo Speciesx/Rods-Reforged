@@ -202,7 +202,6 @@ public:
 
     Patch(int x_, int z_, Ogre::Terrain* terrain): x(x_), z(z_)
     {
-        const float MAX_CHANGE = 1.5f; // Meters
         VertexData* vertices = new VertexData();
         vertices->vertexCount = NUM_POINTS * NUM_POINTS;
         size_t offset = 0;
@@ -227,7 +226,7 @@ public:
         this->setRenderQueueGroup(terrain->getRenderQueueGroup());
         this->setVisibilityFlags(terrain->getVisibilityFlags());
         this->setMaterial(terrain->getMaterial());
-        max_change = MAX_CHANGE;
+        max_change = GroundDeformation::MAX_DEPTH;
 
         node = terrain->getSceneManager()->getRootSceneNode()->createChildSceneNode(
             Vector3(x * GroundDeformation::TILE_SIZE, terrain->getPosition().y, z * GroundDeformation::TILE_SIZE));

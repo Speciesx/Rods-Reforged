@@ -22,6 +22,7 @@
 #include "AppContext.h"
 #include "CacheSystem.h"
 #include "GameContext.h"
+#include "GroundDeformation.h"
 #include "GUIManager.h"
 #include "GUIUtils.h"
 #include "Language.h"
@@ -330,6 +331,10 @@ void GameSettings::DrawGameplaySettings()
 
     DrawGCheckbox(App::sim_weather_grip, _LC("GameSettings", "Rain and snow affect driving"));
     DrawGCheckbox(App::sim_ground_deformation, _LC("GameSettings", "Vehicles deform soft ground"));
+    if (App::sim_ground_deformation->getBool())
+    {
+        DrawGFloatSlider(App::sim_ground_max_depth, _LC("GameSettings", "Deepest tracks (m)"), 0.1f, GroundDeformation::MAX_DEPTH);
+    }
 }
 
 void GameSettings::DrawAudioSettings()

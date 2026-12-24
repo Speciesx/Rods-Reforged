@@ -677,6 +677,7 @@ extern CVar* sim_editor_view_distance;    //!< Trees and objects show their deta
 extern CVar* sim_weather_grip;            //!< Less grip on wet and snowy ground, snow slows wheels down (not in multiplayer)
 extern CVar* sim_snow_height;             //!< Meters, when everything is covered
 extern CVar* sim_ground_deformation;      //!< Vehicles leave deep tracks in soft ground (not in multiplayer)
+extern CVar* sim_ground_max_depth;        //!< Meters, of the deepest tracks in the softest ground
 
 // Multiplayer
 extern CVar* mp_state;

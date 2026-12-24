@@ -34,6 +34,8 @@
 
 using namespace RoR;
 
+static const float LOAD_SMOOTHING = 10.f; //!< Per second. Bodies tremble, the ground would give way for each peak
+
 static bool IsPartOfWheel(node_t const& node)
 {
     return node.nd_tyre_node || node.nd_rim_node;
@@ -72,14 +74,17 @@ void VehicleGround::Update(Actor& actor, bool is_under_roof)
     this->PressWheels(actor, *terrain.GetRef(), dt);
     this->PressNodes(actor, *terrain.GetRef(), dt);
     this->PressBody(actor, *terrain.GetRef(), dt);
-    std::fill(m_contacts.begin(), m_contacts.end(), NodeContact());
+    for (NodeContact& contact : m_contacts)
+    {
+        contact.impulse = 0.f;
+        contact.slip = Ogre::Vector2::ZERO;
+    }
 }
 
 void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
 {
     const float MAX_GAP = 0.15f;           // Seconds. The few nodes of a rolling wheel don't touch the ground all the time
     const float MAX_STEP = 6.f;            // Meters, more is a reset
-    const float LOAD_SMOOTHING = 10.f;     // Per second
     const float FRESH_RESISTANCE = 1.f;    // Per meter which has to be pressed down: 5 cm of sand take 5 % of the weight
     const float TRACK_RESISTANCE = 0.35f;  // In a track which is there already
     const float MAX_RESISTANCE = 0.3f;
@@ -174,7 +179,8 @@ void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
     for (NodeNum_t i = 0; i < actor.ar_num_nodes; i++)
     {
         node_t const& node = actor.ar_nodes[i];
-        if (m_contacts[i].impulse <= 0.f || IsPartOfWheel(node) || !IsFiniteVector(node.AbsPosition) || !IsFiniteVector(node.Velocity))
+        m_contacts[i].load += (m_contacts[i].impulse / dt - m_contacts[i].load) * std::min(1.f, LOAD_SMOOTHING * dt);
+        if (m_contacts[i].impulse <= 0.f || !IsFiniteFloat(m_contacts[i].load) || IsPartOfWheel(node) || !IsFiniteVector(node.AbsPosition) || !IsFiniteVector(node.Velocity))
             continue;
 
         ground_model_t const* model = nullptr;
@@ -182,8 +188,10 @@ void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
         if (!soil.IsHard())
         {
             const Ogre::Vector3 way = Ogre::Vector3(node.Velocity.x, 0.f, node.Velocity.z) * std::min(dt, 0.05f);
-            terrain.GetGroundDeformation()->Press(node.AbsPosition - way, node.AbsPosition, SIZE, m_contacts[i].impulse / dt,
+            terrain.GetGroundDeformation()->Press(node.AbsPosition - way, node.AbsPosition, SIZE, m_contacts[i].load,
                 std::max(0.f, m_contacts[i].slip.length() - MIN_SLIP * m_contacts[i].impulse), soil, dt);
+            terrain.GetGroundDeformation()->Cut(node.AbsPosition, node.Velocity, SIZE,
+                terrain.getHeightAt(node.AbsPosition.x, node.AbsPosition.z) - node.AbsPosition.y, soil, dt);
         }
     }
 }
@@ -203,24 +211,30 @@ void VehicleGround::PressBody(Actor& actor, Terrain& terrain, float dt)
         }
         return m_node_heights[i];
     };
+    auto get_speed = [](Ogre::Vector3 const& velocity)
+    {
+        return IsFiniteVector(velocity) ? Ogre::Vector2(velocity.x, velocity.z).length() : 0.f;
+    };
 
     for (int i = 0; i < actor.ar_num_cabs; i++)
     {
         Ogre::Vector3 corners[3];
         float heights[3];
+        Ogre::Vector3 velocity = Ogre::Vector3::ZERO;
         bool has_contact = false;
         bool is_solid = true;
         for (int j = 0; j < 3; j++)
         {
             const int node = actor.ar_cabs[i * 3 + j];
             corners[j] = actor.ar_nodes[node].AbsPosition;
+            velocity += actor.ar_nodes[node].Velocity;
             heights[j] = get_height(node);
             has_contact = has_contact || m_contacts[node].impulse > 0.f;
             is_solid = is_solid && heights[j] != std::numeric_limits<float>::max();
         }
         if (is_solid)
         {
-            this->PressTriangle(terrain, corners, heights, has_contact, dt);
+            this->PressTriangle(terrain, corners, heights, get_speed(velocity / 3.f), has_contact, dt);
         }
     }
     if (actor.ar_num_cabs > 0)
@@ -240,14 +254,15 @@ void VehicleGround::PressBody(Actor& actor, Terrain& terrain, float dt)
         const float height2 = get_height(beam.p2->pos);
         const Ogre::Vector3 corners1[3] = { beam.p1->AbsPosition - side, beam.p2->AbsPosition - side, beam.p2->AbsPosition + side };
         const Ogre::Vector3 corners2[3] = { beam.p1->AbsPosition - side, beam.p2->AbsPosition + side, beam.p1->AbsPosition + side };
+        const float speed = get_speed((beam.p1->Velocity + beam.p2->Velocity) * 0.5f);
         const float heights1[3] = { height1, height2, height2 };
         const float heights2[3] = { height1, height2, height1 };
-        this->PressTriangle(terrain, corners1, heights1, true, dt);
-        this->PressTriangle(terrain, corners2, heights2, true, dt);
+        this->PressTriangle(terrain, corners1, heights1, speed, true, dt);
+        this->PressTriangle(terrain, corners2, heights2, speed, true, dt);
     }
 }
 
-void VehicleGround::PressTriangle(Terrain& terrain, Ogre::Vector3 const corners[3], float const heights[3], bool has_contact, float dt)
+void VehicleGround::PressTriangle(Terrain& terrain, Ogre::Vector3 const corners[3], float const heights[3], float speed, bool has_contact, float dt)
 {
     const float lowest = std::min({ heights[0], heights[1], heights[2] });
 
@@ -262,6 +277,6 @@ void VehicleGround::PressTriangle(Terrain& terrain, Ogre::Vector3 const corners[
     {
         ground_model_t const* model = nullptr;
         const SoilProperties soil = terrain.GetSoilAt((corners[0] + corners[1] + corners[2]) / 3.f, m_is_under_roof, model);
-        terrain.GetGroundDeformation()->Imprint(corners, heights, soil, dt);
+        terrain.GetGroundDeformation()->Imprint(corners, heights, speed, soil, dt);
     }
 }

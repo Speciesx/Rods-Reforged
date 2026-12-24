@@ -612,6 +612,7 @@ void RoR::Terrain::CleanUpGround(std::vector<Ogre::AxisAlignedBox> const& vehicl
 SoilProperties RoR::Terrain::GetSoilAt(Ogre::Vector3 const& position, bool is_under_roof, ground_model_t const*& out_model)
 {
     const float SOAKED_FROM = 0.6f; // Damp ground is still firm
+    const float USUAL_DEPTH = 0.5f; // Of the softest grounds, the others get less
 
     ground_model_t const* model = m_collisions->getGroundModelAt(position.x, position.z);
     out_model = model;
@@ -627,6 +628,7 @@ SoilProperties RoR::Terrain::GetSoilAt(Ogre::Vector3 const& position, bool is_un
     }
     if (soil.IsHard())
         return soil;
+    soil.ScaleDepth(std::max(App::sim_ground_max_depth->getFloat(), 0.f) / USUAL_DEPTH);
 
     float wetness = 0.f;
     if (m_wavefield && position.y < m_wavefield->GetStaticWaterHeight() + 0.1f)

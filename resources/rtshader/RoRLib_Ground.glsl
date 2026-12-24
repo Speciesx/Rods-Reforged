@@ -26,7 +26,7 @@ float RoR_GroundFade(in f32vec4 area, in f32vec4 bounds, in f32vec2 pos)
 // Meters, see `GroundDeformation::UNITS`
 float32_t RoR_DecodeGround(in f32vec4 texel)
 {
-    return (texel.x * 65535.0 - 32768.0) / 20000.0;
+    return (texel.x * 65535.0 - 32768.0) / 6000.0;
 }
 
 float32_t RoR_GroundHeight(in sampler2D deformation, in f32vec4 area, in f32vec2 pos)

@@ -24,6 +24,7 @@
 #include "Application.h"
 #include "GameContext.h"
 #include "GfxScene.h"
+#include "GroundDeformation.h"
 #include "GUIManager.h"
 #include "GUIUtils.h"
 #include "Language.h"
@@ -788,6 +789,10 @@ void SkyControlsPanel::Draw()
                 }
                 DrawGCheckbox(App::sim_weather_grip, _LC("SkySettings", "Rain and snow affect driving"));
                 DrawGCheckbox(App::sim_ground_deformation, _LC("SkySettings", "Vehicles deform soft ground"));
+                if (App::sim_ground_deformation->getBool())
+                {
+                    DrawGFloatSlider(App::sim_ground_max_depth, _LC("SkySettings", "Deepest tracks (m)"), 0.1f, GroundDeformation::MAX_DEPTH);
+                }
             }
 
             float speed = (prec != nullptr) ? prec->getSpeed() : 0.85f;

@@ -47,7 +47,8 @@ struct SoilProperties
     bool  is_wet_only = false;  //!< Hard unless soaked
     bool  is_snow = false;      //!< Everything else is frozen below lying snow
 
-    void SetDepth(float depth); //!< Both of them
+    void SetDepth(float depth) { max_depth = depth; dig_depth = depth; }
+    void ScaleDepth(float factor); //!< Within what `GroundDeformation` can store
     bool IsHard() const { return max_depth <= 0.f && dig_depth <= 0.f; }
     /// By a word in the name of a ground model or texture. `is_known` = false if there is none, then the ground is hard.
     static SoilProperties FromName(std::string const& name, bool& is_known);
@@ -67,7 +68,8 @@ public:
     static constexpr int TILE = 64;              //!< Points per side
     static constexpr float POINT = 0.1f;        //!< Meters
     static constexpr float TILE_SIZE = TILE * POINT;
-    static constexpr float UNITS = 20000.f;     //!< Stored heights per meter, see RoRLib_Ground.glsl
+    static constexpr float MAX_DEPTH = 5.f;     //!< Meters
+    static constexpr float UNITS = 6000.f;      //!< Stored heights per meter, see RoRLib_Ground.glsl
 
     struct Tile
     {
@@ -90,7 +92,7 @@ public:
         Ogre::Vector3 to = Ogre::Vector3::ZERO;      //!< to here
         Ogre::Vector3 axis = Ogre::Vector3::UNIT_X;  //!< Level
         float width = 0.2f;
-        float radius = 0.3f;
+        float radius = 0.3f;                         //!< 0 = flat below
         float load = 0.f;                            //!< N
         float friction_energy = 0.f;                 //!< J, by slipping
         bool  has_free_left = true;                  //!< Nothing lies on the ground there, which would vanish below the bulge
@@ -99,8 +101,10 @@ public:
     void Roll(Roller const& roller, SoilProperties const& soil, float dt);
     /// Something which isn't round lies or slides there
     void Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float load, float friction_energy, SoilProperties const& soil, float dt);
-    /// Pushes the ground below a triangle down to it. `heights`: of the corners above the ground of the map
-    void Imprint(Ogre::Vector3 const corners[3], float const heights[3], SoilProperties const& soil, float dt);
+    /// Something which isn't round moves on, `depth` below the ground of the map, and takes away what is in front of it
+    void Cut(Ogre::Vector3 const& position, Ogre::Vector3 const& velocity, float size, float depth, SoilProperties const& soil, float dt);
+    /// Pushes the ground below a triangle down to it. `heights`: of the corners above the ground of the map. `speed`: level, m/s
+    void Imprint(Ogre::Vector3 const corners[3], float const heights[3], float speed, SoilProperties const& soil, float dt);
     /// Liquid ground: the wheel is `depth` below the surface already
     void Displace(Roller const& roller, float depth, SoilProperties const& soil);
 
