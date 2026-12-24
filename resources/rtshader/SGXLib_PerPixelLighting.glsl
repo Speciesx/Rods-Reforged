@@ -133,6 +133,19 @@ void evaluateLight(
 #endif
 
 #if LIGHT_COUNT > 0
+// RoR: the lists of lights are read where they are, the uniforms of OGRE's auto constants. A function gets a copy of a list
+// which it takes as argument, and AMD's OpenGL driver really makes it: 2.5 kB for each pixel.
+#ifdef TVC_DIFFUSE
+#define LIGHT_DIFFUSE_COLOURS light_diffuse_colour_power_scaled_array
+#else
+#define LIGHT_DIFFUSE_COLOURS derived_light_diffuse_colour_array
+#endif
+#ifdef TVC_SPECULAR
+#define LIGHT_SPECULAR_COLOURS light_specular_colour_power_scaled_array
+#else
+#define LIGHT_SPECULAR_COLOURS derived_light_specular_colour_array
+#endif
+
 void FFP_Lights(
 #ifdef SHADOWLIGHT_COUNT
 				in float shadowFactor[SHADOWLIGHT_COUNT],
@@ -143,17 +156,17 @@ void FFP_Lights(
 #endif
 				in vec3 vNormal,
 				in f32vec3 vViewPos,
-				in f32vec4 vLightPos[LIGHT_COUNT],
-				in f32vec4 vAttParams[LIGHT_COUNT],
-				in f32vec4 vLightDirView[LIGHT_COUNT],
-				in f32vec4 spotParams[LIGHT_COUNT],
-				in f32vec4 vDiffuseColour[LIGHT_COUNT],
+				in f32vec4 unusedVLightPos[LIGHT_COUNT],
+				in f32vec4 unusedVAttParams[LIGHT_COUNT],
+				in f32vec4 unusedVLightDirView[LIGHT_COUNT],
+				in f32vec4 unusedSpotParams[LIGHT_COUNT],
+				in f32vec4 unusedVDiffuseColour[LIGHT_COUNT],
 				inout vec3 vOutDiffuse
 #if defined(TVC_DIFFUSE) || defined(TVC_SPECULAR)
 				, in vec4 vInVertexColour
 #endif
 #ifdef USE_SPECULAR
-				, in f32vec4 vSpecularColour[LIGHT_COUNT],
+				, in f32vec4 unusedVSpecularColour[LIGHT_COUNT],
 				in float fSpecularPower,
 				inout vec3 vOutSpecular
 #endif
@@ -167,13 +180,13 @@ void FFP_Lights(
 		int i = GET_LIGHT_INDEX(n);
 
 		// resolve per-light inputs: vertex colour tracking and shadows
-		vec3 dcol = vDiffuseColour[i].rgb;
+		vec3 dcol = LIGHT_DIFFUSE_COLOURS[i].rgb;
 #ifdef TVC_DIFFUSE
 		dcol *= vInVertexColour.rgb;
 #endif
 		vec3 scol = vec3_splat(0.0);
 #ifdef USE_SPECULAR
-		scol = vSpecularColour[i].rgb;
+		scol = LIGHT_SPECULAR_COLOURS[i].rgb;
 #ifdef TVC_SPECULAR
 		scol *= vInVertexColour.rgb;
 #endif
@@ -186,7 +199,7 @@ void FFP_Lights(
 #endif
 
 #ifdef HAVE_AREA_LIGHTS
-		if (spotParams[i].w == 2.0)
+		if (spotlight_params_array[i].w == 2.0)
 		{
 			// rect area light - evaluated in linear space
 			float roughness = 1.0;
@@ -195,7 +208,7 @@ void FFP_Lights(
 			roughness *= roughness; // perceptual to physical roughness
 #endif
 			evaluateRectLight(ltcLUT1, ltcLUT2, roughness, normalize(vNormal), vViewPos,
-							  vLightPos[i].xyz, spotParams[i].xyz, vAttParams[i].xyz, scol, dcol);
+							  light_position_view_space_array[i].xyz, spotlight_params_array[i].xyz, light_attenuation_array[i].xyz, scol, dcol);
 
 			// linear to gamma
 			dcol = pow(dcol * fShadowFactor, vec3_splat(1.0/2.2));
@@ -208,8 +221,8 @@ void FFP_Lights(
 		}
 #endif
 
-		evaluateLight(vNormal, vViewPos, vLightPos[i], vAttParams[i], vLightDirView[i],
-					  spotParams[i], dcol, fShadowFactor, vOutDiffuse
+		evaluateLight(vNormal, vViewPos, light_position_view_space_array[i], light_attenuation_array[i], light_direction_view_space_array[i],
+					  spotlight_params_array[i], dcol, fShadowFactor, vOutDiffuse
 #ifdef USE_SPECULAR
 					  , scol, fSpecularPower, vOutSpecular
 #endif

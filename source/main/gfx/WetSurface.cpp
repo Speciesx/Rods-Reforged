@@ -158,7 +158,7 @@ public:
             GpuProgramParameters::ACT_LIGHT_ATTENUATION_ARRAY, GpuProgramParameters::ACT_LIGHT_DIRECTION_VIEW_SPACE_ARRAY,
             GpuProgramParameters::ACT_SPOTLIGHT_PARAMS_ARRAY })
         {
-            arguments.push_back(In(ps_program->resolveParameter(type, m_light_count))); // The same as those of the lighting stage
+            ps_program->resolveParameter(type, m_light_count); // The same as those of the lighting stage. The function finds them by name
         }
         arguments.push_back(InOut(ps_main->resolveOutputParameter(Parameter::SPC_COLOR_DIFFUSE)));
         ps_main->getStage(FFP_PS_FOG - 5).callFunction("RoR_WetSurface", arguments);

@@ -172,6 +172,7 @@ void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShe
 #endif
 
 #if LIGHT_COUNT > 0
+// The lists of lights are read where they are, see FFP_Lights() in SGXLib_PerPixelLighting.glsl
 void RoR_TerrainLighting(
 #ifdef SHADOWLIGHT_COUNT
                 in float shadowFactor[SHADOWLIGHT_COUNT],
@@ -189,11 +190,6 @@ void RoR_TerrainLighting(
                 in f32vec3 groundNormal,
                 in f32vec3 viewPos,
                 in vec4 ambient,
-                in f32vec4 lightPos[LIGHT_COUNT],
-                in f32vec4 lightColour[LIGHT_COUNT],
-                in f32vec4 attenuation[LIGHT_COUNT],
-                in f32vec4 lightDir[LIGHT_COUNT],
-                in f32vec4 spotParams[LIGHT_COUNT],
                 out vec4 result)
 {
     vec3 albedo = colour.rgb / max(colour.a, TERRAIN_MIN_COVERAGE);
@@ -217,22 +213,22 @@ void RoR_TerrainLighting(
     for (int n = 0; n < CURRENT_LIGHT_COUNT; ++n)
     {
         int i = GET_LIGHT_INDEX(n);
-        f32vec3 light = lightPos[i].xyz;
+        f32vec3 light = light_position_view_space_array[i].xyz;
         float atten = 1.0;
-        if (lightPos[i].w != 0.0)
+        if (light_position_view_space_array[i].w != 0.0)
         {
             light -= viewPos;
             float32_t dist = length(light);
-            if (dist > attenuation[i].x)
+            if (dist > light_attenuation_array[i].x)
             {
                 continue;
             }
-            atten = getDistanceAttenuation(attenuation[i], dist);
+            atten = getDistanceAttenuation(light_attenuation_array[i], dist);
         }
         light = normalize(light);
-        if (spotParams[i].w != 0.0)
+        if (spotlight_params_array[i].w != 0.0)
         {
-            atten *= getAngleAttenuation(spotParams[i].xyz, lightDir[i].xyz, light);
+            atten *= getAngleAttenuation(spotlight_params_array[i].xyz, light_direction_view_space_array[i].xyz, light);
         }
 #ifdef SHADOWLIGHT_COUNT
         if (i == 0)
@@ -245,7 +241,7 @@ void RoR_TerrainLighting(
         if (NoL * atten > 0.0)
         {
             // Light colours may be above 1, but the diffuse light ends there, so the reflection must as well.
-            vec3 incoming = lightColour[i].rgb * (NoL * atten);
+            vec3 incoming = light_diffuse_colour_power_scaled_array[i].rgb * (NoL * atten);
             diffuse += incoming;
             specular += min(incoming, vec3_splat(NoL * atten)) * RoR_Highlight(normal, view, light, NoL, NoV, a2, f0);
         }

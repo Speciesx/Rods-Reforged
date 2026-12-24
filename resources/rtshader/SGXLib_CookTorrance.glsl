@@ -194,6 +194,8 @@ void PBR_MakeParams(in vec3 baseColor, in vec3 ormParam, out PixelParams pixel)
 #endif
 
 #if LIGHT_COUNT > 0
+// RoR: the lists of lights are read where they are, the uniforms of OGRE's auto constants. A function gets a copy of a list
+// which it takes as argument, and AMD's OpenGL driver really makes it: 2.5 kB for each pixel.
 void PBR_Lights(
 #ifdef SHADOWLIGHT_COUNT
                 in float shadowFactor[SHADOWLIGHT_COUNT],
@@ -208,11 +210,11 @@ void PBR_Lights(
                 in vec3 vNormal,
                 in f32vec3 viewPos,
                 in vec4 ambient,
-                in f32vec4 lightPos[LIGHT_COUNT],
-                in f32vec4 lightColor[LIGHT_COUNT],
-                in f32vec4 pointParams[LIGHT_COUNT],
-                in f32vec4 vLightDirView[LIGHT_COUNT],
-                in f32vec4 spotParams[LIGHT_COUNT],
+                in f32vec4 unusedLightPos[LIGHT_COUNT],
+                in f32vec4 unusedLightColor[LIGHT_COUNT],
+                in f32vec4 unusedPointParams[LIGHT_COUNT],
+                in f32vec4 unusedVLightDirView[LIGHT_COUNT],
+                in f32vec4 unusedSpotParams[LIGHT_COUNT],
                 inout PixelParams pixel,
                 inout vec3 vOutColour)
 {
@@ -224,18 +226,18 @@ void PBR_Lights(
     {
         int i = GET_LIGHT_INDEX(n);
 #ifdef HAVE_AREA_LIGHTS
-        if(spotParams[i].w == 2.0)
+        if(spotlight_params_array[i].w == 2.0)
         {
             // rect area light
             vec3 dcol = pixel.diffuseColor;
             vec3 scol = pixel.f0;
             evaluateRectLight(ltcLUT1, ltcLUT2, pixel.roughness, normalize(vNormal), viewPos,
-                              lightPos[i].xyz, spotParams[i].xyz, pointParams[i].xyz, scol, dcol);
-            vOutColour += lightColor[i].xyz * (scol + dcol) * 4.0;
+                              light_position_view_space_array[i].xyz, spotlight_params_array[i].xyz, light_attenuation_array[i].xyz, scol, dcol);
+            vOutColour += light_diffuse_colour_power_scaled_array[i].xyz * (scol + dcol) * 4.0;
             continue;
         }
 #endif
-        vec3 lightVal = evaluateLight(vNormal, viewPos, lightPos[i], lightColor[i].xyz, pointParams[i], vLightDirView[i], spotParams[i],
+        vec3 lightVal = evaluateLight(vNormal, viewPos, light_position_view_space_array[i], light_diffuse_colour_power_scaled_array[i].xyz, light_attenuation_array[i], light_direction_view_space_array[i], spotlight_params_array[i],
                         pixel);
 
 #ifdef SHADOWLIGHT_COUNT

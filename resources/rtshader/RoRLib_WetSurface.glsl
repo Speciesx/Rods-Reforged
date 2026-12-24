@@ -11,6 +11,7 @@
 #define SNOW_HEIGHT 0.03         // Only what tracks look like, the surface stays where it is
 
 // `water`: see RoR_WaterAt()
+// The lists of lights are read where they are, see FFP_Lights() in SGXLib_PerPixelLighting.glsl
 void RoR_WetSurface(
 #ifdef SHADOWLIGHT_COUNT
                 in float shadowFactor[SHADOWLIGHT_COUNT],
@@ -29,11 +30,6 @@ void RoR_WetSurface(
                 in f32mat4 inverseView,
                 in f32vec3 surfaceNormal,
                 in f32vec3 viewPos,
-                in f32vec4 lightPos[LIGHT_COUNT],
-                in f32vec4 lightColour[LIGHT_COUNT],
-                in f32vec4 attenuation[LIGHT_COUNT],
-                in f32vec4 lightDir[LIGHT_COUNT],
-                in f32vec4 spotParams[LIGHT_COUNT],
                 inout vec4 colour)
 {
     f32vec3 pos = RoR_WorldPosition(inverseView, viewPos);
@@ -83,22 +79,22 @@ void RoR_WetSurface(
     for (int n = 0; n < CURRENT_LIGHT_COUNT; ++n)
     {
         int i = GET_LIGHT_INDEX(n);
-        f32vec3 light = lightPos[i].xyz;
+        f32vec3 light = light_position_view_space_array[i].xyz;
         float atten = 1.0;
-        if (lightPos[i].w != 0.0)
+        if (light_position_view_space_array[i].w != 0.0)
         {
             light -= viewPos;
             float32_t dist = length(light);
-            if (dist > attenuation[i].x)
+            if (dist > light_attenuation_array[i].x)
             {
                 continue;
             }
-            atten = getDistanceAttenuation(attenuation[i], dist);
+            atten = getDistanceAttenuation(light_attenuation_array[i], dist);
         }
         light = normalize(light);
-        if (spotParams[i].w != 0.0)
+        if (spotlight_params_array[i].w != 0.0)
         {
-            atten *= getAngleAttenuation(spotParams[i].xyz, lightDir[i].xyz, light);
+            atten *= getAngleAttenuation(spotlight_params_array[i].xyz, light_direction_view_space_array[i].xyz, light);
         }
 #ifdef SHADOWLIGHT_COUNT
         if (i == 0)
@@ -109,8 +105,8 @@ void RoR_WetSurface(
         float NoL = saturate(dot(normal, light));
         if (NoL * atten > 0.0)
         {
-            irradiance += lightColour[i].rgb * (NoL * atten);
-            reflection += min(lightColour[i].rgb, vec3_splat(1.0)) * (NoL * atten) * RoR_Highlight(normal, view, light, NoL, NoV, a2, f0);
+            irradiance += derived_light_diffuse_colour_array[i].rgb * (NoL * atten);
+            reflection += min(derived_light_diffuse_colour_array[i].rgb, vec3_splat(1.0)) * (NoL * atten) * RoR_Highlight(normal, view, light, NoL, NoV, a2, f0);
         }
     }
 

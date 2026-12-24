@@ -275,7 +275,7 @@ public:
             GpuProgramParameters::ACT_LIGHT_ATTENUATION_ARRAY, GpuProgramParameters::ACT_LIGHT_DIRECTION_VIEW_SPACE_ARRAY,
             GpuProgramParameters::ACT_SPOTLIGHT_PARAMS_ARRAY })
         {
-            lighting.push_back(In(ps_program->resolveParameter(type, m_light_count)));
+            ps_program->resolveParameter(type, m_light_count); // The function finds them by name
         }
         lighting.push_back(Out(ps_main->resolveOutputParameter(Parameter::SPC_COLOR_DIFFUSE)));
         stage.callFunction("RoR_TerrainLighting", lighting);
