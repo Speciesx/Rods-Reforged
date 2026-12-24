@@ -108,9 +108,7 @@ public:
         Ogre::Vector3 position = Ogre::Vector3::ZERO;
         Ogre::Vector3 velocity = Ogre::Vector3::ZERO;
         float width = 0.3f;
-        float length = 0.3f;                         //!< Of what lies on the ground, in the direction it moves. A short one is an edge: it digs itself in
         float depth = 0.f;                           //!< Below the ground of the map
-        float load = 0.f;                            //!< N
     };
     void Cut(Cutter const& cutter, SoilProperties const& soil, float dt);
     /// A lower edge which goes across its way and pushes the earth along

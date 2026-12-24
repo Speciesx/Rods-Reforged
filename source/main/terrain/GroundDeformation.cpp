@@ -58,20 +58,21 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
         bool is_wet_only;
     };
     // The first match counts. Depths are those for the usual setting, see `Terrain::GetSoilAt()`.
-    // Stiffness and exponent have the size of those measured for real ground, see Wong, "Theory of Ground Vehicles".
+    // Those with a high exponent have a firm layer on top or below: heavy vehicles hardly sink in deeper.
+    // The others have the size of those measured for real ground, see Wong, "Theory of Ground Vehicles".
     static const Kind KINDS[] = {
         { "asphalt" }, { "tarmac" }, { "concrete" }, { "cobble" }, { "pave" }, { "rock" }, { "stone" }, { "metal" },
-        { "mud",    0.50f,  320.f, 0.8f, 78.f, 0.32f, 0.50f, 0.35f, false },
-        { "swamp",  0.50f,  320.f, 0.8f, 78.f, 0.32f, 0.50f, 0.35f, false },
+        { "mud",    0.50f,  576.f, 1.25f, 78.f, 0.32f, 0.50f, 0.35f, false },
+        { "swamp",  0.50f,  576.f, 1.25f, 78.f, 0.32f, 0.50f, 0.35f, false },
         { "snow",   0.50f,  250.f, 1.4f, 75.f, 0.26f, 0.12f, 0.00f, false },
         { "sand",   0.45f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, false },
         { "beach",  0.45f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, false },
-        { "dirt",   0.30f,  650.f, 0.8f, 78.f, 0.18f, 0.45f, 0.50f, true },
-        { "earth",  0.30f,  650.f, 0.8f, 78.f, 0.18f, 0.45f, 0.50f, true },
-        { "soil",   0.30f,  650.f, 0.8f, 78.f, 0.18f, 0.45f, 0.50f, true },
-        { "field",  0.30f,  650.f, 0.8f, 78.f, 0.18f, 0.45f, 0.80f, true },
-        { "forest", 0.24f,  800.f, 0.8f, 78.f, 0.14f, 0.40f, 0.80f, true },
-        { "grass",  0.22f,  900.f, 0.8f, 78.f, 0.12f, 0.40f, 1.00f, true },
+        { "dirt",   0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, true },
+        { "earth",  0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, true },
+        { "soil",   0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, true },
+        { "field",  0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.80f, true },
+        { "forest", 0.24f, 32000.f, 2.2f, 78.f, 0.14f, 0.40f, 0.80f, true },
+        { "grass",  0.22f, 32000.f, 2.2f, 78.f, 0.12f, 0.40f, 1.00f, true },
         { "gravel", 0.10f, 1500.f, 0.9f, 38.f, 0.08f, 0.30f, 0.50f, true },
     };
 
@@ -623,6 +624,7 @@ float GroundDeformation::GetDiggingDepth(float carried, float pressure, SoilProp
 void GroundDeformation::Cut(Cutter const& cutter, SoilProperties const& soil, float dt)
 {
     const float MIN_SPEED = 0.1f;
+    const float RAMP = 0.4f; // Slope
 
     const Ogre::Vector3 level(cutter.velocity.x, 0.f, cutter.velocity.z);
     const float speed = level.length();
@@ -637,8 +639,10 @@ void GroundDeformation::Cut(Cutter const& cutter, SoilProperties const& soil, fl
     blade.radius = 0.f;
     // Not down to `position`, but to the ground which carries it. Otherwise it would get a bit deeper with every step
     const float carried = this->GetDepth(cutter.position.x, cutter.position.z);
-    const float digging = this->GetDiggingDepth(carried, cutter.load / (cutter.width * std::max(cutter.length, EDGE)), soil);
-    const float sinkage = std::min(std::max(std::min(cutter.depth, carried), digging), soil.max_depth);
+    // It leaves a ramp, so that it can get out again
+    const float sinkage = std::min({ cutter.depth, carried - RAMP * CUT_AHEAD, soil.max_depth });
+    if (sinkage <= 0.f)
+        return;
     if (!IsSettled(this->GetDepth(blade.to.x, blade.to.z), sinkage, 0.f))
     {
         this->RollOver(blade, soil, cutter.width, sinkage, 1.f, CUT_STEEPNESS * speed * dt, 0.f);
@@ -655,7 +659,7 @@ float GroundDeformation::Push(Blade const& blade, SoilProperties const& soil, fl
     const float REPOSE = soil.is_snow ? 0.9f : 0.65f;       // Slope of heaps
     const float WEIGHT = soil.is_snow ? 4000.f : 17000.f;   // N per cubic meter
     const float FRICTION = 0.8f;
-    const float CUTTING = 20.f;         // Pa which it takes to cut, by the stiffness of the soil
+    const float CUTTING = 0.2f;         // Of the pressure which presses it down by 10 cm
     const int   SLIDE_STEPS = 8;
 
     if (blade.points.size() < 2 || dt <= 0.f || !(blade.speed > MIN_SPEED))
@@ -786,7 +790,7 @@ float GroundDeformation::Push(Blade const& blade, SoilProperties const& soil, fl
     }
     this->Store();
     const float cut_area = std::min(solid_volume * POINT * POINT / (blade.speed * dt), (corners.back().side - corners.front().side) * deepest);
-    return heap_volume * POINT * POINT * WEIGHT * FRICTION + cut_area * CUTTING * soil.stiffness;
+    return heap_volume * POINT * POINT * WEIGHT * FRICTION + cut_area * CUTTING * 1000.f * soil.stiffness * std::pow(0.1f, soil.exponent);
 }
 
 float GroundDeformation::GetDistanceOutside(Ogre::Vector2 const& point, Ogre::Vector2 const& a, Ogre::Vector2 const& b, Ogre::Vector2 const& c)

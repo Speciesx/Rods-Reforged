@@ -54,8 +54,10 @@ private:
     {
         float impulse = 0.f; //!< Ns
         Ogre::Vector2 slip = Ogre::Vector2::ZERO; //!< J, but for the friction coefficient. With its direction (X, Z)
+        Ogre::Vector3 position = Ogre::Vector3::ZERO; //!< At the last update
+        Ogre::Vector3 velocity = Ogre::Vector3::ZERO; //!< Smooth and level, without the trembling of the nodes
         float load = 0.f;    //!< Smooth, N. For everything but wheels, which have their own
-        float length = 0.f;  //!< Of what lies on the ground next to it, in the direction it moves
+        float length = 0.f;  //!< Of what lies on the ground next to it, along the vehicle
         int   blade = -1;    //!< Which it's a part of
     };
     struct Wheel
@@ -67,13 +69,13 @@ private:
     };
 
     void PressWheels(Actor& actor, Terrain& terrain, float dt);
-    /// Nodes next to each other which go across their way, like the lower edge of a dozer blade or a snow plough
+    /// Nodes next to each other which lie across the vehicle, like the lower edge of a dozer blade or a snow plough
     struct Blade
     {
         std::vector<NodeNum_t> nodes;
-        Ogre::Vector3 direction = Ogre::Vector3::UNIT_X;
+        Ogre::Vector3 direction = Ogre::Vector3::UNIT_X; //!< Square to the blade
         float resistance = 0.f;       //!< N
-        float speed = 0.f;            //!< Smooth, in `direction`
+        float speed = 0.f;            //!< In `direction`
     };
 
     void MeasureContacts(Actor& actor, float dt);
@@ -86,6 +88,7 @@ private:
     std::vector<Wheel>       m_wheels;
     std::vector<Blade>       m_blades;
     float                    m_blade_resistance = 0.f; //!< Smooth, N, of all
+    float                    m_blade_speed = 0.f;      //!< Smooth, of the whole vehicle
     std::vector<float>       m_node_heights; //!< Above the ground of the map, only valid within `PressBody()`
     int                      m_num_steps = 0;
     bool                     m_is_under_roof = false;

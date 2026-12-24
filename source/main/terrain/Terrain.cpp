@@ -637,8 +637,8 @@ SoilProperties RoR::Terrain::GetSoilAt(Ogre::Vector3 const& position, bool is_un
     }
     else if (SkyX_manager != nullptr && !is_under_roof)
     {
-        const float water = 0.4f * SkyX_manager->GetGroundWetness() + 0.6f * SkyX_manager->GetPuddles();
-        wetness = Ogre::Math::Clamp((water - SOAKED_FROM) / (1.f - SOAKED_FROM), 0.f, 1.f);
+        const float soaked = Ogre::Math::Clamp((SkyX_manager->GetGroundWetness() - SOAKED_FROM) / (1.f - SOAKED_FROM), 0.f, 1.f);
+        wetness = soaked * (0.85f + 0.15f * SkyX_manager->GetPuddles());
         soil = soil.BelowSnow(SkyX_manager->GetLyingSnow()); // Which has tracks of its own
     }
     return soil.WithWater(wetness);
