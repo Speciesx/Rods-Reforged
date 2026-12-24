@@ -35,6 +35,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -388,7 +390,343 @@ bool TerrainObjectPlacer::SnapToTrack(Vector3 const& cursor, Placement& placemen
     return true;
 }
 
-bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement) const
+// ------------------------------------
+// Edge to edge with other objects
+
+static const float MAX_OVERLAP = 0.1f; //!< Of objects beside each other
+
+typedef std::array<Ogre::Vector2, 4> Outline;
+
+struct TerrainObjectPlacer::Neighbour
+{
+    Outline outline;
+    Vector3 corners[4];
+    float   base; //!< Height of its lowest point above its origin
+    float   distance; //!< From the mouse
+};
+
+static Outline GetOutline(std::array<Vector3, 4> const& corners)
+{
+    Outline outline;
+    for (size_t i = 0; i < corners.size(); i++) { outline[i] = Ogre::Vector2(corners[i].x, corners[i].z); }
+    return outline;
+}
+
+struct Range { float min, max; };
+
+static Range Project(Outline const& outline, Ogre::Vector2 const& axis)
+{
+    Range range = { std::numeric_limits<float>::max(), -std::numeric_limits<float>::max() };
+    for (Ogre::Vector2 const& corner : outline)
+    {
+        range.min = std::min(range.min, corner.dotProduct(axis));
+        range.max = std::max(range.max, corner.dotProduct(axis));
+    }
+    return range;
+}
+
+/// How deep they are in each other; negative if they are apart
+static float GetOverlap(Outline const& a, Outline const& b)
+{
+    float overlap = std::numeric_limits<float>::max();
+    for (Outline const* outline : { &a, &b })
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            const Ogre::Vector2 axis = ((*outline)[i + 1] - (*outline)[i]).normalisedCopy();
+            const Range range_a = Project(a, axis), range_b = Project(b, axis);
+            overlap = std::min(overlap, std::min(range_a.max, range_b.max) - std::max(range_a.min, range_b.min));
+        }
+    }
+    return overlap;
+}
+
+/// Where a line across `along` cuts the outline
+static Range GetCut(Outline const& outline, Ogre::Vector2 const& along, Ogre::Vector2 const& across, float place)
+{
+    Range cut = { std::numeric_limits<float>::max(), -std::numeric_limits<float>::max() };
+    for (size_t i = 0; i < outline.size(); i++)
+    {
+        Ogre::Vector2 const& start = outline[i];
+        Ogre::Vector2 const& end = outline[(i + 1) % outline.size()];
+        const float from = start.dotProduct(across) - place, to = end.dotProduct(across) - place;
+        if (std::min(from, to) > 0.001f || std::max(from, to) < -0.001f)
+            continue;
+        const bool is_crossing = std::abs(to - from) > 0.001f; // Else the edge lies on the line
+        const float part = is_crossing ? Ogre::Math::Clamp(from / (from - to), 0.f, 1.f) : 0.f;
+        const float first = (start + (end - start) * part).dotProduct(along), second = is_crossing ? first : end.dotProduct(along);
+        cut.min = std::min({ cut.min, first, second });
+        cut.max = std::max({ cut.max, first, second });
+    }
+    return cut;
+}
+
+/// How far `moved` must go along the direction to touch `other`; negative against it. False if it would pass by
+static bool GetWayToTouch(Outline const& moved, Outline const& other, Ogre::Vector2 const& along, float& way)
+{
+    static const float MIN_CONTACT = 0.3f;
+
+    const Ogre::Vector2 across(-along.y, along.x);
+    const Range range_a = Project(moved, across), range_b = Project(other, across);
+    const Range common = { std::max(range_a.min, range_b.min), std::min(range_a.max, range_b.max) };
+    if (common.max - common.min < MIN_CONTACT)
+        return false;
+
+    const Range along_a = Project(moved, along), along_b = Project(other, along);
+    const bool is_ahead = along_b.min + along_b.max > along_a.min + along_a.max;
+    std::vector<float> places = { common.min, common.max }; // The narrowest place is at a corner of one of them
+    for (Outline const* outline : { &moved, &other })
+    {
+        for (Ogre::Vector2 const& corner : *outline)
+        {
+            const float place = corner.dotProduct(across);
+            if (place > common.min && place < common.max) { places.push_back(place); }
+        }
+    }
+    float gap = std::numeric_limits<float>::max();
+    for (float place : places)
+    {
+        const Range a = GetCut(moved, along, across, place), b = GetCut(other, along, across, place);
+        gap = std::min(gap, is_ahead ? b.min - a.max : a.min - b.max);
+    }
+    way = is_ahead ? gap : -gap;
+    return true;
+}
+
+bool TerrainObjectPlacer::GetGhostBox(Placement const& placement, Ogre::AxisAlignedBox& box, bool& mode_standard) const
+{
+    if (m_ghost_entity == nullptr || m_ghost_name != placement.odef)
+        return false;
+
+    ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(placement.odef);
+    box = m_ghost_entity->getMesh()->getBounds();
+    box.scale(odef->header.scale);
+    mode_standard = odef->mode_standard;
+    return box.isFinite();
+}
+
+std::array<Ogre::Vector2, 4> TerrainObjectPlacer::GetGhostOutline(Placement const& placement) const
+{
+    Ogre::AxisAlignedBox box;
+    bool mode_standard = false;
+    this->GetGhostBox(placement, box, mode_standard);
+    return GetOutline(TerrainObjectManager::GetGroundCorners(box, mode_standard, placement.position, placement.rotation));
+}
+
+std::vector<TerrainObjectPlacer::Neighbour> TerrainObjectPlacer::FindNeighbours(Vector3 const& cursor, float range, float min_size) const
+{
+    static const float MIN_WIDTH = 0.3f;
+    static const float SEAM = 0.05f; // Between two of them, the mouse is on both
+    static const float MAX_HEIGHT = 5.f; // Above or below the ground at the mouse
+    static const float MAX_TILT = 0.25f;
+
+    std::vector<Neighbour> neighbours;
+    for (TerrainEditorObjectPtr const& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
+    {
+        if (object->special_object_type != TObjSpecialObject::NONE || !object->mesh_box.isFinite())
+            continue;
+        const float radius = std::max(object->mesh_box.getMinimum().length(), object->mesh_box.getMaximum().length()) * 2.f;
+        if (object->position.squaredDistance(cursor) > Ogre::Math::Sqr(radius + range) || IsRail(object->name))
+            continue;
+
+        Neighbour neighbour;
+        const std::array<Vector3, 4> corners = TerrainObjectManager::GetGroundCorners(object->mesh_box, object->mode_standard, object->position, object->rotation);
+        std::copy(corners.begin(), corners.end(), neighbour.corners);
+        neighbour.outline = GetOutline(corners);
+        const float length = neighbour.outline[0].distance(neighbour.outline[1]), width = neighbour.outline[1].distance(neighbour.outline[2]);
+        if (std::min(length, width) < MIN_WIDTH || std::max(length, width) < min_size || std::abs(corners[1].y - corners[0].y) > length * MAX_TILT
+            || std::abs(corners[2].y - corners[1].y) > width * MAX_TILT || std::abs(corners[0].y - cursor.y) > MAX_HEIGHT)
+            continue;
+
+        const Vector3 low = object->mesh_box.getMinimum();
+        neighbour.base = (TerrainObjectManager::CalcObjectOrientation(object->rotation, object->mode_standard)
+            * (object->mode_standard ? Vector3(0.f, low.y, 0.f) : Vector3(0.f, 0.f, low.z))).y;
+
+        // Outside of a rectangle
+        const Ogre::Vector2 mouse(cursor.x, cursor.z);
+        const Ogre::Vector2 x_axis = (neighbour.outline[1] - neighbour.outline[0]) / length, z_axis = (neighbour.outline[2] - neighbour.outline[1]) / width;
+        const float x = (mouse - neighbour.outline[0]).dotProduct(x_axis), z = (mouse - neighbour.outline[0]).dotProduct(z_axis);
+        const float beside_x = std::max({ -x, x - length, 0.f }), beside_z = std::max({ -z, z - width, 0.f });
+        neighbour.distance = std::sqrt(beside_x * beside_x + beside_z * beside_z);
+        if (neighbour.distance < SEAM) { neighbour.distance = 0.f; }
+        if (neighbour.distance < range) { neighbours.push_back(neighbour); }
+    }
+
+    // Pointing at an object puts it there, for instance on a paved area: then only those count which stand on it, too
+    std::vector<Neighbour> under_mouse;
+    std::copy_if(neighbours.begin(), neighbours.end(), std::back_inserter(under_mouse), [](Neighbour const& neighbour) { return neighbour.distance <= 0.f; });
+    neighbours.erase(std::remove_if(neighbours.begin(), neighbours.end(), [&under_mouse](Neighbour const& neighbour)
+    {
+        return neighbour.distance <= 0.f || std::any_of(under_mouse.begin(), under_mouse.end(),
+            [&neighbour](Neighbour const& area) { return GetOverlap(neighbour.outline, area.outline) < MAX_OVERLAP; });
+    }), neighbours.end());
+    return neighbours;
+}
+
+bool TerrainObjectPlacer::SnapToNeighbour(Vector3 const& cursor, std::vector<Neighbour> const& neighbours, Placement& placement, Edge& edge) const
+{
+    static const float MIN_REACH = 1.f, MAX_REACH = 6.f; // From where it would stand to the mouse
+    static const float MIN_CONTACT = 0.5f;               // Share of the shorter edge
+    static const float MIN_ALIGN = 0.5f, MAX_ALIGN = 3.f; // The corners snap, too
+
+    Ogre::AxisAlignedBox box;
+    bool mode_standard = false;
+    if (!this->GetGhostBox(placement, box, mode_standard))
+        return false;
+
+    const Ogre::Vector2 mouse(cursor.x, cursor.z);
+    Neighbour const* target = nullptr;
+    for (Neighbour const& neighbour : neighbours)
+    {
+        if (target == nullptr || neighbour.distance < target->distance) { target = &neighbour; }
+    }
+    if (target == nullptr)
+        return false;
+
+    // The side where the mouse is
+    const Ogre::Vector2 center = (target->outline[0] + target->outline[2]) * 0.5f;
+    int side = 0;
+    float farthest = -std::numeric_limits<float>::max();
+    for (int i = 0; i < 4; i++)
+    {
+        const Ogre::Vector2 middle = (target->outline[i] + target->outline[(i + 1) % 4]) * 0.5f;
+        const float outside = (mouse - middle).dotProduct((middle - center).normalisedCopy());
+        if (outside > farthest)
+        {
+            farthest = outside;
+            side = i;
+        }
+    }
+    const Ogre::Vector2 start = target->outline[side], end = target->outline[(side + 1) % 4];
+    const float length = start.distance(end);
+    const Ogre::Vector2 along = (end - start) / length;
+    const Ogre::Vector2 outwards = ((start + end) * 0.5f - center).normalisedCopy();
+
+    const auto turns = m_quarter_turns.find(placement.odef);
+    const Ogre::Vector2 x_axis = target->outline[1] - target->outline[0];
+    const float snapped_yaw = Ogre::Math::RadiansToDegrees(std::atan2(-x_axis.y, x_axis.x)) + 90.f * (turns != m_quarter_turns.end() ? turns->second : 0);
+    const Outline own = GetOutline(TerrainObjectManager::GetGroundCorners(box, mode_standard, Vector3::ZERO, Vector3(0.f, snapped_yaw, 0.f)));
+    const Range own_along = Project(own, along), own_outwards = Project(own, outwards);
+    const float width = own_along.max - own_along.min, depth = own_outwards.max - own_outwards.min;
+    if (target->distance > depth * 0.5f + Ogre::Math::Clamp(depth * 0.5f, MIN_REACH, MAX_REACH))
+        return false;
+
+    // Along the edge its middle is where the mouse is, but the corners meet if they are close
+    const float contact = std::min(width, length) * MIN_CONTACT;
+    const float place = Ogre::Math::Clamp((mouse - start).dotProduct(along), contact - width * 0.5f, length - contact + width * 0.5f);
+    float shift = 0.f, limit = Ogre::Math::Clamp(width * 0.15f, MIN_ALIGN, MAX_ALIGN);
+    auto align = [&shift, &limit](float difference)
+    {
+        if (std::abs(difference) >= limit)
+            return;
+        limit = std::abs(difference);
+        shift = difference;
+    };
+    align(width * 0.5f - place);
+    align(length - width * 0.5f - place);
+    align(length * 0.5f - place);
+    auto get_position = [&](float where)
+    {
+        const Ogre::Vector2 middle = start + along * where;
+        return middle - along * ((own_along.min + own_along.max) * 0.5f) - outwards * own_outwards.min;
+    };
+    auto set_position = [&placement](Ogre::Vector2 const& position)
+    {
+        placement.position.x = position.x;
+        placement.position.z = position.y;
+    };
+    placement.rotation = Vector3(0.f, snapped_yaw, 0.f);
+    set_position(get_position(place));
+    const Outline outline = this->GetGhostOutline(placement);
+    for (Neighbour const& neighbour : neighbours) // In a corner it touches both
+    {
+        float way = 0.f;
+        if (&neighbour != target && GetWayToTouch(outline, neighbour.outline, along, way)) { align(way); }
+    }
+    const float where = place + shift;
+    set_position(get_position(where));
+
+    if (keep_on_ground)
+    {
+        const float part = Ogre::Math::Clamp(where / length, 0.f, 1.f);
+        placement.position.y = target->corners[side].y + (target->corners[(side + 1) % 4].y - target->corners[side].y) * part - target->base + height_offset;
+    }
+    placement.is_snapped = true;
+    edge.along = Vector3(along.x, 0.f, along.y);
+    edge.distance = target->distance;
+    return true;
+}
+
+TerrainObjectPlacer::SnapTarget TerrainObjectPlacer::SnapObject(Vector3 const& cursor, Placement& placement) const
+{
+    static const float RANGE = 6.f;           // Between two houses along a road
+    static const float MIN_SIZE_SHARE = 0.25f; // A house doesn't stand at a post
+    static const int   MAX_ATTEMPTS = 4;      // In a bend the direction changes on the way
+
+    Ogre::AxisAlignedBox box;
+    bool mode_standard = false;
+    if (!this->GetGhostBox(placement, box, mode_standard)) // Its size isn't known
+        return SnapTarget::NONE;
+
+    std::vector<Neighbour> neighbours;
+    if (snap_to_objects)
+    {
+        const Outline outline = this->GetGhostOutline(placement);
+        const float size = std::max(outline[0].distance(outline[1]), outline[1].distance(outline[2]));
+        neighbours = this->FindNeighbours(cursor, size * 1.5f + RANGE, size * MIN_SIZE_SHARE);
+    }
+
+    Edge road_edge, object_edge;
+    Placement at_object = placement, at_road = placement;
+    const bool is_at_object = snap_to_objects && this->SnapToNeighbour(cursor, neighbours, at_object, object_edge);
+    if (snap_to_roads && this->SnapToRoad(cursor, at_road, road_edge))
+    {
+        // Along the road up to the next object
+        const float road_distance = road_edge.distance;
+        Vector3 place = cursor;
+        bool touches = false;
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++)
+        {
+            const Outline outline = this->GetGhostOutline(at_road);
+            const Range width = Project(outline, Ogre::Vector2(road_edge.along.x, road_edge.along.z));
+            float nearest = std::numeric_limits<float>::max();
+            for (Neighbour const& neighbour : neighbours)
+            {
+                float way = 0.f;
+                if (GetWayToTouch(outline, neighbour.outline, Ogre::Vector2(road_edge.along.x, road_edge.along.z), way)
+                    && std::abs(way) < std::abs(nearest)) { nearest = way; }
+            }
+            if (std::abs(nearest) > std::max(RANGE, (width.max - width.min) * 0.5f))
+                break;
+
+            Placement next = placement;
+            Edge next_edge;
+            if (!this->SnapToRoad(place + road_edge.along * nearest, next, next_edge))
+                break;
+            place += road_edge.along * nearest;
+            at_road = next;
+            road_edge = next_edge;
+            touches = true;
+            if (std::abs(nearest) < 0.01f)
+                break;
+        }
+
+        const Outline outline = this->GetGhostOutline(at_road);
+        const bool is_blocked = std::any_of(neighbours.begin(), neighbours.end(), [&outline](Neighbour const& neighbour)
+            { return GetOverlap(outline, neighbour.outline) > MAX_OVERLAP; });
+        if (!is_at_object || (!is_blocked && (touches || road_distance <= object_edge.distance)))
+        {
+            placement = at_road;
+            return SnapTarget::ROAD;
+        }
+    }
+    if (!is_at_object)
+        return SnapTarget::NONE;
+    placement = at_object;
+    return SnapTarget::OBJECT;
+}
+
+bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement, Edge& road_edge) const
 {
     static const float ROAD_HEIGHT = 0.2f;     // Surface above the ground
     static const float REACH = 6.f;            // From where it would stand to the mouse
@@ -396,16 +734,13 @@ bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement
     static const float TOLERANCE = 0.02f;
     static const int   MAX_ATTEMPTS = 4, NUM_SAMPLES = 9;
 
-    if (m_ghost_entity == nullptr || m_ghost_name != placement.odef) // Its size isn't known
-        return false;
-
     // The object as it stands without any rotation
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
-    ODefDocument* odef = terrain->getObjectManager()->FetchODef(placement.odef);
-    Ogre::AxisAlignedBox box = m_ghost_entity->getMesh()->getBounds();
-    box.scale(odef->header.scale);
-    Ogre::AxisAlignedBox ground;
-    for (Vector3 const& corner : TerrainObjectManager::GetGroundCorners(box, odef->mode_standard, Vector3::ZERO, Vector3::ZERO)) { ground.merge(corner); }
+    Ogre::AxisAlignedBox box, ground;
+    bool mode_standard = false;
+    if (!this->GetGhostBox(placement, box, mode_standard))
+        return false;
+    for (Vector3 const& corner : TerrainObjectManager::GetGroundCorners(box, mode_standard, Vector3::ZERO, Vector3::ZERO)) { ground.merge(corner); }
     const Vector3 low = ground.getMinimum(), high = ground.getMaximum(), size = ground.getSize(), center = ground.getCenter();
     const auto known_side = m_road_sides.find(placement.odef);
     const int side = (known_side != m_road_sides.end()) ? known_side->second : 0;
@@ -478,15 +813,17 @@ bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement
     placement.position.y = keep_on_ground ? edge.y - ROAD_HEIGHT + height_offset : height;
     placement.rotation = Vector3(0.f, snapped_yaw, 0.f);
     placement.is_snapped = true;
+    road_edge = { along, nearest };
     return true;
 }
 
 void TerrainObjectPlacer::Rotate(float degrees)
 {
-    if (m_is_road_snapped)
+    if (m_snapped_to != SnapTarget::NONE)
     {
-        int& side = m_road_sides[object_name];
-        side = (side + (degrees > 0.f ? 3 : 1)) % 4;
+        int& side = (m_snapped_to == SnapTarget::ROAD) ? m_road_sides[object_name] : m_quarter_turns[object_name];
+        const bool is_forward = (degrees > 0.f) == (m_snapped_to == SnapTarget::OBJECT);
+        side = (side + (is_forward ? 1 : 3)) % 4;
         return;
     }
     yaw = std::fmod(yaw + degrees + 360.f, 360.f);
@@ -505,7 +842,8 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     {
         (vehicles ? vehicle_name : object_name).clear();
     }
-    m_is_rail_snapped = m_is_road_snapped = false;
+    m_is_rail_snapped = false;
+    m_snapped_to = SnapTarget::NONE;
     if (input.cursor_valid && input.shift)
     {
         this->DestroyGhost();
@@ -570,7 +908,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     {
         placement.clears_vegetation = clear_vegetation;
         const bool is_on_track = IsTrainSpawner(name) && this->SnapToTrack(input.cursor, placement);
-        m_is_road_snapped = !is_on_track && snap_to_roads && !IsRail(name) && this->SnapToRoad(input.cursor, placement);
+        if (!is_on_track && !IsRail(name)) { m_snapped_to = this->SnapObject(input.cursor, placement); }
     }
     if (!vehicles) // Their meshes aren't known before spawning; the panel draws an outline
     {

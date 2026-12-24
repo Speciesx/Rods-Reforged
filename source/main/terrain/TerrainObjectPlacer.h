@@ -24,6 +24,7 @@
 #include "Application.h"
 #include "TerrainEditorTool.h"
 
+#include <array>
 #include <map>
 #include <set>
 #include <string>
@@ -53,6 +54,7 @@ public:
     bool        tilt_to_slope = false;
     float       height_offset = 0.f;   //!< Meters above the ground
     bool        snap_to_roads = true;  //!< Objects beside a road stand along its edge
+    bool        snap_to_objects = true; //!< Objects beside another one stand edge to edge with it, at its height
     bool        clear_vegetation = true; //!< No trees and grass where the object stands
 
     void Update(TerrainEditorInput const& input, float dt) override;
@@ -63,8 +65,8 @@ public:
         if (rails && m_is_rail_snapped) { rail_end += (direction > 0) ? 1 : 2; rail_end %= 3; } // The track decides about the direction
         else { this->Rotate(direction > 0 ? 15.f : -15.f); }
     }
-    void Rotate(float degrees); //!< Beside a road: another side faces it
-    bool IsRoadSnapped() const { return m_is_road_snapped; }
+    void Rotate(float degrees); //!< Beside a road or an object: by a quarter turn
+    bool IsObjectSnapped() const { return m_snapped_to != SnapTarget::NONE; }
     void MirrorRail();   //!< Left turnout <-> right turnout, curves attach with the other end
     void FinishTrack();  //!< Puts the piece away; the next click takes it up again for a new track. Also with the middle mouse button
     void TakeRail() { m_is_rail_in_hand = true; }
@@ -116,13 +118,27 @@ private:
     void DeleteAlone(TerrainEditorObjectID_t id);
     Placement SnapRail(Ogre::Vector3 const& cursor) const;
     bool SnapToTrack(Ogre::Vector3 const& cursor, Placement& placement) const; //!< Train spawners: trains appear on the rails
-    bool SnapToRoad(Ogre::Vector3 const& cursor, Placement& placement) const;
+    enum class SnapTarget { NONE, ROAD, OBJECT };
+    struct Neighbour;
+    /// Of the road or object it stands at
+    struct Edge
+    {
+        Ogre::Vector3 along = Ogre::Vector3::UNIT_X;
+        float         distance = 0.f; //!< From the mouse
+    };
+    SnapTarget SnapObject(Ogre::Vector3 const& cursor, Placement& placement) const;
+    bool SnapToRoad(Ogre::Vector3 const& cursor, Placement& placement, Edge& edge) const;
+    bool SnapToNeighbour(Ogre::Vector3 const& cursor, std::vector<Neighbour> const& neighbours, Placement& placement, Edge& edge) const;
+    std::vector<Neighbour> FindNeighbours(Ogre::Vector3 const& cursor, float range, float min_size) const;
+    bool GetGhostBox(Placement const& placement, Ogre::AxisAlignedBox& box, bool& mode_standard) const; //!< Of the mesh; false if it isn't known yet
+    std::array<Ogre::Vector2, 4> GetGhostOutline(Placement const& placement) const; //!< Seen from above
     void UpdateGhost(Placement const& placement);
     void DestroyGhost();
 
     TerrainTreePainter&      m_tree_painter;
     std::map<std::string, int> m_road_sides; //!< Which side of an object faces the road: 0 = local +Z, then +X, -Z, -X
-    bool                     m_is_road_snapped = false;
+    std::map<std::string, int> m_quarter_turns; //!< From the direction of the object it stands at
+    SnapTarget               m_snapped_to = SnapTarget::NONE;
     std::vector<std::string> m_object_names;
     int                      m_object_list_id = 0;
     std::set<std::string>    m_own_objects;
