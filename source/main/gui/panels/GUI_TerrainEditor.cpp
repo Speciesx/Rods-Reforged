@@ -570,28 +570,38 @@ void TerrainEditorPanel::DrawPaintWindow()
             const float em = ImGui::GetFontSize();
             const bool compact = layers.size() > 5; // Name and note share a line
             const float swatch = em * (compact ? 1.8f : 3.f);
-            for (int i = 0; i < static_cast<int>(layers.size()); i++)
+            auto draw_ground = [this, em, compact, swatch](std::string const& texture_name, bool selected, std::string const& note)
             {
-                ImGui::PushID(i);
-                const bool selected = painter.layer == i;
+                ImGui::PushID(texture_name.c_str());
                 const ImVec2 pos = ImGui::GetCursorScreenPos();
-                if (Toggle("##layer", selected, ImVec2(ImGui::GetContentRegionAvailWidth(), swatch + em * 0.6f)))
-                {
-                    painter.layer = i;
-                }
+                const bool is_clicked = Toggle("##layer", selected, ImVec2(ImGui::GetContentRegionAvailWidth(), swatch + em * 0.6f));
                 ImDrawList* drawlist = ImGui::GetWindowDrawList();
                 const ImVec2 min(pos.x + em * 0.3f, pos.y + em * 0.3f);
                 const ImVec2 max(min.x + swatch, min.y + swatch);
-                Ogre::TexturePtr texture = m_thumbnails.GetSwatch(layers[i]);
+                Ogre::TexturePtr texture = m_thumbnails.GetSwatch(texture_name);
                 if (texture)
                     drawlist->AddImage(reinterpret_cast<ImTextureID>(texture->getHandle()), min, max);
                 drawlist->AddRect(min, max, IM_COL32(120, 120, 120, 255));
                 const ImU32 white = ImGui::GetColorU32(ImGuiCol_Text);
-                drawlist->AddText(ImVec2(max.x + em * 0.7f, min.y + em * 0.4f), white, LayerName(layers[i]).c_str());
-                const std::string note = (i == 0) ? std::string(_LC("TerrainEditor", "base layer"))
-                    : selected ? std::string(_LC("TerrainEditor", "selected")) : std::string();
+                drawlist->AddText(ImVec2(max.x + em * 0.7f, min.y + em * 0.4f), white, LayerName(texture_name).c_str());
                 drawlist->AddText(ImVec2(max.x + em * (compact ? 9.f : 0.7f), min.y + em * (compact ? 0.4f : 1.6f)), ImGui::GetColorU32(ImGuiCol_TextDisabled), note.c_str());
                 ImGui::PopID();
+                return is_clicked;
+            };
+            for (int i = 0; i < static_cast<int>(layers.size()); i++)
+            {
+                const bool selected = painter.layer == i;
+                const std::string note = (i == 0) ? _LC("TerrainEditor", "base layer") : selected ? _LC("TerrainEditor", "selected") : "";
+                ImGui::PushID(i); // A map can have a texture twice
+                if (draw_ground(layers[i], selected, note)) { painter.layer = i; }
+                ImGui::PopID();
+            }
+
+            const std::vector<GameGround> missing = painter.GetMissingGrounds();
+            if (!missing.empty()) { ImGui::TextUnformatted(_LC("TerrainEditor", "Not in this map yet")); }
+            for (GameGround const& ground : missing)
+            {
+                if (draw_ground(ground.GetLayer().diffusespecular_filename, false, _LC("TerrainEditor", "click to add"))) { painter.AddGround(ground); }
             }
         }
 

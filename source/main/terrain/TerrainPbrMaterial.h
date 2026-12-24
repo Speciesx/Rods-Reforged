@@ -57,10 +57,16 @@ public:
     Ogre::TexturePtr const& GetTextureArray(TextureKind kind) const { return m_arrays[kind]; }
     int GetSlice(const Ogre::Terrain* terrain, int layer) const; //!< Position in the arrays
 
+    bool HasFailed() const { return m_has_failed; } //!< Uses OGRE's material
+    /// For another layer of the terrain, the materials must be generated again afterwards. Throws if its textures don't fit to the others.
+    void AddTextures(OTCLayer const& layer, std::string const& resource_group);
+
 private:
     void LoadLayers(OTCDocument const& spec, std::string const& resource_group); //!< Throws
     Ogre::MaterialPtr GenerateUsualMaterial(const Ogre::Terrain* terrain);
-    void LoadArray(TextureKind kind, std::string const& resource_group); //!< Throws if the textures don't fit together
+    bool AddLayerTextures(OTCLayer const& layer); //!< Throws if one is missing. False if they are there already
+    Ogre::TexturePtr LoadArray(TextureKind kind, std::string const& resource_group) const; //!< Throws if the textures don't fit together
+    void SetArray(TextureKind kind, Ogre::TexturePtr const& texture); //!< Removes the previous one
 
     struct LayerTextures { std::string files[TEXTURE_KIND_COUNT]; };
     std::vector<LayerTextures> m_layers; //!< Of all terrain pages, each one once

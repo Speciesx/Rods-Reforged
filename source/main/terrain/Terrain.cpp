@@ -546,6 +546,27 @@ void RoR::Terrain::regenerateMaterials()
     this->addHydraxDepthTechniques();
 }
 
+bool RoR::Terrain::AddGround(OTCLayer const& layer)
+{
+    App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics looks at the layers, too
+
+    this->removeHydraxDepthTechniques(); // Before the layers change, see `regenerateMaterials()`
+    const bool is_added = m_geometry_manager->AddGround(layer);
+    if (is_added) { m_geometry_manager->RegenerateMaterials(); }
+    this->addHydraxDepthTechniques();
+    return is_added;
+}
+
+void RoR::Terrain::RemoveLastGround()
+{
+    App::GetGameContext()->GetActorManager()->SyncWithSimThread();
+
+    this->removeHydraxDepthTechniques();
+    m_geometry_manager->RemoveLastGround();
+    m_geometry_manager->RegenerateMaterials();
+    this->addHydraxDepthTechniques();
+}
+
 bool RoR::Terrain::isGroundDeformationWanted() const
 {
     // In multiplayer, each player would drive on another ground

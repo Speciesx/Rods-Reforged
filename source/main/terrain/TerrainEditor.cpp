@@ -1619,11 +1619,9 @@ std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
     // The physically based ones have two more textures each, see `TerrainPbrMaterial`.
     static const size_t MAX_USUAL_GROUNDS = 9;
     const bool is_pbr = request.is_pbr;
-    struct Ground { const char* name; float pbr_size; };
-    std::vector<Ground> grounds = { { "grass", 4.f }, { "sand", 4.f }, { "rock", 4.f }, { "dirt", 4.f }, { "drygrass", 4.f },
-        { "forest", 6.f }, { "gravel", 6.f }, { "snow", 4.f }, { "mud", 4.f }, { "ice", 6.f } }; // Meters per repetition
+    std::vector<GameGround> grounds = GetGameGrounds();
     const float usual_size = 8.f;
-    std::stable_partition(grounds.begin(), grounds.end(), [&request](Ground const& g) { return request.ground == g.name; }); // The first one is everywhere
+    std::stable_partition(grounds.begin(), grounds.end(), [&request](GameGround const& g) { return request.ground == g.name; }); // The first one is everywhere
     if (!is_pbr) { grounds.erase(grounds.begin() + MAX_USUAL_GROUNDS, grounds.end()); }
 
     bool ok = true;
@@ -1633,7 +1631,7 @@ std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
         App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::TERRAIN_EDITOR);
         if (!is_pbr) // Too big for a copy in every map, and only this game can show them anyway
         {
-            for (Ground const& ground : grounds) // Copied, so the map stays complete when it is passed on
+            for (GameGround const& ground : grounds) // Copied, so the map stays complete when it is passed on
             {
                 const std::string texture = fmt::format("ground_{}.dds", ground.name);
                 const Ogre::String data = Ogre::ResourceGroupManager::getSingleton().openResource(
@@ -1655,7 +1653,7 @@ std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
                 blend.save(path(blend_map));
             }
             if (is_pbr)
-                page += fmt::format("{0}, pbr_{1}.dds, pbr_{1}_n.dds, {2}, R, 1, pbr_{1}_orm.dds", grounds[i].pbr_size, grounds[i].name, blend_map);
+                page += fmt::format("{0}, pbr_{1}.dds, pbr_{1}_n.dds, {2}, R, 1, pbr_{1}_orm.dds", grounds[i].size, grounds[i].name, blend_map);
             else if (i > 0)
                 page += fmt::format("{}, ground_{}.dds, , {}, R, 1", usual_size, grounds[i].name, blend_map);
             else

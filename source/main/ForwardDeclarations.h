@@ -163,6 +163,7 @@ namespace RoR
     struct ODefDocument;
     class  OgreSubsystem;
     struct OTCDocument;
+    struct OTCLayer;
     struct PlatformUtils;
     class  PointColDetector;
     class  ProceduralManager;

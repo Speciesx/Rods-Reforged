@@ -422,17 +422,7 @@ void TerrainPbrMaterial::LoadLayers(OTCDocument const& spec, std::string const& 
         {
             throw std::runtime_error(fmt::format("{} layers are too many", page.num_layers));
         }
-        for (OTCLayer const& layer : page.layers)
-        {
-            const LayerTextures textures = { { layer.diffusespecular_filename, layer.normalheight_filename, layer.orm_filename } };
-            if (std::any_of(std::begin(textures.files), std::end(textures.files), [](std::string const& file) { return file.empty(); }))
-            {
-                throw std::runtime_error(fmt::format("layer '{}' needs a colour, normal and occlusion/roughness/metal texture", textures.files[COLOUR]));
-            }
-            const bool is_known = std::any_of(m_layers.begin(), m_layers.end(),
-                [&textures](LayerTextures const& other) { return other.files[COLOUR] == textures.files[COLOUR]; });
-            if (!is_known) { m_layers.push_back(textures); }
-        }
+        for (OTCLayer const& layer : page.layers) { this->AddLayerTextures(layer); }
     }
     if (m_layers.empty())
     {
@@ -440,16 +430,57 @@ void TerrainPbrMaterial::LoadLayers(OTCDocument const& spec, std::string const& 
     }
     for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++)
     {
-        this->LoadArray(static_cast<TextureKind>(kind), resource_group);
+        this->SetArray(static_cast<TextureKind>(kind), this->LoadArray(static_cast<TextureKind>(kind), resource_group));
     }
+}
+
+bool TerrainPbrMaterial::AddLayerTextures(OTCLayer const& layer)
+{
+    const LayerTextures textures = { { layer.diffusespecular_filename, layer.normalheight_filename, layer.orm_filename } };
+    if (std::any_of(std::begin(textures.files), std::end(textures.files), [](std::string const& file) { return file.empty(); }))
+    {
+        throw std::runtime_error(fmt::format("layer '{}' needs a colour, normal and occlusion/roughness/metal texture", textures.files[COLOUR]));
+    }
+    const bool is_known = std::any_of(m_layers.begin(), m_layers.end(),
+        [&textures](LayerTextures const& other) { return other.files[COLOUR] == textures.files[COLOUR]; });
+    if (!is_known) { m_layers.push_back(textures); }
+    return !is_known;
+}
+
+void TerrainPbrMaterial::AddTextures(OTCLayer const& layer, std::string const& resource_group)
+{
+    if (!this->AddLayerTextures(layer))
+        return;
+
+    TexturePtr arrays[TEXTURE_KIND_COUNT];
+    try
+    {
+        for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++)
+        {
+            arrays[kind] = this->LoadArray(static_cast<TextureKind>(kind), resource_group);
+        }
+    }
+    catch (...) // Keep what works
+    {
+        for (TexturePtr const& texture : arrays)
+        {
+            if (texture) { TextureManager::getSingleton().remove(texture); }
+        }
+        m_layers.pop_back();
+        throw;
+    }
+    for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++) { this->SetArray(static_cast<TextureKind>(kind), arrays[kind]); }
+}
+
+void TerrainPbrMaterial::SetArray(TextureKind kind, TexturePtr const& texture)
+{
+    if (m_arrays[kind] && TextureManager::getSingletonPtr()) { TextureManager::getSingleton().remove(m_arrays[kind]); }
+    m_arrays[kind] = texture;
 }
 
 TerrainPbrMaterial::~TerrainPbrMaterial()
 {
-    for (TexturePtr& texture : m_arrays)
-    {
-        if (texture && TextureManager::getSingletonPtr()) { TextureManager::getSingleton().remove(texture); }
-    }
+    for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++) { this->SetArray(static_cast<TextureKind>(kind), TexturePtr()); }
 }
 
 /// The terrain's own textures come first, the others are part of the game
@@ -459,7 +490,7 @@ static std::string FindGroupOfTexture(std::string const& file, std::string const
     return groups.resourceExists(terrain_group, file) ? terrain_group : groups.findGroupContainingResource(file);
 }
 
-void TerrainPbrMaterial::LoadArray(TextureKind kind, std::string const& resource_group)
+Ogre::TexturePtr TerrainPbrMaterial::LoadArray(TextureKind kind, std::string const& resource_group) const
 {
     std::vector<Image> images(m_layers.size());
     for (size_t i = 0; i < m_layers.size(); i++)
@@ -485,22 +516,23 @@ void TerrainPbrMaterial::LoadArray(TextureKind kind, std::string const& resource
     Image const& first = images[0];
     const bool is_compressed = PixelUtil::isCompressed(first.getFormat());
     static int counter = 0;
-    m_arrays[kind] = TextureManager::getSingleton().createManual(
+    TexturePtr array = TextureManager::getSingleton().createManual(
         fmt::format("RoR/TerrainPbr/{}", counter++), RGN_DEFAULT, TEX_TYPE_2D_ARRAY,
         first.getWidth(), first.getHeight(), static_cast<uint>(images.size()),
         is_compressed ? static_cast<int>(first.getNumMipmaps()) : static_cast<int>(MIP_UNLIMITED),
         is_compressed ? first.getFormat() : PF_BYTE_RGBA,
         is_compressed ? TU_STATIC_WRITE_ONLY : (TU_STATIC_WRITE_ONLY | TU_AUTOMIPMAP));
 
-    const uint32 num_mipmaps = is_compressed ? std::min(m_arrays[kind]->getNumMipmaps(), first.getNumMipmaps()) : 0;
+    const uint32 num_mipmaps = is_compressed ? std::min(array->getNumMipmaps(), first.getNumMipmaps()) : 0;
     for (uint32 mipmap = 0; mipmap <= num_mipmaps; mipmap++)
     {
-        HardwarePixelBufferSharedPtr const& buffer = m_arrays[kind]->getBuffer(0, mipmap);
+        HardwarePixelBufferSharedPtr const& buffer = array->getBuffer(0, mipmap);
         for (uint32 i = 0; i < images.size(); i++)
         {
             buffer->blitFromMemory(images[i].getPixelBox(0, mipmap), Box(0, 0, i, buffer->getWidth(), buffer->getHeight(), i + 1));
         }
     }
+    return array;
 }
 
 int TerrainPbrMaterial::GetSlice(const Ogre::Terrain* terrain, int layer) const

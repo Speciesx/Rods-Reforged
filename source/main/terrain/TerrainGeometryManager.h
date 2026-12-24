@@ -35,6 +35,8 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
+class TerrainPbrMaterial;
+
 /// this class handles all interactions with the Ogre Terrain system
 class TerrainGeometryManager
 {
@@ -63,6 +65,11 @@ public:
     void UpdateMainLightPosition();
     /// Generates the materials of all terrain pages again (now, not on the next render)
     void RegenerateMaterials();
+    /// Room for another ground texture. Only with physically based layers, OGRE's material has hardly any left.
+    bool CanAddGround();
+    /// Above the others and invisible until it's painted. The materials must be generated again afterwards. False if its textures can't be used.
+    bool AddGround(RoR::OTCLayer const& layer);
+    void RemoveLastGround(); //!< Same here
     /// Recomputes the light map (terrain shadows from the main light) and with it the composite map.
     /// `synchronous`: done when the call returns (map loading), otherwise in the background.
     void updateLightMap(bool synchronous = false);
@@ -74,6 +81,7 @@ private:
     bool getTerrainImage(int x, int y, Ogre::Image& img);
     bool loadTerrainConfig(Ogre::String filename);
     void configureTerrainDefaults();
+    TerrainPbrMaterial* getPbrMaterial(); //!< Null if the terrain has another one
     void SetupGeometry(RoR::OTCPage& page, bool flat=false);
     void SetupBlendMaps(RoR::OTCPage& page, Ogre::Terrain* t);
     void initTerrain();

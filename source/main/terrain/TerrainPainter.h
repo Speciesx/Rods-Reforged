@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "OTCFileFormat.h"
 #include "TerrainEditorTool.h"
 
 #include <Terrain/OgreTerrain.h>
@@ -34,6 +35,16 @@ namespace RoR {
 
 /// @addtogroup Terrain
 /// @{
+
+/// A physically based ground of the game, "pbr_<name>*.dds"
+struct GameGround
+{
+    std::string name;
+    float       size; //!< Meters per repetition
+
+    OTCLayer GetLayer() const;
+};
+std::vector<GameGround> const& GetGameGrounds(); //!< In the order of a new map
 
 class TerrainPainter: public TerrainTool
 {
@@ -49,6 +60,10 @@ public:
 
     /// Texture names of the terrain, empty if the terrain has a custom material
     std::vector<std::string> GetLayerNames() const;
+
+    /// Grounds of the game which the map doesn't have yet, empty if there is no room for more
+    std::vector<GameGround> GetMissingGrounds() const;
+    void AddGround(GameGround const& ground); //!< Selects it, too. One undo step
 
     typedef std::pair<Ogre::Terrain*, int> MapKey; //!< Page and layer (1 and up)
     std::set<MapKey> const& GetUnsavedMaps() const { return m_unsaved; }
@@ -67,7 +82,11 @@ private:
         std::vector<float> after;
     };
     struct PaintCommand;
+    struct GroundCommand;
 
+    bool InsertGround(OTCLayer const& ground); //!< Above the others
+    void RemoveLastGround();
+    void MarkGroundsUnsaved();
     void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
     void PickLayer(Ogre::Vector3 const& position);
     void WriteMaps(std::vector<MapEdit> const& edits, std::vector<float> MapEdit::* values);

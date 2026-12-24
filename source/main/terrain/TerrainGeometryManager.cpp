@@ -471,6 +471,65 @@ void TerrainGeometryManager::RegenerateMaterials()
     }
 }
 
+TerrainPbrMaterial* TerrainGeometryManager::getPbrMaterial()
+{
+    // See `configureTerrainDefaults()`
+    if (!m_spec->pbr_enabled || !terrainManager->GetDef()->custom_material_name.empty())
+        return nullptr;
+
+    TerrainPbrMaterial* material = static_cast<TerrainPbrMaterial*>(TerrainGlobalOptions::getSingleton().getDefaultMaterialGenerator().get());
+    return material->HasFailed() ? nullptr : material;
+}
+
+bool TerrainGeometryManager::CanAddGround()
+{
+    if (this->getPbrMaterial() == nullptr || m_spec->pages.empty())
+        return false;
+
+    return std::all_of(m_spec->pages.begin(), m_spec->pages.end(), [this](OTCPage const& page)
+    {
+        Ogre::Terrain* terrain = m_ogre_terrain_group->getTerrain(page.pos_x, page.pos_z);
+        return terrain != nullptr && terrain->isLoaded() && terrain->getLayerCount() > 0 && terrain->getLayerCount() < terrain->getMaxLayers();
+    });
+}
+
+bool TerrainGeometryManager::AddGround(OTCLayer const& layer)
+{
+    if (!this->CanAddGround())
+        return false;
+
+    try
+    {
+        this->getPbrMaterial()->AddTextures(layer, terrainManager->getTerrainFileResourceGroup());
+    }
+    catch (std::exception const& e) // Also OGRE's
+    {
+        LOG(fmt::format("[RoR|Terrain] Ground '{}' not added: {}", layer.diffusespecular_filename, e.what()));
+        return false;
+    }
+
+    const StringVector textures = { layer.diffusespecular_filename, layer.normalheight_filename };
+    for (OTCPage& page : m_spec->pages)
+    {
+        Ogre::Terrain* terrain = m_ogre_terrain_group->getTerrain(page.pos_x, page.pos_z);
+        terrain->addLayer(layer.world_size, &textures);
+        page.layers.push_back(layer);
+        page.num_layers++;
+    }
+    return true;
+}
+
+void TerrainGeometryManager::RemoveLastGround()
+{
+    for (OTCPage& page : m_spec->pages)
+    {
+        Ogre::Terrain* terrain = m_ogre_terrain_group->getTerrain(page.pos_x, page.pos_z);
+        terrain->removeLayer(static_cast<uint8>(terrain->getLayerCount() - 1));
+        page.layers.pop_back();
+        page.num_layers--;
+    }
+}
+
 void TerrainGeometryManager::UpdateMainLightPosition()
 {
     Light* light = terrainManager->getMainLight();

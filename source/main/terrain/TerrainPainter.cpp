@@ -19,7 +19,9 @@
 #include "TerrainPainter.h"
 
 #include "Application.h"
+#include "Console.h"
 #include "GameContext.h"
+#include "Language.h"
 #include "Terrain.h"
 #include "TerrainGeometryManager.h"
 #include "Terrn2FileFormat.h"
@@ -55,6 +57,91 @@ struct TerrainPainter::PaintCommand: public TerrainEditCommand
     TerrainPainter&      owner;
     std::vector<MapEdit> maps;
 };
+
+struct TerrainPainter::GroundCommand: public TerrainEditCommand
+{
+    GroundCommand(TerrainPainter& painter, OTCLayer const& layer): owner(painter), ground(layer) {}
+
+    void Undo() override { owner.RemoveLastGround(); } // Added after it, so all others are gone by then
+    void Redo() override { owner.InsertGround(ground); }
+
+    TerrainPainter& owner;
+    OTCLayer        ground;
+};
+
+OTCLayer GameGround::GetLayer() const
+{
+    OTCLayer layer;
+    layer.world_size = size;
+    layer.diffusespecular_filename = fmt::format("pbr_{}.dds", name);
+    layer.normalheight_filename = fmt::format("pbr_{}_n.dds", name);
+    layer.orm_filename = fmt::format("pbr_{}_orm.dds", name);
+    return layer;
+}
+
+std::vector<GameGround> const& RoR::GetGameGrounds()
+{
+    static const std::vector<GameGround> GROUNDS = { { "grass", 4.f }, { "sand", 4.f }, { "rock", 4.f }, { "dirt", 4.f }, { "drygrass", 4.f },
+        { "forest", 6.f }, { "gravel", 6.f }, { "snow", 4.f }, { "mud", 4.f }, { "ice", 6.f } };
+    return GROUNDS;
+}
+
+std::vector<GameGround> TerrainPainter::GetMissingGrounds() const
+{
+    std::vector<GameGround> missing;
+    if (!App::GetGameContext()->GetTerrain()->getGeometryManager()->CanAddGround())
+        return missing;
+
+    const std::vector<std::string> names = this->GetLayerNames();
+    for (GameGround const& ground : GetGameGrounds())
+    {
+        if (std::find(names.begin(), names.end(), ground.GetLayer().diffusespecular_filename) == names.end())
+        {
+            missing.push_back(ground);
+        }
+    }
+    return missing;
+}
+
+void TerrainPainter::AddGround(GameGround const& ground)
+{
+    this->EndStroke();
+    if (!this->InsertGround(ground.GetLayer()))
+    {
+        App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_TERRN, Console::CONSOLE_SYSTEM_ERROR,
+            fmt::format(fmt::runtime(_L("The ground '{}' doesn't fit to the textures of this map")), ground.name));
+        return;
+    }
+    layer = static_cast<int>(this->GetLayerNames().size()) - 1;
+    erase = false;
+    m_history.Push(std::make_unique<GroundCommand>(*this, ground.GetLayer()));
+}
+
+bool TerrainPainter::InsertGround(OTCLayer const& ground)
+{
+    if (!App::GetGameContext()->GetTerrain()->AddGround(ground))
+        return false;
+
+    this->MarkGroundsUnsaved();
+    return true;
+}
+
+void TerrainPainter::RemoveLastGround()
+{
+    App::GetGameContext()->GetTerrain()->RemoveLastGround();
+    layer = std::min(layer, static_cast<int>(this->GetLayerNames().size()) - 1);
+    this->MarkGroundsUnsaved();
+}
+
+void TerrainPainter::MarkGroundsUnsaved()
+{
+    Ogre::TerrainGroup::TerrainIterator itor = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup()->getTerrainIterator();
+    while (itor.hasMoreElements())
+    {
+        Ogre::Terrain* page = itor.getNext()->instance;
+        if (page) { m_unsaved.insert(MapKey(page, page->getLayerCount() - 1)); }
+    }
+}
 
 std::vector<std::string> TerrainPainter::GetLayerNames() const
 {

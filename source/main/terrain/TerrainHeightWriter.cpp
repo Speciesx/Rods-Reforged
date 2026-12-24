@@ -118,18 +118,53 @@ static void WriteBlendMap(Ogre::Terrain* page, int layer, std::string const& fil
     WriteFile(filename, resource_group, encoded.data(), encoded.size());
 }
 
+static bool IsLayerLine(std::string const& line)
+{
+    std::string text = line;
+    Ogre::StringUtil::trim(text);
+    return !text.empty() && text[0] != ';' && text[0] != '/';
+}
+
+/// Grounds added or taken back in the editor are the last ones; the other lines stay as they are
+static void SetLayers(std::vector<std::string>& lines, OTCPage const& page)
+{
+    lines.resize(std::max<size_t>(2, lines.size()), "\n"); // The heightmap and the layer count
+    int num_lines = 0;
+    for (size_t i = 2; i < lines.size();)
+    {
+        if (IsLayerLine(lines[i]) && ++num_lines > page.num_layers)
+            lines.erase(lines.begin() + i);
+        else
+            i++;
+    }
+    if (num_lines == page.num_layers)
+        return;
+
+    lines[1] = fmt::format("{}\n", page.num_layers);
+    int layer_idx = 0;
+    for (OTCLayer const& layer : page.layers)
+    {
+        if (layer_idx++ < num_lines)
+            continue;
+
+        if (lines.back().empty() || lines.back().back() != '\n') { lines.back() += "\n"; }
+        lines.push_back(fmt::format("{}, {}, {}, , R, 1.0, {}\n", layer.world_size,
+            layer.diffusespecular_filename, layer.normalheight_filename, layer.orm_filename));
+    }
+}
+
 /// Points the layer lines of an .otc page file at the new blend maps
 static void SetBlendMapFiles(std::vector<std::string>& lines, std::map<int, std::string> const& files)
 {
     int layer = -1;
     for (size_t i = 2; i < lines.size(); i++) // After the heightmap and the layer count
     {
-        std::string line = lines[i];
-        Ogre::StringUtil::trim(line);
-        if (line.empty() || line[0] == ';' || line[0] == '/')
+        if (!IsLayerLine(lines[i]))
             continue;
 
         layer++;
+        std::string line = lines[i];
+        Ogre::StringUtil::trim(line);
         auto found = files.find(layer);
         if (found == files.end())
             continue;
@@ -237,6 +272,7 @@ bool RoR::WriteTerrainData(std::string const& resource_group, bool write_heights
                 [instance](TerrainPainter::MapKey const& key) { return key.first == instance; });
             if (painted)
             {
+                SetLayers(lines, page);
                 std::map<int, std::string> blend_files;
                 for (int layer = 1; layer < instance->getLayerCount(); layer++)
                 {
