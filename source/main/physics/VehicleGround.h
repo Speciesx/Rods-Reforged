@@ -41,6 +41,8 @@ public:
     /// @param load N, upwards
     void AddContact(NodeNum_t node, float load, Ogre::Vector3 const& velocity);
     void AddPhysicsStep() { m_num_steps++; }
+    /// On the thread of the physics, once per step: what the earth in front of blades resists with
+    void AddBladeForces(Actor& actor);
 
     void Update(Actor& actor, bool is_under_roof); //!< On the main thread, while the physics doesn't run
 
@@ -54,6 +56,7 @@ private:
         Ogre::Vector2 slip = Ogre::Vector2::ZERO; //!< J, but for the friction coefficient. With its direction (X, Z)
         float load = 0.f;    //!< Smooth, N. For everything but wheels, which have their own
         float length = 0.f;  //!< Of what lies on the ground next to it, in the direction it moves
+        int   blade = -1;    //!< Which it's a part of
     };
     struct Wheel
     {
@@ -64,13 +67,25 @@ private:
     };
 
     void PressWheels(Actor& actor, Terrain& terrain, float dt);
+    /// Nodes next to each other which go across their way, like the lower edge of a dozer blade or a snow plough
+    struct Blade
+    {
+        std::vector<NodeNum_t> nodes;
+        Ogre::Vector3 direction = Ogre::Vector3::UNIT_X;
+        float resistance = 0.f;       //!< N
+        float speed = 0.f;            //!< Smooth, in `direction`
+    };
+
     void MeasureContacts(Actor& actor, float dt);
+    void PushEarth(Actor& actor, Terrain& terrain, float dt);
     void PressNodes(Actor& actor, Terrain& terrain, float dt);
     void PressBody(Actor& actor, Terrain& terrain, float dt);
     void PressTriangle(Terrain& terrain, Ogre::Vector3 const corners[3], float const heights[3], float speed, bool has_contact, float dt);
 
     std::vector<NodeContact> m_contacts;     //!< One for each node
     std::vector<Wheel>       m_wheels;
+    std::vector<Blade>       m_blades;
+    float                    m_blade_resistance = 0.f; //!< Smooth, N, of all
     std::vector<float>       m_node_heights; //!< Above the ground of the map, only valid within `PressBody()`
     int                      m_num_steps = 0;
     bool                     m_is_under_roof = false;

@@ -1630,6 +1630,7 @@ void Actor::CalcNodes()
     const float gravity = App::GetGameContext()->GetTerrain()->getGravity();
     m_water_contact = false;
     m_ground.AddPhysicsStep();
+    m_ground.AddBladeForces(*this);
 
     for (NodeNum_t i = 0; i < ar_num_nodes; i++)
     {

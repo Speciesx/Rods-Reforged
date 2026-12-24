@@ -34,7 +34,12 @@
 
 using namespace RoR;
 
+static const float MAX_TURN = 0.5f;       //!< Of a blade: this part of its length may lie along the way
 static const float LOAD_SMOOTHING = 10.f; //!< Per second. Bodies tremble, the ground would give way for each peak
+
+static const float MIN_CUT_SPEED = 0.1f; //!< Meters per second
+static const float EDGE_LENGTH = 0.25f;  //!< Meters. What lies on the ground on less of its way cuts into it
+static const float MIN_LOAD = 10.f;      //!< N, nodes with less don't touch the ground
 
 static bool IsPartOfWheel(node_t const& node)
 {
@@ -42,11 +47,16 @@ static bool IsPartOfWheel(node_t const& node)
 }
 
 /// Many vehicles have collision triangles for a part of them only, or upright ones like those of a blade: the beams do the rest
-static bool IsBeamOfBody(Actor const& actor, beam_t const& beam)
+static bool IsBeamOfBody(beam_t const& beam, float max_length)
 {
-    const float MAX_LENGTH = 1.5f; // Meters. The long ones often just stiffen the vehicle, they count if there is nothing else
     return !beam.bm_disabled && !beam.bm_inter_actor && beam.p1 != nullptr && beam.p2 != nullptr
-        && !IsPartOfWheel(*beam.p1) && !IsPartOfWheel(*beam.p2) && (actor.ar_num_cabs == 0 || beam.L <= MAX_LENGTH);
+        && !IsPartOfWheel(*beam.p1) && !IsPartOfWheel(*beam.p2) && beam.L <= max_length;
+}
+
+/// The long ones often just stiffen the vehicle, they count if there is nothing else
+static float GetMaxBeamLength(Actor const& actor)
+{
+    return (actor.ar_num_cabs > 0) ? 1.5f : std::numeric_limits<float>::max();
 }
 
 void VehicleGround::AddContact(NodeNum_t node, float load, Ogre::Vector3 const& velocity)
@@ -68,6 +78,7 @@ void VehicleGround::Update(Actor& actor, bool is_under_roof)
     if (terrain == nullptr || !terrain->IsGroundSoft())
     {
         m_contacts.clear(); // Nothing is collected
+        m_blades.clear();
         m_wheels.clear();
         return;
     }
@@ -81,6 +92,7 @@ void VehicleGround::Update(Actor& actor, bool is_under_roof)
 
     this->PressWheels(actor, *terrain.GetRef(), dt);
     this->MeasureContacts(actor, dt);
+    this->PushEarth(actor, *terrain.GetRef(), dt);
     this->PressNodes(actor, *terrain.GetRef(), dt);
     this->PressBody(actor, *terrain.GetRef(), dt);
     for (NodeContact& contact : m_contacts)
@@ -186,12 +198,12 @@ void VehicleGround::MeasureContacts(Actor& actor, float dt)
     {
         contact.load += (contact.impulse / dt - contact.load) * std::min(1.f, LOAD_SMOOTHING * dt);
         contact.length = 0.f;
+        contact.blade = -1;
     }
 
-    // What is next to a node of a blade lies across the way, but the one of a roof or a crawler track along it
+    // What is next to a node of a blade lies across the way, also if the blade is turned a bit. That of a roof or a crawler track lies along it
     auto measure = [this](node_t const& node1, node_t const& node2)
     {
-        const float MIN_LOAD = 10.f; // N
         NodeContact& contact1 = m_contacts[node1.pos];
         NodeContact& contact2 = m_contacts[node2.pos];
         if (!(contact1.load > MIN_LOAD && contact2.load > MIN_LOAD))
@@ -201,7 +213,10 @@ void VehicleGround::MeasureContacts(Actor& actor, float dt)
         auto get_length = [&between](node_t const& node)
         {
             const Ogre::Vector2 way(node.Velocity.x, node.Velocity.z);
-            return std::abs(way.dotProduct(between)) / std::max(way.length(), 0.01f);
+            if (!(way.length() > MIN_CUT_SPEED))
+                return between.length(); // It only trembles
+            const float length = std::abs(way.dotProduct(between)) / way.length();
+            return (length > MAX_TURN * between.length()) ? length : 0.f;
         };
         contact1.length = std::max(contact1.length, get_length(node1));
         contact2.length = std::max(contact2.length, get_length(node2));
@@ -216,14 +231,201 @@ void VehicleGround::MeasureContacts(Actor& actor, float dt)
     }
     for (int i = 0; i < actor.ar_num_beams; i++)
     {
-        if (IsBeamOfBody(actor, actor.ar_beams[i])) { measure(*actor.ar_beams[i].p1, *actor.ar_beams[i].p2); }
+        if (IsBeamOfBody(actor.ar_beams[i], GetMaxBeamLength(actor))) { measure(*actor.ar_beams[i].p1, *actor.ar_beams[i].p2); }
+    }
+}
+
+void VehicleGround::PushEarth(Actor& actor, Terrain& terrain, float dt)
+{
+    const float MAX_SLOPE = 0.35f;      // One side of a blade may be higher
+    const float MIN_WIDTH = 0.8f;       // Meters, more than crawler tracks
+    const float SAME_PLACE = 0.15f;     // Meters
+    const float RESISTANCE_SMOOTHING = 5.f; // Per second
+
+    const std::vector<Blade> last_blades = std::move(m_blades);
+    m_blades.clear();
+    if (actor.getVelocity().dotProduct(actor.getDirection()) < -0.1f) // Then it only levels
+    {
+        m_blade_resistance = 0.f;
+        return;
+    }
+
+    // Find them
+    auto is_edge = [this](node_t const& node) { return m_contacts[node.pos].load > MIN_LOAD && m_contacts[node.pos].length < EDGE_LENGTH && !IsPartOfWheel(node); };
+    auto connect = [&](node_t const& node1, node_t const& node2)
+    {
+        // At least one touches the ground, the other one isn't much higher
+        node_t const& lower = is_edge(node1) ? node1 : node2;
+        node_t const& other = is_edge(node1) ? node2 : node1;
+        if (!is_edge(lower) || IsPartOfWheel(other) || (m_contacts[other.pos].load > MIN_LOAD && !is_edge(other)))
+            return;
+        const Ogre::Vector2 between(other.AbsPosition.x - lower.AbsPosition.x, other.AbsPosition.z - lower.AbsPosition.z);
+        const Ogre::Vector2 way(lower.Velocity.x, lower.Velocity.z);
+        const float distance = between.length();
+        if (!(distance > SAME_PLACE && way.length() > MIN_CUT_SPEED && std::abs(way.dotProduct(between)) < MAX_TURN * distance * way.length()
+            && std::abs(other.AbsPosition.y - lower.AbsPosition.y) < MAX_SLOPE * distance))
+        {
+            return;
+        }
+
+        int& blade1 = m_contacts[lower.pos].blade;
+        int& blade2 = m_contacts[other.pos].blade;
+        if (blade1 < 0 && blade2 < 0)
+        {
+            m_blades.emplace_back();
+            blade1 = static_cast<int>(m_blades.size()) - 1;
+            m_blades.back().nodes.push_back(lower.pos);
+        }
+        if (blade1 < 0 || blade2 < 0)
+        {
+            const int blade = std::max(blade1, blade2);
+            m_blades[blade].nodes.push_back((blade1 < 0) ? lower.pos : other.pos);
+            blade1 = blade2 = blade;
+        }
+        else if (blade1 != blade2)
+        {
+            const int from = blade2;
+            const int to = blade1;
+            for (NodeNum_t node : m_blades[from].nodes)
+            {
+                m_contacts[node].blade = to;
+                m_blades[to].nodes.push_back(node);
+            }
+            m_blades[from].nodes.clear();
+        }
+    };
+    for (int i = 0; i < actor.ar_num_cabs; i++)
+    {
+        for (int j = 0; j < 3; j++) { connect(actor.ar_nodes[actor.ar_cabs[i * 3 + j]], actor.ar_nodes[actor.ar_cabs[i * 3 + (j + 1) % 3]]); }
+    }
+    for (int i = 0; i < actor.ar_num_beams; i++)
+    {
+        if (IsBeamOfBody(actor.ar_beams[i], std::numeric_limits<float>::max())) { connect(*actor.ar_beams[i].p1, *actor.ar_beams[i].p2); }
+    }
+
+    // Move them on
+    float resistance = 0.f;
+    for (Blade& blade : m_blades)
+    {
+        Ogre::Vector3 velocity = Ogre::Vector3::ZERO;
+        for (NodeNum_t node : blade.nodes) { velocity += actor.ar_nodes[node].Velocity / static_cast<float>(blade.nodes.size()); }
+        velocity.y = 0.f;
+        blade.speed = velocity.length();
+        blade.direction = velocity.normalisedCopy();
+
+        // From one side to the other. What doesn't touch the ground only counts at the sides
+        const Ogre::Vector3 across(-blade.direction.z, 0.f, blade.direction.x);
+        auto get_side = [&actor, &across](NodeNum_t node) { return actor.ar_nodes[node].AbsPosition.dotProduct(across); };
+        auto get_front = [&actor, &blade](NodeNum_t node) { return actor.ar_nodes[node].AbsPosition.dotProduct(blade.direction); };
+        float left = std::numeric_limits<float>::max();
+        float right = std::numeric_limits<float>::lowest();
+        for (NodeNum_t node : blade.nodes)
+        {
+            if (m_contacts[node].load > MIN_LOAD)
+            {
+                left = std::min(left, get_side(node));
+                right = std::max(right, get_side(node));
+            }
+        }
+        std::vector<NodeNum_t> sorted;
+        for (NodeNum_t node : blade.nodes)
+        {
+            if (m_contacts[node].load > MIN_LOAD || get_side(node) < left - SAME_PLACE || get_side(node) > right + SAME_PLACE) { sorted.push_back(node); }
+        }
+        std::sort(sorted.begin(), sorted.end(), [&get_side](NodeNum_t a, NodeNum_t b) { return get_side(a) < get_side(b); });
+
+        // The earth is in front of the foremost ones, others are behind the line between them
+        std::vector<NodeNum_t> nodes;
+        for (NodeNum_t node : sorted)
+        {
+            while (nodes.size() >= 2)
+            {
+                const NodeNum_t first = nodes[nodes.size() - 2];
+                const NodeNum_t middle = nodes.back();
+                const float part = (get_side(middle) - get_side(first)) / std::max(get_side(node) - get_side(first), 0.001f);
+                if (get_front(middle) > get_front(first) + (get_front(node) - get_front(first)) * part - 0.02f)
+                    break;
+                nodes.pop_back();
+            }
+            if (!nodes.empty() && get_side(node) - get_side(nodes.back()) < SAME_PLACE)
+            {
+                if (get_front(node) > get_front(nodes.back())) { nodes.back() = node; }
+            }
+            else
+            {
+                nodes.push_back(node);
+            }
+        }
+        const float width = nodes.empty() ? 0.f
+            : get_side(nodes.back()) - get_side(nodes.front());
+        if (!IsFiniteVector(velocity) || !(width > MIN_WIDTH))
+        {
+            for (NodeNum_t node : blade.nodes) { m_contacts[node].blade = -1; }
+            blade.nodes.clear();
+            continue;
+        }
+
+        GroundDeformation::Blade edge;
+        edge.direction = Ogre::Vector2(blade.direction.x, blade.direction.z);
+        edge.speed = blade.speed;
+        Ogre::Vector3 middle = Ogre::Vector3::ZERO;
+        for (NodeNum_t node : nodes)
+        {
+            const Ogre::Vector3 position = actor.ar_nodes[node].AbsPosition;
+            middle += position / static_cast<float>(nodes.size());
+            GroundDeformation::Blade::Point point;
+            point.position = Ogre::Vector2(position.x, position.z);
+            point.depth = terrain.getHeightAt(position.x, position.z) - position.y;
+            point.load = (m_contacts[node].load > MIN_LOAD) ? m_contacts[node].load : 0.f;
+            edge.points.push_back(point);
+        }
+        ground_model_t const* model = nullptr;
+        const SoilProperties soil = terrain.GetSoilAt(middle, m_is_under_roof, model);
+        blade.nodes = nodes;
+        if (!soil.IsHard() || terrain.GetGroundDeformation()->IsTouched(middle.x, middle.z))
+        {
+            blade.resistance = terrain.GetGroundDeformation()->Push(edge, soil, dt);
+            resistance += blade.resistance;
+        }
+    }
+    m_blades.erase(std::remove_if(m_blades.begin(), m_blades.end(), [](Blade const& blade) { return blade.resistance <= 0.f; }), m_blades.end());
+
+    if (resistance > 0.f)
+    {
+        m_blade_resistance += (resistance - m_blade_resistance) * std::min(1.f, RESISTANCE_SMOOTHING * dt);
+        for (Blade& blade : m_blades) { blade.resistance *= m_blade_resistance / resistance; }
+    }
+    else
+    {
+        // If it's too slow to move anything, the earth is still there
+        for (Blade const& blade : last_blades)
+        {
+            const bool is_down = std::any_of(blade.nodes.begin(), blade.nodes.end(), [this](NodeNum_t node) { return m_contacts[node].load > MIN_LOAD; });
+            if (is_down && blade.speed < 2.f * MIN_CUT_SPEED) { m_blades.push_back(blade); }
+        }
+        if (m_blades.empty()) { m_blade_resistance = 0.f; }
+    }
+}
+
+void VehicleGround::AddBladeForces(Actor& actor)
+{
+    const float FULL_SPEED = 0.12f;     // Meters per second. Below, it fades out until the vehicle stands
+    const float SMOOTHING = 100.f;      // Per second. The nodes tremble
+
+    for (Blade& blade : m_blades)
+    {
+        Ogre::Vector3 velocity = Ogre::Vector3::ZERO;
+        for (NodeNum_t node : blade.nodes) { velocity += actor.ar_nodes[node].Velocity; }
+        const float speed = velocity.dotProduct(blade.direction) / blade.nodes.size();
+        blade.speed += (speed - blade.speed) * SMOOTHING * PHYSICS_DT;
+        const float force = blade.resistance * Ogre::Math::Clamp(blade.speed / FULL_SPEED, 0.f, 1.f) / blade.nodes.size();
+        for (NodeNum_t node : blade.nodes) { actor.ar_nodes[node].Forces -= blade.direction * force; }
     }
 }
 
 void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
 {
     const float SIZE = 0.3f; // Meters, which one node stands for
-    const float EDGE = 0.08f; // Meters, a blade isn't thicker
     const float MIN_SLIP = 0.5f; // Meters per second
 
     const bool is_going_back = actor.getVelocity().dotProduct(actor.getDirection()) < -0.1f; // A blade only levels then
@@ -246,10 +448,10 @@ void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
             cutter.position = node.AbsPosition;
             cutter.velocity = node.Velocity;
             cutter.width = SIZE;
-            cutter.length = is_going_back ? SIZE : Ogre::Math::Clamp(m_contacts[i].length, EDGE, SIZE);
+            cutter.length = is_going_back ? SIZE : std::min(m_contacts[i].length, SIZE);
             cutter.depth = terrain.getHeightAt(node.AbsPosition.x, node.AbsPosition.z) - node.AbsPosition.y;
             cutter.load = m_contacts[i].load;
-            terrain.GetGroundDeformation()->Cut(cutter, soil, dt);
+            if (m_contacts[i].blade < 0) { terrain.GetGroundDeformation()->Cut(cutter, soil, dt); }
         }
     }
 }
@@ -300,7 +502,7 @@ void VehicleGround::PressBody(Actor& actor, Terrain& terrain, float dt)
     for (int i = 0; i < actor.ar_num_beams; i++)
     {
         beam_t const& beam = actor.ar_beams[i];
-        if (!IsBeamOfBody(actor, beam) || (m_contacts[beam.p1->pos].impulse <= 0.f && m_contacts[beam.p2->pos].impulse <= 0.f))
+        if (!IsBeamOfBody(beam, GetMaxBeamLength(actor)) || (m_contacts[beam.p1->pos].impulse <= 0.f && m_contacts[beam.p2->pos].impulse <= 0.f))
         {
             continue;
         }

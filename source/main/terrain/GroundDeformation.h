@@ -75,6 +75,7 @@ public:
     {
         std::vector<int16_t> heights;           //!< Below 0 = pressed down
         std::vector<uint8_t> dirt;              //!< See `SoilProperties`
+        std::vector<uint16_t> loose;            //!< The upper part of `heights` which was moved there, it can be pushed on
         unsigned             version = 1;       //!< Changes with the content
         unsigned             last_use = 0;
     };
@@ -112,6 +113,21 @@ public:
         float load = 0.f;                            //!< N
     };
     void Cut(Cutter const& cutter, SoilProperties const& soil, float dt);
+    /// A lower edge which goes across its way and pushes the earth along
+    struct Blade
+    {
+        struct Point
+        {
+            Ogre::Vector2 position = Ogre::Vector2::ZERO; //!< X, Z
+            float depth = 0.f;                       //!< Below the ground of the map
+            float load = 0.f;                        //!< N, 0 = doesn't touch the ground there
+        };
+        std::vector<Point> points;                   //!< From one side to the other
+        Ogre::Vector2 direction = Ogre::Vector2::UNIT_X;
+        float speed = 0.f;                           //!< Meters per second
+    };
+    /// @return N, which the earth in front of it resists with
+    float Push(Blade const& blade, SoilProperties const& soil, float dt);
     /// Pushes the ground below a triangle down to it, but its corners only get deeper by `Press()`.
     /// `heights`: of the corners above the ground of the map. `speed`: level, m/s
     void Imprint(Ogre::Vector3 const corners[3], float const heights[3], float speed, SoilProperties const& soil, float dt);
@@ -132,7 +148,7 @@ public:
     static float GetDistanceOutside(Ogre::Vector2 const& point, Ogre::Vector2 const& a, Ogre::Vector2 const& b, Ogre::Vector2 const& c);
 
 private:
-    static const size_t MAX_TILES = 4096;       //!< 50 MB, about 26 km of track
+    static const size_t MAX_TILES = 4096;       //!< 80 MB, about 26 km of track
 
     /// A part of the map as a simple field to work on
     struct Area
@@ -140,6 +156,7 @@ private:
         int min_x = 0, min_z = 0, size_x = 0, size_z = 0;
         std::vector<float> heights;
         std::vector<float> dirt;
+        std::vector<float> solid;                //!< Heights without what is loose
         float& Height(int x, int z) { return heights[(z - min_z) * size_x + (x - min_x)]; }
         float& Dirt(int x, int z) { return dirt[(z - min_z) * size_x + (x - min_x)]; }
     };
@@ -147,6 +164,8 @@ private:
     static int64_t MakeKey(int x, int z) { return (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z); }
     bool Load(Ogre::Vector2 const& min, Ogre::Vector2 const& max);     //!< To `m_area`
     void Store();                                                      //!< What has changed
+    float GetDiggingDepth(float carried, float pressure, SoilProperties const& soil) const;
+    void LimitSlopes(std::vector<float>& field, float degrees) const;
     void Collapse(SoilProperties const& soil);                         //!< Walls which are too steep
     void RollOver(Roller const& roller, SoilProperties const& soil, float contact_length, float sinkage, float part, float max_step, float digging);
     float GetHeightOfPoint(int x, int z) const;
