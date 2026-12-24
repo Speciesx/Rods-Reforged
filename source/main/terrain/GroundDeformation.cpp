@@ -21,6 +21,7 @@
 #include "ApproxMath.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -31,6 +32,18 @@ static const float MAX_SINK_SPEED = 0.6f;   //!< Meters per second
 
 // ----------------------------------------------------------------------------
 // Soils
+
+/// Not just as a part of another one, like in "office". Also in file names: "pbr_ice.dds"
+static bool HasWord(std::string const& text, std::string const& word)
+{
+    auto is_letter = [&text](size_t pos) { return pos < text.size() && std::isalpha(static_cast<unsigned char>(text[pos])) != 0; };
+    for (size_t pos = text.find(word); pos != std::string::npos; pos = text.find(word, pos + 1))
+    {
+        if (!is_letter(pos + word.size()) && (pos == 0 || !is_letter(pos - 1)))
+            return true;
+    }
+    return false;
+}
 
 SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
 {
@@ -60,7 +73,7 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
     std::string lower_name = name;
     Ogre::StringUtil::toLowerCase(lower_name);
     SoilProperties soil;
-    is_known = lower_name == "ice" || lower_name == "hard";
+    is_known = lower_name == "hard" || HasWord(lower_name, "ice");
     if (is_known)
         return soil;
     for (Kind const& kind : KINDS)

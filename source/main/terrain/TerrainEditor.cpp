@@ -1614,15 +1614,17 @@ std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
         }
     }
 
-    // The usual ones: as many as OGRE's terrain material can hold next to 4 shadow maps (16 textures: 9 grounds, 2 with blend maps,
-    // 1 normal map). All with the same size: OGRE mixes up the sizes from the fifth layer on (TerrainSurface::updateParams()).
+    // OGRE's terrain material holds fewer of them next to 4 shadow maps (16 textures: 9 grounds, 2 with blend maps, 1 normal map), the last
+    // ones are left out. All with the same size: OGRE mixes up the sizes from the fifth layer on (TerrainSurface::updateParams()).
     // The physically based ones have two more textures each, see `TerrainPbrMaterial`.
+    static const size_t MAX_USUAL_GROUNDS = 9;
     const bool is_pbr = request.is_pbr;
     struct Ground { const char* name; float pbr_size; };
     std::vector<Ground> grounds = { { "grass", 4.f }, { "sand", 4.f }, { "rock", 4.f }, { "dirt", 4.f }, { "drygrass", 4.f },
-        { "forest", 6.f }, { "gravel", 6.f }, { "mud", 4.f }, { "snow", 4.f } }; // Meters per repetition
+        { "forest", 6.f }, { "gravel", 6.f }, { "snow", 4.f }, { "mud", 4.f }, { "ice", 6.f } }; // Meters per repetition
     const float usual_size = 8.f;
     std::stable_partition(grounds.begin(), grounds.end(), [&request](Ground const& g) { return request.ground == g.name; }); // The first one is everywhere
+    if (!is_pbr) { grounds.erase(grounds.begin() + MAX_USUAL_GROUNDS, grounds.end()); }
 
     bool ok = true;
     try

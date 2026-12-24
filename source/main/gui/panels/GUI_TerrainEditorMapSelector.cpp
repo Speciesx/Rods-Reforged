@@ -727,7 +727,8 @@ void TerrainEditorMapSelector::DrawGroundCards()
     const std::pair<const char*, std::string> grounds[] = { // Like in `TerrainEditor::CreateFlatMap()`
         { "grass", _LC("TerrainEditor", "Grass") }, { "sand", _LC("TerrainEditor", "Sand") }, { "rock", _LC("TerrainEditor", "Rock") },
         { "dirt", _LC("TerrainEditor", "Dirt") }, { "drygrass", _LC("TerrainEditor", "Dry grass") }, { "forest", _LC("TerrainEditor", "Leaves") },
-        { "gravel", _LC("TerrainEditor", "Gravel") }, { "mud", _LC("TerrainEditor", "Mud") }, { "snow", _LC("TerrainEditor", "Snow") } };
+        { "gravel", _LC("TerrainEditor", "Gravel") }, { "mud", _LC("TerrainEditor", "Mud") }, { "snow", _LC("TerrainEditor", "Snow") },
+        { "ice", _LC("TerrainEditor", "Ice") } };
     const float em = ImGui::GetFontSize();
     const int columns = static_cast<int>(std::size(grounds));
     const ImVec2 size(ColumnWidth(columns), em * 4.6f);
