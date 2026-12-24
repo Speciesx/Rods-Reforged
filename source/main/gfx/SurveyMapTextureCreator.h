@@ -41,6 +41,8 @@ protected:
     void preRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void postRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void createHydraxStandIn();
+    void createTreeSymbols();
+    void clearShadows();
     void hideMovingObjects(Ogre::SceneNode* node); //!< Whatever isn't part of the terrain, below this node
     void applyMapLighting();
     void restoreSceneLighting();
@@ -56,6 +58,10 @@ protected:
     Ogre::ManualObject* mWaterPlane = nullptr;
     Ogre::MaterialPtr mWaterPlaneMat;
     bool mHydraxWasVisible = false;
+
+    // The vegetation is only loaded around the player. On the map, each tree is a disc instead.
+    Ogre::ManualObject* mTrees = nullptr;
+    Ogre::MaterialPtr mTreeMaterials[2]; //!< Edge and middle
 
     std::vector<Ogre::MovableObject*> mHiddenObjects; //!< While the map is rendered: vehicles, characters, particles...
 

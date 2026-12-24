@@ -331,6 +331,25 @@ void TreeLoader2D::loadPage(PageInfo &page)
 	}
 }
 
+std::vector<TreeLoader2D::PreparedTree> TreeLoader2D::calculateAllTrees()
+{
+	std::vector<PreparedTree> all;
+	for (int z = 0; z < pageGridZ; z++){
+		for (int x = 0; x < pageGridX; x++){
+			PageInfo page;
+			page.xIndex = x + (int)Math::Floor(gridBounds.left / pageSize);
+			page.zIndex = z + (int)Math::Floor(gridBounds.top / pageSize);
+			page.bounds.left = gridBounds.left + x * pageSize;
+			page.bounds.top = gridBounds.top + z * pageSize;
+			page.bounds.right = page.bounds.left + pageSize;
+			page.bounds.bottom = page.bounds.top + pageSize;
+			const std::vector<PreparedTree> trees = calculateTrees(page);
+			all.insert(all.end(), trees.begin(), trees.end());
+		}
+	}
+	return all;
+}
+
 std::vector<TreeLoader2D::PreparedTree> TreeLoader2D::calculateTrees(PageInfo page)
 {
 	std::vector<PreparedTree> trees;

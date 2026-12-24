@@ -49,15 +49,20 @@ SurveyMapTextureCreator::~SurveyMapTextureCreator()
         mRttTex->removeAllViewports();
     if (mCamera)
         App::GetGfxScene()->GetSceneManager()->destroyCamera(mCamera);
-    if (mWaterPlane)
+    for (Ogre::ManualObject* object : { mWaterPlane, mTrees })
     {
-        Ogre::SceneNode* node = mWaterPlane->getParentSceneNode();
-        App::GetGfxScene()->GetSceneManager()->destroyManualObject(mWaterPlane);
+        if (!object)
+            continue;
+        Ogre::SceneNode* node = object->getParentSceneNode();
+        App::GetGfxScene()->GetSceneManager()->destroyManualObject(object);
         if (node)
             App::GetGfxScene()->GetSceneManager()->destroySceneNode(node);
     }
-    if (mWaterPlaneMat)
-        Ogre::MaterialManager::getSingleton().remove(mWaterPlaneMat);
+    for (Ogre::MaterialPtr const& material : { mWaterPlaneMat, mTreeMaterials[0], mTreeMaterials[1] })
+    {
+        if (material)
+            Ogre::MaterialManager::getSingleton().remove(material);
+    }
     if (mMapLight)
     {
         Ogre::SceneNode* node = mMapLight->getParentSceneNode();
@@ -113,6 +118,7 @@ bool SurveyMapTextureCreator::init(int res, int fsaa)
     mViewport->setSkiesEnabled(false);
 
     this->createHydraxStandIn();
+    this->createTreeSymbols();
 
     // Neutral daylight for the map, from above and slightly from the side so the relief shows
     mMapLight = App::GetGfxScene()->GetSceneManager()->createLight("MapRttLight-" + TOSTRING(counter));
@@ -174,22 +180,95 @@ void SurveyMapTextureCreator::restoreSceneLighting()
     sm->setFog(mSavedFogMode, mSavedFogColour, mSavedFogDensity, mSavedFogStart, mSavedFogEnd);
 }
 
+/// Unshaded: self-illumination only, so it looks the same on every render system
+static Ogre::MaterialPtr CreateFlatMaterial(std::string const& name, Ogre::ColourValue const& colour)
+{
+    Ogre::MaterialPtr material = Ogre::MaterialManager::getSingleton().create(name, Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+    Ogre::Pass* pass = material->getTechnique(0)->getPass(0);
+    pass->setLightingEnabled(true);
+    pass->setAmbient(Ogre::ColourValue::Black);
+    pass->setDiffuse(Ogre::ColourValue::Black);
+    pass->setSpecular(Ogre::ColourValue::Black);
+    pass->setSelfIllumination(colour);
+    return material;
+}
+
+void SurveyMapTextureCreator::createTreeSymbols()
+{
+    static const int NUM_CORNERS = 8;
+
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    if (!objects)
+        return;
+    const std::vector<TerrainObjectManager::TreeCrown> crowns = objects->GetTreeCrowns();
+    if (crowns.empty())
+        return;
+
+    mTreeMaterials[0] = CreateFlatMaterial("MapRttTreeEdge-" + TOSTRING(counter), Ogre::ColourValue(0.09f, 0.16f, 0.06f));
+    mTreeMaterials[1] = CreateFlatMaterial("MapRttTreeMiddle-" + TOSTRING(counter), Ogre::ColourValue(0.16f, 0.27f, 0.10f));
+
+    Ogre::SceneManager* scm = App::GetGfxScene()->GetSceneManager();
+    mTrees = scm->createManualObject("MapRttTrees-" + TOSTRING(counter));
+    for (int part = 0; part < 2; part++)
+    {
+        const float size = (part == 0) ? 1.f : 0.6f;
+        const float shift = (part == 0) ? 0.f : -0.2f; // Towards the light of the map
+        const float lift = (part == 0) ? 0.f : 0.2f;
+        mTrees->estimateVertexCount(crowns.size() * NUM_CORNERS);
+        mTrees->estimateIndexCount(crowns.size() * (NUM_CORNERS - 2) * 3);
+        mTrees->begin(mTreeMaterials[part]->getName(), Ogre::RenderOperation::OT_TRIANGLE_LIST, mTreeMaterials[part]->getGroup());
+        Ogre::uint32 first = 0;
+        for (TerrainObjectManager::TreeCrown const& crown : crowns)
+        {
+            const float y = std::min(crown.top.y, mTerrainHeight - 5.f) + lift; // Below the camera
+            for (int i = 0; i < NUM_CORNERS; i++)
+            {
+                const float angle = Ogre::Math::TWO_PI * i / NUM_CORNERS;
+                mTrees->position(crown.top.x + crown.radius * (std::cos(angle) * size + shift), y,
+                    crown.top.z + crown.radius * (-std::sin(angle) * size + shift));
+                mTrees->normal(Ogre::Vector3::UNIT_Y);
+            }
+            for (int i = 2; i < NUM_CORNERS; i++)
+            {
+                mTrees->triangle(first, first + i - 1, first + i);
+            }
+            first += NUM_CORNERS;
+        }
+        mTrees->end();
+    }
+    mTrees->setCastShadows(false);
+    mTrees->setVisible(false); // only while the map is rendered
+    scm->getRootSceneNode()->createChildSceneNode()->attachObject(mTrees);
+}
+
+/// No shadows are rendered for the map, but the materials still look at the shadow maps: the ones of the player's last picture
+/// would show up. The next picture renders them again.
+void SurveyMapTextureCreator::clearShadows()
+{
+    Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
+    if (!sm->isShadowTechniqueTextureBased())
+        return;
+
+    Ogre::RenderSystem* render_system = Ogre::Root::getSingleton().getRenderSystem();
+    for (size_t i = 0; i < sm->getShadowTextureConfigList().size(); i++)
+    {
+        Ogre::RenderTarget* target = sm->getShadowTexture(i)->getBuffer()->getRenderTarget();
+        if (target->getNumViewports() == 0)
+            continue;
+        render_system->_setViewport(target->getViewport(0));
+        render_system->clearFrameBuffer(Ogre::FBT_COLOUR | Ogre::FBT_DEPTH, Ogre::ColourValue::White, 1.f);
+    }
+}
+
 void SurveyMapTextureCreator::createHydraxStandIn()
 {
     HydraxWater* hydrax = App::GetGameContext()->GetTerrain()->getHydraxManager();
     if (!hydrax || !hydrax->GetHydrax())
         return;
 
-    // Flat, unshaded plane in the Hydrax water colour (self-illumination only, so it looks the same on every render system)
+    // Flat, unshaded plane in the Hydrax water colour
     const Ogre::Vector3 col = hydrax->GetHydrax()->getWaterColor();
-    mWaterPlaneMat = Ogre::MaterialManager::getSingleton().create("MapRttWaterMat-" + TOSTRING(counter),
-        Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-    Ogre::Pass* pass = mWaterPlaneMat->getTechnique(0)->getPass(0);
-    pass->setLightingEnabled(true);
-    pass->setAmbient(Ogre::ColourValue::Black);
-    pass->setDiffuse(Ogre::ColourValue::Black);
-    pass->setSpecular(Ogre::ColourValue::Black);
-    pass->setSelfIllumination(Ogre::ColourValue(col.x, col.y, col.z));
+    mWaterPlaneMat = CreateFlatMaterial("MapRttWaterMat-" + TOSTRING(counter), Ogre::ColourValue(col.x, col.y, col.z));
 
     const Ogre::Vector3 size = App::GetGameContext()->GetTerrain()->getMaxTerrainSize();
     const float margin = std::max(size.x, size.z); // also covers the sea around the terrain
@@ -248,8 +327,12 @@ void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt
 {
     this->hideMovingObjects(App::GetGfxScene()->GetSceneManager()->getRootSceneNode());
     this->applyMapLighting();
+    this->clearShadows();
+    if (mTrees)
+        mTrees->setVisible(true);
 
-    // Trees/grass (PagedGeometry) face the camera - seen from straight above they are stretched into long streaks
+    // Trees/grass (PagedGeometry) face the camera - seen from straight above they are stretched into long streaks.
+    // See `createTreeSymbols()`
     if (App::GetGameContext()->GetTerrain()->getObjectManager())
         App::GetGameContext()->GetTerrain()->getObjectManager()->SetPagedGeometryAttached(false);
 
@@ -281,6 +364,8 @@ void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt
 void SurveyMapTextureCreator::postRenderTargetUpdate(const RenderTargetEvent &evt)
 {
     this->restoreSceneLighting();
+    if (mTrees)
+        mTrees->setVisible(false);
     for (MovableObject* object : mHiddenObjects)
     {
         object->setVisible(true);

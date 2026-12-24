@@ -141,6 +141,13 @@ public:
     /// Roads and objects, without vegetation. For cameras which should see nothing else.
     void QueueStaticObjects(Ogre::Camera* camera, Ogre::RenderQueue* queue);
 
+    struct TreeCrown
+    {
+        Ogre::Vector3 top;
+        float         radius;
+    };
+    std::vector<TreeCrown> GetTreeCrowns(); //!< Of all trees, for the survey map
+
 protected:
 
     struct AnimatedObject
@@ -209,6 +216,7 @@ protected:
     std::map<std::tuple<int, bool, std::string>, StaticBatch> m_static_batches;
 
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
+    std::vector<Forests::TreeLoader2D*>  m_tree_loaders; //!< Page loaders of those in `m_paged_geometry` with trees
     std::vector<Forests::PagedGeometry*> m_map_vegetation; //!< Also in `m_paged_geometry`: grass and trees spread by density maps
 
     struct TreeRanges

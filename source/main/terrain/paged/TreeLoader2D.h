@@ -238,7 +238,6 @@ public:
 	void preparePage(const PageInfo &page) override;
 	void discardPreparedPage() override;
 
-private:
 	struct PreparedTree
 	{
 		Ogre::Entity *entity;
@@ -247,6 +246,10 @@ private:
 		Ogre::Real scale;
 		Ogre::ColourValue color;
 	};
+	/** \brief All trees at once, near or not, without those left out by the exclusion function */
+	std::vector<PreparedTree> calculateAllTrees();
+
+private:
 	std::vector<PreparedTree> calculateTrees(PageInfo page);
 
 	std::vector<PreparedTree> preparedTrees; //!< See preparePage()

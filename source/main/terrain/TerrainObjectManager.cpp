@@ -452,6 +452,7 @@ void TerrainObjectManager::ProcessTree(
         }
     }
     m_paged_geometry.push_back(geom);
+    m_tree_loaders.push_back(treeLoader);
     m_map_vegetation.push_back(geom);
 
 }
@@ -1914,6 +1915,22 @@ void TerrainObjectManager::CreatePaintedVegetation()
     m_painted_tree_loader->setHeightFunction(&getTerrainHeight);
     m_painted_vegetation->setPageLoader(m_painted_tree_loader);
     m_paged_geometry.push_back(m_painted_vegetation);
+    m_tree_loaders.push_back(m_painted_tree_loader);
+}
+
+std::vector<TerrainObjectManager::TreeCrown> TerrainObjectManager::GetTreeCrowns()
+{
+    std::vector<TreeCrown> crowns;
+    for (TreeLoader2D* loader : m_tree_loaders)
+    {
+        for (TreeLoader2D::PreparedTree const& tree : loader->calculateAllTrees())
+        {
+            Ogre::AxisAlignedBox const& box = tree.entity->getMesh()->getBounds();
+            const Vector3 half_size = box.getHalfSize() * tree.scale;
+            crowns.push_back({ tree.position + Vector3::UNIT_Y * box.getMaximum().y * tree.scale, 0.5f * (half_size.x + half_size.z) });
+        }
+    }
+    return crowns;
 }
 
 Ogre::Entity* TerrainObjectManager::FetchTreeEntity(std::string const& mesh)
