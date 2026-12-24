@@ -171,7 +171,7 @@ void TerrainSculptor::ApplyChanges(std::vector<Change> const& changes)
     if (changes.empty())
         return;
 
-    m_ground_changed = m_unsaved_heights = true;
+    m_unsaved_heights = true;
     for (Change const& change : changes)
     {
         const Ogre::Rect vertex(change.x, change.y, change.x + 1, change.y + 1);
@@ -228,6 +228,7 @@ std::vector<TerrainSculptor::PageEdit> TerrainSculptor::FinishEdit()
             edit.after.insert(edit.after.end(), current + y * size + edit.rect.left, current + y * size + edit.rect.right);
         }
         edit.page->update(); // Normals, light map and composite map
+        this->AddChangedArea(edit);
         edits.push_back(std::move(edit));
     }
     m_stroke_rects.clear();
@@ -540,6 +541,13 @@ void TerrainSculptor::FitToRoad(std::vector<RoadBed> const& road, std::vector<Ro
     this->FinishEdit();
 }
 
+void TerrainSculptor::AddChangedArea(PageEdit const& edit)
+{
+    const PageGrid grid(edit.page);
+    // The ground slopes up to the next vertices, which didn't change
+    m_changed_areas.push_back({ grid.WorldX(edit.rect.left - 1), grid.WorldZ(edit.rect.bottom), grid.WorldX(edit.rect.right), grid.WorldZ(edit.rect.top - 1) });
+}
+
 void TerrainSculptor::WritePage(PageEdit const& edit, std::vector<float> const& heights)
 {
     size_t i = 0;
@@ -550,7 +558,8 @@ void TerrainSculptor::WritePage(PageEdit const& edit, std::vector<float> const& 
             edit.page->setHeightAtPoint(x, y, heights[i++]);
         }
     }
-    m_ground_changed = m_unsaved_heights = true;
+    m_unsaved_heights = true;
+    this->AddChangedArea(edit);
     edit.page->update();
     App::GetGameContext()->GetTerrain()->getGeometryManager()->NotifyHeightsEdited();
 }

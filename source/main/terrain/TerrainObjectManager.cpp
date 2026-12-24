@@ -1990,22 +1990,35 @@ void TerrainObjectManager::RemovePaintedTree(int id)
     m_painted_trees.erase(found);
 }
 
-void TerrainObjectManager::ReloadVegetation()
+void TerrainObjectManager::ReloadVegetation(std::vector<RoadFootprint::Area> const& areas)
 {
+    static const float MARGIN = 5.f; // Grass and trees reach beyond their place
+
+    if (areas.empty())
+        return;
+
     this->ClearRoads(); // A road may have been above or below the ground before
-    for (Forests::PagedGeometry* geom : m_paged_geometry)
+    for (RoadFootprint::Area const& area : areas)
     {
-        geom->reloadGeometry();
+        for (Forests::PagedGeometry* geom : m_paged_geometry)
+        {
+            geom->reloadGeometryPages(TBounds(area.min_x - MARGIN, area.min_z - MARGIN, area.max_x + MARGIN, area.max_z + MARGIN));
+        }
     }
 
     // Collision of the painted trees follows the ground
     std::map<int, PaintedTree> trees = m_painted_trees;
     for (auto const& pair : trees)
     {
-        if (!pair.second.collision_tris.empty())
+        TObjTreeInstance const& tree = pair.second.def;
+        const bool is_on_changed_ground = std::any_of(areas.begin(), areas.end(), [&tree](RoadFootprint::Area const& area)
+        {
+            return tree.x >= area.min_x && tree.x <= area.max_x && tree.z >= area.min_z && tree.z <= area.max_z;
+        });
+        if (is_on_changed_ground && !pair.second.collision_tris.empty())
         {
             this->RemovePaintedTree(pair.first);
-            this->AddPaintedTree(pair.second.def, pair.first);
+            this->AddPaintedTree(tree, pair.first);
         }
     }
 }

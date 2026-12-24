@@ -99,7 +99,8 @@ public:
     void           RemovePaintedTree(int id);
     std::map<int, PaintedTree> const& GetPaintedTrees() const { return m_painted_trees; }
     Ogre::Entity*  GetTreeEntity(std::string const& mesh) const; //!< What all painted trees with this mesh are made from; null if they aren't shown
-    void           ReloadVegetation();   //!< Trees and grass take their height from the ground when (re)built
+    /// Trees and grass take their height from the ground when (re)built. `areas`: where it changed
+    void           ReloadVegetation(std::vector<RoadFootprint::Area> const& areas);
     /// @}
     void           SetPagedGeometryAttached(bool attached); //!< Survey map: render the terrain without trees/grass
     void           SpawnSinglePredefinedActor(TerrainEditorObjectPtr const& object);

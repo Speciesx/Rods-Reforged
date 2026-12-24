@@ -279,10 +279,7 @@ void TerrainEditor::Leave()
     m_was_mouse_down = false;
 
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
-    if (m_sculptor->TakeGroundChange())
-    {
-        objects->ReloadVegetation();
-    }
+    objects->ReloadVegetation(m_sculptor->TakeChangedAreas());
     objects->RefreshMovedObjects();
 
     if (m_history->GetStateId() != m_survey_map_state)
@@ -491,10 +488,14 @@ void TerrainEditor::UpdateInputEvents(float dt)
     this->HandleRequests(); // From the GUI and keyboard
 
     // Rebuilding the vegetation is too slow to do while the ground is being shaped
-    if (!m_is_stroke_held && m_sculptor->TakeGroundChange())
+    if (!m_is_stroke_held)
     {
-        App::GetGameContext()->GetTerrain()->getProceduralManager()->updateJunctions();
-        App::GetGameContext()->GetTerrain()->getObjectManager()->ReloadVegetation();
+        const std::vector<RoadFootprint::Area> changed_areas = m_sculptor->TakeChangedAreas();
+        if (!changed_areas.empty())
+        {
+            App::GetGameContext()->GetTerrain()->getProceduralManager()->updateJunctions();
+            App::GetGameContext()->GetTerrain()->getObjectManager()->ReloadVegetation(changed_areas);
+        }
     }
 
     if (this->GetActiveTool())

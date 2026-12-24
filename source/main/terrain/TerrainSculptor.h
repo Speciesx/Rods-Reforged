@@ -23,6 +23,8 @@
 
 #include "TerrainEditorTool.h"
 
+#include "RoadFootprint.h"
+
 #include <Terrain/OgreTerrain.h>
 
 #include <functional>
@@ -91,8 +93,8 @@ public:
 
     void MarkSaved() { m_unsaved_heights = false; }
     bool HasUnsavedHeights() const { return m_unsaved_heights; }
-    /// True once after the ground changed; trees and grass then need to be rebuilt
-    bool TakeGroundChange() { const bool changed = m_ground_changed; m_ground_changed = false; return changed; }
+    /// Where the ground changed since the last call; trees and grass need to be rebuilt there
+    std::vector<RoadFootprint::Area> TakeChangedAreas() { return std::exchange(m_changed_areas, {}); }
 
 private:
     struct PageEdit
@@ -111,6 +113,7 @@ private:
     static void LiftActorsAboveGround(std::vector<PageEdit> const& edits, bool undone);
     static float GetGroundChange(std::vector<PageEdit> const& edits, bool undone, float world_x, float world_z);
     std::vector<PageEdit> FinishEdit(); //!< Makes the undo step
+    void AddChangedArea(PageEdit const& edit);
     static void MoveObjectsWithGround(std::vector<PageEdit> const& edits, bool undone);
 
     typedef std::map<Ogre::Terrain*, std::vector<float>> PageHeightsMap;
@@ -118,7 +121,7 @@ private:
     PageHeightsMap                       m_stroke_heights; //!< Pages as they were when the current stroke began
     std::map<Ogre::Terrain*, Ogre::Rect> m_stroke_rects;
     bool                                 m_stroke_active = false;
-    bool                                 m_ground_changed = false;
+    std::vector<RoadFootprint::Area>     m_changed_areas;
     bool                                 m_unsaved_heights = false;
     float                                m_flatten_height = 0.f;
 };
