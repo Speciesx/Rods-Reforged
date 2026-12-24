@@ -28,6 +28,7 @@
 #include "ContentManager.h"
 #include "Language.h"
 #include "GfxScene.h"
+#include "GroundPatches.h"
 #include "LightReach.h"
 #include "LightSelection.h"
 #include "GUIManager.h"
@@ -244,6 +245,44 @@ Ogre::Vector3 TerrainGeometryManager::getNormalAt(float x, float y, float z)
     return normal;
 }
 
+void TerrainGeometryManager::GetSoilOfLayers(Ogre::Vector3 const& position, SoilProperties& soil)
+{
+    Ogre::Terrain* terrain = m_ogre_terrain_group->getTerrain(0, 0);
+    if (terrain == nullptr || terrain->getLayerCount() == 0)
+        return;
+
+    // Each layer covers those below it
+    const float u = Math::Clamp((position.x - mBase - mPos.x) / ((mSize - 1) * mScale), 0.f, 1.f);
+    const float v = 1.f - Math::Clamp((position.z + mBase - mPos.z) / ((mSize - 1) * -mScale), 0.f, 1.f);
+    int layer_on_top = 0;
+    float best = 0.f;
+    float rest = 1.f;
+    for (int layer = terrain->getLayerCount() - 1; layer >= 0; layer--)
+    {
+        float coverage = 1.f;
+        if (layer > 0)
+        {
+            TerrainLayerBlendMap* blend_map = terrain->getLayerBlendMap(static_cast<uint8>(layer));
+            size_t x = 0, y = 0;
+            blend_map->convertUVToImageSpace(u, v, &x, &y);
+            coverage = Math::Clamp(blend_map->getBlendValue(static_cast<uint32>(x), static_cast<uint32>(y)), 0.f, 1.f);
+        }
+        if (rest * coverage > best)
+        {
+            best = rest * coverage;
+            layer_on_top = layer;
+        }
+        rest *= 1.f - coverage;
+    }
+
+    bool is_known = false;
+    const SoilProperties soil_of_layer = SoilProperties::FromName(terrain->getLayerTextureName(static_cast<uint8>(layer_on_top), 0), is_known);
+    if (is_known)
+    {
+        soil = soil_of_layer;
+    }
+}
+
 bool TerrainGeometryManager::InitTerrain(std::string otc_filename)
 {
     OTCParser otc_parser;
@@ -387,6 +426,7 @@ void TerrainGeometryManager::NotifyHeightsEdited()
         mMaxHeight = *std::max_element(static_cast<float const*>(mHeightData), data_end);
         mMinHeight = *std::min_element(static_cast<float const*>(mHeightData), data_end);
     }
+    terrainManager->NotifyHeightsEdited();
 }
 
 void TerrainGeometryManager::updateLightMap(bool synchronous)
@@ -514,6 +554,7 @@ void TerrainGeometryManager::configureTerrainDefaults()
         Ogre::RTShader::RenderState* render_state = static_cast<TerrainMaterialGeneratorA*>(terrainOptions->getDefaultMaterialGenerator().get())->getMainRenderState();
         render_state->setLightCount(std::max(16, LightSelection::GetMaxLights())); // 16 fit on Direct3D 9, too
         LightReach::AddShaderStage(render_state);
+        GroundPatches::AddShaderStage(render_state);
 
         // The terrain has its own shadow receiver stage - same filter as for the other materials
         Ogre::RTShader::SubRenderState* shadow_srs = render_state->getSubRenderState(Ogre::RTShader::SRS_SHADOW_MAPPING);

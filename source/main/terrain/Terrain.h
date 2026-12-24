@@ -27,6 +27,7 @@
 #include "RefCountingObject.h"
 #include "SimConstants.h"
 #include "SurveyMapEntity.h"
+#include "GroundDeformation.h"
 #include "TerrainEditor.h"
 #include "Wavefield.h"
 
@@ -85,6 +86,7 @@ public:
     Collisions*             GetCollisions()               { return m_collisions; }
     Wavefield*              getWater()                    { return m_wavefield.get(); }
     IGfxWater*              getGfxWater()                 { return m_gfx_water.get(); }
+    GroundDeformation*      GetGroundDeformation()        { return m_ground_deformation.get(); } //!< `nullptr` if the map or render system can't show it
     /// @}
 
     /// @name Visuals
@@ -100,9 +102,17 @@ public:
     /// Terrain materials are generated for the scene's fog mode: when the mode changed (weather settings, diving
     /// on a map without fog), they are generated again. RTSS does this for the other materials by itself.
     void                    UpdateFogMode();
+    void                    UpdateGround(Ogre::Vector3 const& camera_position); //!< The picture of the tracks
     void                    SetWater(bool has_water, float height); //!< Adds, removes or moves the water; it may still be switched off in the settings
     float                   getGravity() const            { return m_cur_gravity; }
     Ogre::Vector3           GetNormalAt(float x, float y, float z);
+    /// Vehicles leave tracks (`sim_ground_deformation`). If switched off, those below vehicles stay until they have left.
+    bool                    IsGroundSoft() const;
+    SoilProperties          GetSoilAt(Ogre::Vector3 const& position, bool is_under_roof, ground_model_t const*& out_model); //!< As wet as it is now
+    float                   GetHeightOfTracks(float x, float z);  //!< Like `getHeightAt()`, but also below the ground of the map
+    Ogre::Vector3           GetNormalOfTracks(float x, float z);
+    void                    NotifyHeightsEdited();                //!< By the terrain editor
+    void                    CleanUpGround(std::vector<Ogre::AxisAlignedBox> const& vehicles); //!< While the physics doesn't run
     Ogre::Vector3           getMaxTerrainSize();
     Ogre::AxisAlignedBox    getTerrainCollisionAAB();
     /// @}
@@ -136,6 +146,8 @@ private:
     /// Hydrax renders the terrain into its depth map through a technique in the terrain materials
     void addHydraxDepthTechniques();
     void removeHydraxDepthTechniques();
+    void regenerateMaterials();
+    bool isGroundDeformationWanted() const;
     void loadTerrainObjects();
 
     // Managers
@@ -146,6 +158,8 @@ private:
     std::unique_ptr<Wavefield> m_wavefield;
     TerrainEditor           m_terrain_editor;
     Collisions*             m_collisions = nullptr;
+    std::unique_ptr<GroundPatches>     m_ground_patches;
+    std::unique_ptr<GroundDeformation> m_ground_deformation;
     RTSSManager*            m_rtss_manager = nullptr;
     SkyXManager*            SkyX_manager = nullptr;
     HydraxWater*            m_hydrax_water = nullptr;

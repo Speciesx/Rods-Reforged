@@ -2,6 +2,9 @@
 //
 // Puddles and reflections, shared by the physically based ground and wet surfaces. Needs OgreUnifiedShader.h.
 
+#ifndef RORLIB_WATER
+#define RORLIB_WATER
+
 #define MAX_HIGHLIGHT 5.0   // Of the sun in water: it may shine, but not turn whole puddles white
 #define SHELTER_PIXELS 1024.0 // See `RainShelter`
 #define SNOW_COLOUR vec3(0.88, 0.91, 0.95)
@@ -120,6 +123,15 @@ vec3 RoR_SnowTrack(in sampler2D snowTracks, in f32vec4 area, in float depth, in 
     return vec3(RoR_TrackAt(snowTracks, area, p), dx * depth / (2.0 * e), dz * depth / (2.0 * e)) * near;
 }
 
+// The same where the shape is real, see RoRLib_Ground.glsl. `height`: meters, of the untouched snow
+vec3 RoR_SnowShape(in sampler2D snowTracks, in f32vec4 area, in float height, in f32vec2 pos)
+{
+    float e = 0.1; // One point of the map
+    float dx = RoR_TrackAt(snowTracks, area, pos + vec2(e, 0.0)) - RoR_TrackAt(snowTracks, area, pos - vec2(e, 0.0));
+    float dz = RoR_TrackAt(snowTracks, area, pos + vec2(0.0, e)) - RoR_TrackAt(snowTracks, area, pos - vec2(0.0, e));
+    return vec3(RoR_TrackAt(snowTracks, area, pos), dx * height / (2.0 * e), dz * height / (2.0 * e));
+}
+
 // Pressed snow is thinner and darker
 vec3 RoR_SnowColour(in float pressed)
 {
@@ -171,3 +183,5 @@ vec3 RoR_Highlight(in f32vec3 normal, in f32vec3 view, in f32vec3 light, in floa
     vec3 fresnel = f0 + (vec3_splat(1.0) - f0) * pow(1.0 - LoH, 5.0);
     return fresnel * min(a2 / (d * d) * shadowing, MAX_HIGHLIGHT);
 }
+
+#endif

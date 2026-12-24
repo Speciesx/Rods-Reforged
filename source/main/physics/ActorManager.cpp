@@ -1365,6 +1365,7 @@ void ActorManager::UpdateActors(ActorPtr player_actor)
             }
         }
         actor->m_weather.Update(*actor.GetRef(), dt);
+        actor->m_ground.Update(*actor.GetRef(), actor->m_weather.IsUnderRoof());
         if (App::mp_state->getEnum<MpState>() == RoR::MpState::CONNECTED)
         {
             // FIXME: Hidden actors must also be updated to workaround a glitch, see https://github.com/RigsOfRods/rigs-of-rods/issues/2911
@@ -1374,6 +1375,13 @@ void ActorManager::UpdateActors(ActorPtr player_actor)
                 actor->sendStreamData();
         }
     }
+
+    std::vector<Ogre::AxisAlignedBox> vehicles;
+    for (ActorPtr& actor: m_actors)
+    {
+        vehicles.push_back(actor->ar_bounding_box);
+    }
+    App::GetGameContext()->GetTerrain()->CleanUpGround(vehicles);
 
     if (player_actor != nullptr)
     {

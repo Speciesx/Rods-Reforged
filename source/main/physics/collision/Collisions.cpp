@@ -217,6 +217,14 @@ int Collisions::loadGroundModelsConfigFile(Ogre::String filename)
 }
 
 
+/// Ground nobody knows is like that of maps without land use
+static SoilProperties GetDefaultSoil(std::string const& name)
+{
+    bool is_known = false;
+    const SoilProperties soil = SoilProperties::FromName(name, is_known);
+    return is_known ? soil : SoilProperties::FromName("gravel", is_known);
+}
+
 void Collisions::parseGroundConfig(Ogre::ConfigFile *cfg, String groundModel)
 {
     Ogre::ConfigFile::SectionIterator seci = cfg->getSectionIterator();
@@ -260,7 +268,7 @@ void Collisions::parseGroundConfig(Ogre::ConfigFile *cfg, String groundModel)
                     ground_models[secName].fx_particle_timedelta = 1;
                     ground_models[secName].fx_particle_ttl = 2;
                     strncpy(ground_models[secName].name, secName.c_str(), 255);
-
+                    ground_models[secName].soil = GetDefaultSoil(secName);
                 }
 
                 if (kname == "adhesion velocity") ground_models[secName].va = StringConverter::parseReal(kvalue);
@@ -273,6 +281,11 @@ void Collisions::parseGroundConfig(Ogre::ConfigFile *cfg, String groundModel)
                 else if (kname == "base") strncpy(ground_models[secName].basename, kvalue.c_str(), 255);
                 else if (kname == "fx_type")
                 {
+                    bool is_known = false;
+                    SoilProperties::FromName(secName, is_known);
+                    if (kvalue == "HARD" && !is_known)
+                        ground_models[secName].soil = SoilProperties();
+
                     if (kvalue == "PARTICLE")
                         ground_models[secName].fx_type = FX_PARTICLE;
                     else if (kvalue == "HARD")
@@ -298,6 +311,11 @@ void Collisions::parseGroundConfig(Ogre::ConfigFile *cfg, String groundModel)
                 else if (kname == "flow behavior index") ground_models[secName].flow_behavior_index = StringConverter::parseReal(kvalue);
                 else if (kname == "solid ground level") ground_models[secName].solid_ground_level = StringConverter::parseReal(kvalue);
                 else if (kname == "drag anisotropy") ground_models[secName].drag_anisotropy = StringConverter::parseReal(kvalue);
+                // "soil" comes before the others, the settings are sorted
+                else if (kname == "soil") ground_models[secName].soil = GetDefaultSoil(kvalue);
+                else if (kname == "soil depth") ground_models[secName].soil.max_depth = Math::Clamp(StringConverter::parseReal(kvalue), 0.f, 0.6f);
+                else if (kname == "soil stiffness") ground_models[secName].soil.stiffness = std::max(StringConverter::parseReal(kvalue), 1.f);
+                else if (kname == "soil only if wet") ground_models[secName].soil.is_wet_only = StringConverter::parseBool(kvalue);
 
             }
         }
@@ -380,6 +398,13 @@ ground_model_t *Collisions::getGroundModelByString(const String name)
         return 0;
 
     return &ground_models[name];
+}
+
+ground_model_t* Collisions::getGroundModelAt(float x, float z)
+{
+    ground_model_t* gm = landuse ? landuse->getGroundModelAt(x, z) : nullptr;
+    // when landuse fails or we don't have it, use the default value
+    return (gm != nullptr) ? gm : defaultgroundgm;
 }
 
 unsigned int Collisions::hashfunc(unsigned int cellid)
@@ -1290,13 +1315,25 @@ bool Collisions::isInside(Ogre::Vector3 pos, collision_box_t *cbox, float border
 
 bool Collisions::groundCollision(node_t *node, float dt, WeatherGrip const& grip)
 {
-    Real v = App::GetGameContext()->GetTerrain()->getHeightAt(node->AbsPosition.x, node->AbsPosition.z);
+    TerrainPtr const& terrain = App::GetGameContext()->GetTerrain();
+    Real v = terrain->getHeightAt(node->AbsPosition.x, node->AbsPosition.z);
     if (v > node->AbsPosition.y)
     {
-        ground_model_t* ogm = landuse ? landuse->getGroundModelAt(node->AbsPosition.x, node->AbsPosition.z) : nullptr;
-        // when landuse fails or we don't have it, use the default value
-        if (!ogm) ogm = defaultgroundgm;
-        Ogre::Vector3 normal = App::GetGameContext()->GetTerrain()->GetNormalAt(node->AbsPosition.x, v, node->AbsPosition.z);
+        ground_model_t* ogm = this->getGroundModelAt(node->AbsPosition.x, node->AbsPosition.z);
+        Ogre::Vector3 normal;
+        GroundDeformation const* deformation = terrain->GetGroundDeformation();
+        if (deformation != nullptr && deformation->IsTouched(node->AbsPosition.x, node->AbsPosition.z)
+            && ogm->solid_ground_level == 0.f) // Liquid ground lets the node sink in by itself
+        {
+            v -= deformation->GetDepth(node->AbsPosition.x, node->AbsPosition.z);
+            if (v <= node->AbsPosition.y)
+                return false;
+            normal = terrain->GetNormalOfTracks(node->AbsPosition.x, node->AbsPosition.z);
+        }
+        else
+        {
+            normal = terrain->GetNormalAt(node->AbsPosition.x, v, node->AbsPosition.z);
+        }
         node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - node->AbsPosition.y, GetGrip(grip, ogm));
         node->nd_last_collision_gm = ogm;
         return true;

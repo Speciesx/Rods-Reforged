@@ -118,6 +118,7 @@ CVar* sim_editor_pbr_ground;
 CVar* sim_editor_view_distance;
 CVar* sim_weather_grip;
 CVar* sim_snow_height;
+CVar* sim_ground_deformation;
 
 // Multiplayer
 CVar* mp_state;

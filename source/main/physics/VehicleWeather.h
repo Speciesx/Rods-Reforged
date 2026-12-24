@@ -57,6 +57,7 @@ public:
     /// Resistance of the snow in front of a wheel, as a part of the load on it. Only on the terrain itself, roads count as cleared.
     float GetSnowResistance(int wheel) const { return (wheel < static_cast<int>(m_wheel_contacts.size())) ? m_wheel_contacts[wheel].resistance : 0.f; }
     GroundCover GetGroundCover() const { return m_ground_cover; } //!< Below the vehicle
+    bool IsUnderRoof() const { return m_is_under_roof; }
     float GetSnow() const { return m_snow; } //!< On the vehicle, 0 - 1. See `SnowCover`
 
 private:

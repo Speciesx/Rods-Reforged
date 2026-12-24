@@ -21,6 +21,7 @@
 #include "Application.h"
 #include "ContentManager.h"
 #include "GameContext.h"
+#include "GroundPatches.h"
 #include "LightReach.h"
 #include "RainShelter.h"
 #include "SkyLight.h"
@@ -95,6 +96,9 @@ public:
             add_unit(sky->GetSnowTracks().GetTexture())->setSampler(repeating);
             m_has_sky = true;
         }
+        SceneManager* scene_manager = m_terrain->getSceneManager();
+        m_has_ground_patches = m_ground.AddTexture(dst_pass, scene_manager->isShadowTechniqueTextureBased()
+            ? static_cast<int>(scene_manager->getShadowTextureConfigList().size()) : 0);
         return true;
     }
 
@@ -112,6 +116,13 @@ public:
         if (m_has_sky)
         {
             ps_program->addPreprocessorDefines("TERRAIN_SKY");
+        }
+        if (m_has_ground_patches)
+        {
+            vs_program->addPreprocessorDefines("GROUND_PATCHES");
+            ps_program->addPreprocessorDefines("GROUND_PATCHES");
+            m_ground.AddToVertexShader(program_set);
+            m_ground.AddToPixelShader(ps_program);
         }
         if (App::gfx_ground_variation->getBool())
         {
@@ -140,7 +151,39 @@ public:
         UniformParameterPtr normal_array = ps_program->resolveParameter(GCT_SAMPLER2DARRAY, "normalArray", unit++);
         UniformParameterPtr orm_array = ps_program->resolveParameter(GCT_SAMPLER2DARRAY, "ormArray", unit++);
 
+        UniformParameterPtr inverse_view;
+        if (m_has_sky || m_has_ground_patches)
+        {
+            inverse_view = ps_program->resolveParameter(GpuProgramParameters::ACT_INVERSE_VIEW_MATRIX);
+        }
+        ParameterPtr ps_snow_height;
+        UniformParameterPtr snow_tracks;
+        const int shelter_unit = unit + 1; // After the sky
+        if (m_has_sky)
+        {
+            snow_tracks = ps_program->resolveParameter(GCT_SAMPLER2D, "snowTracks", shelter_unit + 1);
+            m_tracks_area = ps_program->resolveParameter(GCT_FLOAT4, "tracksArea");
+            ps_snow_height = ps_main->resolveInputParameter(this->AddSnowHeight(vs_program, vs_position, shelter_unit));
+        }
+
         auto stage = ps_main->getStage(FFP_PS_COLOUR_BEGIN + 1); // After the shadows
+        ParameterPtr ground_shape;
+        if (m_has_ground_patches)
+        {
+            ground_shape = ps_main->resolveLocalParameter(GCT_FLOAT4, "groundShape");
+            ground_shape->setHighP(true);
+            std::vector<Operand> arguments = { In(m_ground.ps_is_patch), In(m_ground.ps_area), In(m_ground.ps_bounds), In(m_ground.ps_texture) };
+            if (m_has_sky)
+            {
+                arguments.push_back(In(snow_tracks));
+                arguments.push_back(In(m_tracks_area));
+                arguments.push_back(In(ps_snow_height));
+            }
+            arguments.push_back(In(inverse_view));
+            arguments.push_back(In(view_position));
+            arguments.push_back(Out(ground_shape));
+            stage.callFunction("RoR_TerrainSelect", arguments);
+        }
         std::vector<ParameterPtr> weights;
         for (size_t i = 0; i < blend_textures.size(); i++)
         {
@@ -177,23 +220,32 @@ public:
         stage.callFunction("RoR_TerrainNormal", { In(global_normal), In(uv),
             In(ps_program->resolveParameter(GpuProgramParameters::ACT_NORMAL_MATRIX)), In(layer_normal), Out(view_normal), Out(ground_normal) });
 
-        UniformParameterPtr sky, inverse_view;
+        if (m_has_ground_patches)
+        {
+            stage.callFunction("RoR_TerrainTracks", { In(ground_shape), In(inverse_view), In(view_position),
+                InOut(colour), InOut(orm), InOut(view_normal), InOut(ground_normal) });
+        }
+
+        UniformParameterPtr sky;
         if (m_has_sky)
         {
-            sky = ps_program->resolveParameter(GCT_SAMPLERCUBE, "skyLight", unit++);
-            inverse_view = ps_program->resolveParameter(GpuProgramParameters::ACT_INVERSE_VIEW_MATRIX);
+            sky = ps_program->resolveParameter(GCT_SAMPLERCUBE, "skyLight", unit);
             m_ground_water = ps_program->resolveParameter(GCT_FLOAT4, "groundWater");
             m_snow = ps_program->resolveParameter(GCT_FLOAT1, "lyingSnow");
             m_shelter_area = ps_program->resolveParameter(GCT_FLOAT4, "shelterArea");
-            m_tracks_area = ps_program->resolveParameter(GCT_FLOAT4, "tracksArea");
-            const int shelter_unit = unit++;
-            const int tracks_unit = unit++;
-            ParameterPtr vs_snow_height = this->AddSnowHeight(vs_program, vs_position, shelter_unit);
-            stage.callFunction("RoR_TerrainWater", { In(m_ground_water), In(m_snow),
+            std::vector<Operand> arguments = { In(m_ground_water), In(m_snow),
                 In(ps_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", shelter_unit)), In(m_shelter_area),
-                In(ps_program->resolveParameter(GCT_SAMPLER2D, "snowTracks", tracks_unit)), In(m_tracks_area),
-                In(ps_main->resolveInputParameter(vs_snow_height)), In(ground_normal), In(view_position), In(inverse_view),
-                InOut(colour), InOut(orm), InOut(view_normal) });
+                In(snow_tracks), In(m_tracks_area), In(ps_snow_height), In(ground_normal), In(view_position), In(inverse_view) };
+            if (m_has_ground_patches)
+            {
+                arguments.push_back(In(m_ground.ps_is_patch));
+                arguments.push_back(In(ground_shape));
+            }
+            for (ParameterPtr const& parameter : { colour, orm, view_normal })
+            {
+                arguments.push_back(InOut(parameter));
+            }
+            stage.callFunction("RoR_TerrainWater", arguments);
         }
 
         std::vector<Operand> lighting;
@@ -229,6 +281,10 @@ public:
 
     void updateGpuProgramsParams(Renderable* renderable, const Pass* pass, const AutoParamDataSource* source, const LightList* lights) override
     {
+        if (m_has_ground_patches)
+        {
+            m_ground.Update(renderable);
+        }
         TerrainPtr const& terrain = App::GetGameContext()->GetTerrain();
         if (!m_has_sky || terrain == nullptr || terrain->getSkyXManager() == nullptr)
             return;
@@ -242,6 +298,12 @@ public:
         m_vs_snow_height->setGpuParameter(sky->GetSnowHeight());
         m_vs_shelter_area->setGpuParameter(sky->GetRainShelter().GetArea());
         m_vs_ground_water->setGpuParameter(sky->GetWaterForShaders());
+        if (m_has_ground_patches)
+        {
+            m_vs_tracks_area->setGpuParameter(sky->GetSnowTracks().GetArea());
+            const float num_cells = static_cast<float>(m_terrain->getSize() - 1);
+            m_vs_grid->setGpuParameter(Vector4(num_cells, m_terrain->getWorldSize() / num_cells, 0.f, 0.f));
+        }
     }
 
     void UpdateLayerSizes()
@@ -269,14 +331,26 @@ private:
         m_vs_ground_water = vs_program->resolveParameter(GCT_FLOAT4, "groundWater");
         const float spacing = Math::Clamp(2.f * m_terrain->getWorldSize() / (m_terrain->getSize() - 1), 2.f, 10.f); // Of the second level of detail
         vs_program->addDependency("RoRLib_SnowHeight");
-        vs_main->getStage(FFP_VS_LIGHTING).callFunction("RoR_SnowHeight", {
+        std::vector<Operand> arguments = {
             In(vs_program->resolveParameter(GpuProgramParameters::ACT_WORLD_MATRIX)),
             In(vs_program->resolveParameter(GpuProgramParameters::ACT_VIEWPROJ_MATRIX)),
             In(vs_program->resolveParameter(GpuProgramParameters::ACT_CAMERA_POSITION)), In(position), In(m_vs_ground_water), In(m_vs_snow_height),
             In(vs_program->resolveParameter(GCT_SAMPLER2D, "rainShelter", shelter_unit)), In(m_vs_shelter_area),
             In(vs_program->resolveParameter(GCT_SAMPLER2D, "globalNormal", m_first_unit)),
-            In(vs_main->resolveOutputParameter(Parameter::SPC_TEXTURE_COORDINATE0, GCT_FLOAT2)), In(spacing),
-            InOut(vs_main->resolveOutputParameter(Parameter::SPC_POSITION_PROJECTIVE_SPACE)), Out(height) });
+            In(vs_main->resolveOutputParameter(Parameter::SPC_TEXTURE_COORDINATE0, GCT_FLOAT2)), In(spacing) };
+        if (m_has_ground_patches)
+        {
+            m_vs_grid = vs_program->resolveParameter(GCT_FLOAT4, "terrainGrid");
+            m_vs_tracks_area = vs_program->resolveParameter(GCT_FLOAT4, "tracksArea");
+            for (ParameterPtr const& parameter : std::initializer_list<ParameterPtr>{ m_ground.vs_is_patch, m_ground.vs_area, m_ground.vs_bounds,
+                m_ground.vs_delta, m_vs_grid, vs_program->resolveParameter(GCT_SAMPLER2D, "snowTracks", shelter_unit + 1), m_vs_tracks_area })
+            {
+                arguments.push_back(In(parameter));
+            }
+        }
+        arguments.push_back(InOut(vs_main->resolveOutputParameter(Parameter::SPC_POSITION_PROJECTIVE_SPACE)));
+        arguments.push_back(Out(height));
+        vs_main->getStage(FFP_VS_LIGHTING).callFunction("RoR_SnowHeight", arguments);
         return height;
     }
 
@@ -285,11 +359,14 @@ private:
     int                              m_light_count = 0;
     int                              m_first_unit = 0;
     bool                             m_has_sky = false;
+    bool                             m_has_ground_patches = false;
+    GroundPatches::ShaderInputs      m_ground;
     UniformParameterPtr              m_snow;
     UniformParameterPtr              m_shelter_area; //!< See `RainShelter::GetArea()`
     UniformParameterPtr              m_tracks_area; //!< See `SnowTracks::GetArea()`
     UniformParameterPtr              m_ground_water; //!< See `SkyXManager::GetWaterForShaders()`
     UniformParameterPtr              m_vs_snow_height, m_vs_shelter_area, m_vs_ground_water; //!< For the vertex shader
+    UniformParameterPtr              m_vs_grid, m_vs_tracks_area; //!< The same, see RoRLib_SnowHeight.glsl
     std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
 };
 

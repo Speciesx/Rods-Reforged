@@ -34,6 +34,7 @@
 #include "SimConstants.h"
 #include "BitFlags.h"
 #include "CmdKeyInertia.h"
+#include "GroundDeformation.h"
 #include "InputEngine.h"
 
 #include <memory>
@@ -737,6 +738,8 @@ struct ground_model_t
     float fx_particle_timedelta;    //!< delta for particle animation
     float fx_particle_velo_factor;  //!< velocity factor
     float fx_particle_ttl;
+
+    SoilProperties soil;            //!< How it gives way, see `GroundDeformation`
 };
 
 /// @} // addtogroup Collisions

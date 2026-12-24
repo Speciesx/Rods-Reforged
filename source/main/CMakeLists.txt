@@ -60,6 +60,7 @@ set(SOURCE_FILES
         gfx/SnowCover.{h,cpp}
         gfx/Snowflakes.{h,cpp}
         gfx/SnowTracks.{h,cpp}
+        gfx/GroundPatches.{h,cpp}
         gfx/WaterProbe.{h,cpp}
         gfx/WetSurface.{h,cpp}
         gfx/SurveyMapTextureCreator.{h,cpp}
@@ -181,6 +182,7 @@ set(SOURCE_FILES
         physics/CmdKeyInertia.{h,cpp}
         physics/Differentials.{h,cpp}
         physics/Savegame.cpp
+        physics/VehicleGround.{h,cpp}
         physics/VehicleWeather.{h,cpp}
         physics/SimConstants.h
         physics/SimData.{h,cpp}
@@ -243,6 +245,7 @@ set(SOURCE_FILES
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}
         terrain/TerrainHeightWriter.{h,cpp}
+        terrain/GroundDeformation.{h,cpp}
         terrain/TerrainSculptor.{h,cpp}
         terrain/TerrainEditorTool.{h,cpp}
         terrain/TerrainPainter.{h,cpp}

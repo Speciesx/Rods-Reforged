@@ -50,23 +50,29 @@ public:
     /// @param side Level, along the width
     void Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, Ogre::Vector3 const& side, float width, float length);
 
+    /// Something flat is in the snow, which is `snow_height` high. `heights`: of the corners above the ground
+    void Imprint(Ogre::Vector3 const corners[3], float const heights[3], float snow_height);
+
+    struct Tile
+    {
+        std::vector<uint8_t> points;                //!< 0 = untouched
+        int                  filled = 0;            //!< See m_filled
+        unsigned             version = 1;           //!< Changes with the points
+        unsigned             drawn_version = 0;     //!< That in the texture
+    };
+    Tile const* FindTile(int x, int z) const;       //!< Around the camera, new snow is considered already
+    static constexpr int TILE = 64;                  //!< Points per side
+    static constexpr float POINT = 0.1f;            //!< Meters
+
     float GetPressed(Ogre::Vector3 const& position) const; //!< 0 = untouched, 1 = down to the ground
     void Fill(float amount); //!< New snow, 1 = all tracks are gone
     void Clear();
     void Update(Ogre::Vector3 const& camera_position); //!< Call it before the scene is rendered
 
 private:
-    static const int TILE = 64;                     //!< Points per side
     static const int SLOTS = 32;                     //!< Tiles per side of the texture, a power of two. 205 m
-    static constexpr float POINT = 0.1f;            //!< Meters
     static const size_t MAX_TILES = 8192;           //!< 32 MB, about 50 km of road
 
-    struct Tile
-    {
-        std::vector<uint8_t> points;                //!< 0 = untouched
-        int                  filled = 0;            //!< See m_filled
-        bool                 is_changed = true;
-    };
     struct Slot
     {
         int64_t key = 0;
@@ -74,6 +80,7 @@ private:
     };
 
     static int64_t MakeKey(int x, int z) { return (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z); }
+    Tile& GetOrAddTile(int64_t key);
     void ApplyFill(Tile& tile);
     void Upload(int slot_x, int slot_z, uint8_t const* points);
 

@@ -223,6 +223,8 @@ public:
     std::map<Ogre::String, ground_model_t>* getGroundModels() { return &ground_models; };
     void setupLandUse(const char* configfile);
     ground_model_t* getGroundModelByString(const Ogre::String name);
+    ground_model_t* getGroundModelAt(float x, float z); //!< Of the terrain itself
+    bool hasLandUse() const { return landuse != nullptr; } //!< Otherwise all of the terrain has the same ground model
 
     void getMeshInformation(Ogre::Mesh* mesh, size_t& vertex_count, Ogre::Vector3* & vertices,
         size_t& index_count, unsigned* & indices,

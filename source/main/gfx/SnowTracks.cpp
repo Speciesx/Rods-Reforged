@@ -19,6 +19,7 @@
 #include "SnowTracks.h"
 
 #include "ApproxMath.h"
+#include "GroundDeformation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -50,6 +51,23 @@ void SnowTracks::Upload(int slot_x, int slot_z, uint8_t const* points)
     const Ogre::PixelBox source(TILE, TILE, 1, Ogre::PF_R8, const_cast<uint8_t*>(points));
     m_texture->getBuffer()->blitFromMemory(source,
         Ogre::Box(slot_x * TILE, slot_z * TILE, (slot_x + 1) * TILE, (slot_z + 1) * TILE));
+}
+
+SnowTracks::Tile& SnowTracks::GetOrAddTile(int64_t key)
+{
+    auto found = m_tiles.find(key);
+    if (found == m_tiles.end())
+    {
+        if (m_tiles.size() >= MAX_TILES)
+        {
+            m_tiles.clear(); // Those around the camera stay in the texture for now
+        }
+        found = m_tiles.emplace(key, Tile()).first;
+        found->second.points.resize(TILE * TILE, 0);
+        found->second.filled = m_filled;
+    }
+    this->ApplyFill(found->second);
+    return found->second;
 }
 
 void SnowTracks::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, Ogre::Vector3 const& side, float width, float length)
@@ -96,30 +114,67 @@ void SnowTracks::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, Ogre:
             const int64_t key = MakeKey(tile_x, tile_z);
             if (tile == nullptr || key != tile_key)
             {
-                auto found = m_tiles.find(key);
-                if (found == m_tiles.end())
-                {
-                    if (m_tiles.size() >= MAX_TILES)
-                    {
-                        m_tiles.clear(); // Those around the camera stay in the texture for now
-                    }
-                    found = m_tiles.emplace(key, Tile()).first;
-                    found->second.points.resize(TILE * TILE, 0);
-                    found->second.filled = m_filled;
-                }
-                tile = &found->second;
+                tile = &this->GetOrAddTile(key);
                 tile_key = key;
-                this->ApplyFill(*tile);
             }
             uint8_t& point = tile->points[(z - tile_z * TILE) * TILE + (x - tile_x * TILE)];
             const uint8_t value = static_cast<uint8_t>(255.f * pressure);
             if (value > point)
             {
                 point = value;
-                tile->is_changed = true;
+                tile->version++;
             }
         }
     }
+}
+
+void SnowTracks::Imprint(Ogre::Vector3 const corners[3], float const heights[3], float snow_height)
+{
+    if (snow_height <= 0.f || !IsFiniteVector(corners[0]) || !IsFiniteVector(corners[1]) || !IsFiniteVector(corners[2]))
+        return;
+
+    const Ogre::Vector2 a(corners[0].x / POINT, corners[0].z / POINT);
+    const Ogre::Vector2 b(corners[1].x / POINT, corners[1].z / POINT);
+    const Ogre::Vector2 c(corners[2].x / POINT, corners[2].z / POINT);
+    const float area = (b - a).crossProduct(c - a);
+    const int min_x = static_cast<int>(std::floor(std::min({ a.x, b.x, c.x }))) - 1;
+    const int max_x = static_cast<int>(std::ceil(std::max({ a.x, b.x, c.x }))) + 1;
+    const int min_z = static_cast<int>(std::floor(std::min({ a.y, b.y, c.y }))) - 1;
+    const int max_z = static_cast<int>(std::ceil(std::max({ a.y, b.y, c.y }))) + 1;
+    const float EDGE = 1.3f; // Otherwise it would have steps
+    if (std::abs(area) < 0.01f || max_x - min_x > 200 || max_z - min_z > 200)
+        return;
+
+    for (int z = min_z; z <= max_z; z++)
+    {
+        for (int x = min_x; x <= max_x; x++)
+        {
+            const Ogre::Vector2 point(x + 0.5f, z + 0.5f);
+            const float part_b = (point - a).crossProduct(c - a) / area;
+            const float part_c = (b - a).crossProduct(point - a) / area;
+            const float part_a = 1.f - part_b - part_c;
+            const float coverage = Ogre::Math::Clamp(1.f - GroundDeformation::GetDistanceOutside(point, a, b, c) / EDGE, 0.f, 1.f);
+            const float height = part_a * heights[0] + part_b * heights[1] + part_c * heights[2];
+            const uint8_t value = static_cast<uint8_t>(255.f * coverage * Ogre::Math::Clamp(1.f - height / snow_height, 0.f, 1.f));
+            if (value == 0)
+                continue;
+            const int tile_x = static_cast<int>(std::floor(static_cast<float>(x) / TILE));
+            const int tile_z = static_cast<int>(std::floor(static_cast<float>(z) / TILE));
+            Tile& tile = this->GetOrAddTile(MakeKey(tile_x, tile_z));
+            uint8_t& pressed = tile.points[(z - tile_z * TILE) * TILE + (x - tile_x * TILE)];
+            if (value > pressed)
+            {
+                pressed = value;
+                tile.version++;
+            }
+        }
+    }
+}
+
+SnowTracks::Tile const* SnowTracks::FindTile(int x, int z) const
+{
+    auto found = m_tiles.find(MakeKey(x, z));
+    return (found != m_tiles.end()) ? &found->second : nullptr;
 }
 
 float SnowTracks::GetPressed(Ogre::Vector3 const& position) const
@@ -151,7 +206,7 @@ void SnowTracks::ApplyFill(Tile& tile)
         if (point > 0)
         {
             point = static_cast<uint8_t>(std::max(0, point - amount));
-            tile.is_changed = true;
+            tile.version++;
         }
     }
 }
@@ -199,10 +254,10 @@ void SnowTracks::Update(Ogre::Vector3 const& camera_position)
                 continue;
             }
             this->ApplyFill(found->second);
-            if (found->second.is_changed || !slot.is_used || slot.key != key)
+            if (found->second.version != found->second.drawn_version || !slot.is_used || slot.key != key)
             {
                 this->Upload(slot_x, slot_z, found->second.points.data());
-                found->second.is_changed = false;
+                found->second.drawn_version = found->second.version;
                 slot.key = key;
                 slot.is_used = true;
             }

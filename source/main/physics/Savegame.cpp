@@ -944,6 +944,28 @@ void ActorManager::RestoreSavedState(ActorPtr actor, rapidjson::Value const& j_e
         actor->ar_initial_node_positions[i] = Vector3(data[6].GetFloat(), data[7].GetFloat(), data[8].GetFloat());
     }
 
+    // Tracks in the ground aren't saved. A vehicle inside of the ground would be thrown into the air.
+    float lift = 0.f;
+    TerrainPtr const& terrain = App::GetGameContext()->GetTerrain();
+    for (int i = 0; i < actor->ar_num_nodes; i++)
+    {
+        Vector3 const& position = actor->ar_nodes[i].AbsPosition;
+        if (!actor->ar_nodes[i].nd_no_ground_contact)
+        {
+            const float solid_ground = terrain->GetHeightOfTracks(position.x, position.z)
+                - terrain->GetCollisions()->getGroundModelAt(position.x, position.z)->solid_ground_level;
+            lift = std::max(lift, solid_ground - position.y);
+        }
+    }
+    if (lift > 0.02f)
+    {
+        for (int i = 0; i < actor->ar_num_nodes; i++)
+        {
+            actor->ar_nodes[i].AbsPosition.y += lift;
+            actor->ar_nodes[i].RelPosition.y += lift;
+        }
+    }
+
     std::vector<ActorPtr> actors = this->GetLocalActors();
 
     auto beams = j_entry["beams"].GetArray();

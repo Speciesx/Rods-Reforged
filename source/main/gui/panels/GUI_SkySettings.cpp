@@ -787,6 +787,7 @@ void SkyControlsPanel::Draw()
                     App::sim_snow_height->setVal(snow_height_cm / 100.f);
                 }
                 DrawGCheckbox(App::sim_weather_grip, _LC("SkySettings", "Rain and snow affect driving"));
+                DrawGCheckbox(App::sim_ground_deformation, _LC("SkySettings", "Vehicles deform soft ground"));
             }
 
             float speed = (prec != nullptr) ? prec->getSpeed() : 0.85f;

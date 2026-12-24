@@ -329,6 +329,7 @@ void GameSettings::DrawGameplaySettings()
     DrawGCheckbox(App::sim_tuning_enabled, _LC("GameSettings", "Enable vehicle tuning"));
 
     DrawGCheckbox(App::sim_weather_grip, _LC("GameSettings", "Rain and snow affect driving"));
+    DrawGCheckbox(App::sim_ground_deformation, _LC("GameSettings", "Vehicles deform soft ground"));
 }
 
 void GameSettings::DrawAudioSettings()

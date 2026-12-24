@@ -1,0 +1,614 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "GroundDeformation.h"
+
+#include "ApproxMath.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+using namespace RoR;
+
+static const float SINK_TIME = 0.1f;        //!< Seconds, a fast wheel is gone before the ground has given way
+static const float MAX_SINK_SPEED = 0.6f;   //!< Meters per second
+
+// ----------------------------------------------------------------------------
+// Soils
+
+SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
+{
+    struct Kind
+    {
+        const char* word;
+        float max_depth, stiffness, exponent, slope, digging, bulge, dirt;
+        bool is_wet_only;
+    };
+    // The first match counts. Stiffness and exponent have the size of those measured for real ground, see Wong, "Theory of Ground Vehicles".
+    static const Kind KINDS[] = {
+        { "asphalt" }, { "tarmac" }, { "concrete" }, { "cobble" }, { "pave" }, { "rock" }, { "stone" }, { "metal" },
+        { "mud",    0.45f,  320.f, 0.8f, 48.f, 0.16f, 0.50f, 0.35f, false },
+        { "swamp",  0.45f,  320.f, 0.8f, 48.f, 0.16f, 0.50f, 0.35f, false },
+        { "snow",   0.40f,  250.f, 1.4f, 62.f, 0.12f, 0.12f, 0.00f, false },
+        { "sand",   0.35f, 1300.f, 1.1f, 34.f, 0.12f, 0.35f, 0.00f, false },
+        { "beach",  0.35f, 1300.f, 1.1f, 34.f, 0.12f, 0.35f, 0.00f, false },
+        { "dirt",   0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.50f, true },
+        { "earth",  0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.50f, true },
+        { "soil",   0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.50f, true },
+        { "field",  0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.80f, true },
+        { "forest", 0.18f,  800.f, 0.8f, 52.f, 0.06f, 0.40f, 0.80f, true },
+        { "grass",  0.16f,  900.f, 0.8f, 55.f, 0.05f, 0.40f, 1.00f, true },
+        { "gravel", 0.08f, 1500.f, 0.9f, 38.f, 0.04f, 0.30f, 0.50f, true },
+    };
+
+    std::string lower_name = name;
+    Ogre::StringUtil::toLowerCase(lower_name);
+    SoilProperties soil;
+    is_known = lower_name == "ice" || lower_name == "hard";
+    if (is_known)
+        return soil;
+    for (Kind const& kind : KINDS)
+    {
+        if (lower_name.find(kind.word) != std::string::npos)
+        {
+            is_known = true;
+            if (kind.max_depth > 0.f)
+            {
+                soil.max_depth = kind.max_depth;
+                soil.stiffness = kind.stiffness;
+                soil.exponent = kind.exponent;
+                soil.slope = kind.slope;
+                soil.digging = kind.digging;
+                soil.bulge = kind.bulge;
+                soil.dirt = kind.dirt;
+                soil.is_wet_only = kind.is_wet_only;
+                soil.is_snow = std::strcmp(kind.word, "snow") == 0;
+            }
+            break;
+        }
+    }
+    return soil;
+}
+
+SoilProperties SoilProperties::WithWater(float wetness) const
+{
+    SoilProperties soil = *this;
+    if (is_wet_only)
+    {
+        soil.max_depth *= wetness;
+        soil.stiffness /= std::max(wetness, 0.05f);
+        soil.digging *= wetness;
+    }
+    else
+    {
+        soil.stiffness *= 1.f - 0.25f * wetness;
+    }
+    if (soil.max_depth < 0.01f)
+    {
+        soil.max_depth = 0.f;
+    }
+    return soil;
+}
+
+float GroundDeformation::ComputeSinkage(SoilProperties const& soil, float pressure)
+{
+    if (soil.IsHard() || pressure <= 0.f)
+        return 0.f;
+    return std::min(soil.max_depth, std::pow(pressure * 0.001f / soil.stiffness, 1.f / soil.exponent));
+}
+
+// ----------------------------------------------------------------------------
+// Map
+
+/// Division for the coordinates of tiles, also below 0
+static int GetTileOf(int point)
+{
+    return (point >= 0) ? point / GroundDeformation::TILE : -((-point - 1) / GroundDeformation::TILE) - 1;
+}
+
+GroundDeformation::GroundDeformation(Ogre::Vector2 const& min, Ogre::Vector2 const& max):
+    m_min(min),
+    m_max(max)
+{
+}
+
+GroundDeformation::Tile const* GroundDeformation::FindTile(int x, int z) const
+{
+    auto found = m_tiles.find(MakeKey(x, z));
+    return (found != m_tiles.end()) ? &found->second : nullptr;
+}
+
+float GroundDeformation::GetHeightOfPoint(int x, int z) const
+{
+    const int tile_x = GetTileOf(x);
+    const int tile_z = GetTileOf(z);
+    Tile const* tile = this->FindTile(tile_x, tile_z);
+    return (tile != nullptr) ? tile->heights[(z - tile_z * TILE) * TILE + (x - tile_x * TILE)] / UNITS : 0.f;
+}
+
+bool GroundDeformation::IsTouched(float x, float z) const
+{
+    if (m_tiles.empty() || !(x > m_min.x && x < m_max.x && z > m_min.y && z < m_max.y)) // Also if NaN
+        return false;
+
+    // Slopes are measured one point around
+    const int min_x = GetTileOf(static_cast<int>(std::floor(x / POINT - 0.5f)) - 1);
+    const int min_z = GetTileOf(static_cast<int>(std::floor(z / POINT - 0.5f)) - 1);
+    const int max_x = GetTileOf(static_cast<int>(std::floor(x / POINT - 0.5f)) + 2);
+    const int max_z = GetTileOf(static_cast<int>(std::floor(z / POINT - 0.5f)) + 2);
+    return this->FindTile(min_x, min_z) != nullptr
+        || (max_x != min_x && this->FindTile(max_x, min_z) != nullptr)
+        || (max_z != min_z && this->FindTile(min_x, max_z) != nullptr)
+        || (max_x != min_x && max_z != min_z && this->FindTile(max_x, max_z) != nullptr);
+}
+
+float GroundDeformation::GetDepth(float x, float z) const
+{
+    if (m_tiles.empty() || !(x > m_min.x && x < m_max.x && z > m_min.y && z < m_max.y)) // Also if NaN
+        return 0.f;
+
+    const float point_x = x / POINT - 0.5f;
+    const float point_z = z / POINT - 0.5f;
+    const int left = static_cast<int>(std::floor(point_x));
+    const int top = static_cast<int>(std::floor(point_z));
+    const float part_x = point_x - left;
+    const float part_z = point_z - top;
+
+    float corners[4];
+    const int tile_x = GetTileOf(left);
+    const int tile_z = GetTileOf(top);
+    const int in_x = left - tile_x * TILE;
+    const int in_z = top - tile_z * TILE;
+    if (in_x < TILE - 1 && in_z < TILE - 1)
+    {
+        Tile const* tile = this->FindTile(tile_x, tile_z);
+        if (tile == nullptr)
+            return 0.f;
+        int16_t const* heights = &tile->heights[in_z * TILE + in_x];
+        corners[0] = heights[0] / UNITS;
+        corners[1] = heights[1] / UNITS;
+        corners[2] = heights[TILE] / UNITS;
+        corners[3] = heights[TILE + 1] / UNITS;
+    }
+    else
+    {
+        corners[0] = this->GetHeightOfPoint(left, top);
+        corners[1] = this->GetHeightOfPoint(left + 1, top);
+        corners[2] = this->GetHeightOfPoint(left, top + 1);
+        corners[3] = this->GetHeightOfPoint(left + 1, top + 1);
+    }
+    for (float& corner : corners)
+    {
+        corner = std::min(corner, 0.f); // Loose ground carries nothing
+    }
+    const float upper = corners[0] + (corners[1] - corners[0]) * part_x;
+    const float lower = corners[2] + (corners[3] - corners[2]) * part_x;
+    return -(upper + (lower - upper) * part_z);
+}
+
+bool GroundDeformation::Load(Ogre::Vector2 const& min, Ogre::Vector2 const& max)
+{
+    const int MAX_SIZE = 300; // Points
+    const float RIM = 2.f * TILE_SIZE; // The map ends there
+
+    const Ogre::Vector2 low(std::max(min.x, m_min.x + RIM), std::max(min.y, m_min.y + RIM));
+    const Ogre::Vector2 high(std::min(max.x, m_max.x - RIM), std::min(max.y, m_max.y - RIM));
+    if (!(low.x < high.x && low.y < high.y))
+        return false;
+
+    m_area.min_x = static_cast<int>(std::floor(low.x / POINT));
+    m_area.min_z = static_cast<int>(std::floor(low.y / POINT));
+    m_area.size_x = static_cast<int>(std::floor(high.x / POINT)) - m_area.min_x + 1;
+    m_area.size_z = static_cast<int>(std::floor(high.y / POINT)) - m_area.min_z + 1;
+    if (m_area.size_x > MAX_SIZE || m_area.size_z > MAX_SIZE)
+        return false;
+
+    const size_t count = static_cast<size_t>(m_area.size_x) * m_area.size_z;
+    m_area.heights.assign(count, 0.f);
+    m_area.dirt.assign(count, 0.f);
+    for (int tile_z = GetTileOf(m_area.min_z); tile_z <= GetTileOf(m_area.min_z + m_area.size_z - 1); tile_z++)
+    {
+        for (int tile_x = GetTileOf(m_area.min_x); tile_x <= GetTileOf(m_area.min_x + m_area.size_x - 1); tile_x++)
+        {
+            Tile const* tile = this->FindTile(tile_x, tile_z);
+            if (tile == nullptr)
+                continue;
+            const int first_x = std::max(m_area.min_x, tile_x * TILE);
+            const int last_x = std::min(m_area.min_x + m_area.size_x, (tile_x + 1) * TILE) - 1;
+            for (int z = std::max(m_area.min_z, tile_z * TILE); z < std::min(m_area.min_z + m_area.size_z, (tile_z + 1) * TILE); z++)
+            {
+                for (int x = first_x; x <= last_x; x++)
+                {
+                    const int index = (z - tile_z * TILE) * TILE + (x - tile_x * TILE);
+                    m_area.Height(x, z) = tile->heights[index] / UNITS;
+                    m_area.Dirt(x, z) = tile->dirt[index] / 255.f;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+void GroundDeformation::Store()
+{
+    m_use_counter++;
+    for (int tile_z = GetTileOf(m_area.min_z); tile_z <= GetTileOf(m_area.min_z + m_area.size_z - 1); tile_z++)
+    {
+        for (int tile_x = GetTileOf(m_area.min_x); tile_x <= GetTileOf(m_area.min_x + m_area.size_x - 1); tile_x++)
+        {
+            auto found = m_tiles.find(MakeKey(tile_x, tile_z));
+            bool is_changed = false;
+            const int first_x = std::max(m_area.min_x, tile_x * TILE);
+            const int last_x = std::min(m_area.min_x + m_area.size_x, (tile_x + 1) * TILE) - 1;
+            for (int z = std::max(m_area.min_z, tile_z * TILE); z < std::min(m_area.min_z + m_area.size_z, (tile_z + 1) * TILE); z++)
+            {
+                for (int x = first_x; x <= last_x; x++)
+                {
+                    const int16_t height = static_cast<int16_t>(std::lround(Ogre::Math::Clamp(m_area.Height(x, z), -1.5f, 1.5f) * UNITS));
+                    const uint8_t dirt = static_cast<uint8_t>(std::lround(Ogre::Math::Clamp(m_area.Dirt(x, z), 0.f, 1.f) * 255.f));
+                    if (found == m_tiles.end())
+                    {
+                        if (height == 0 && dirt == 0)
+                            continue;
+                        found = m_tiles.emplace(MakeKey(tile_x, tile_z), Tile()).first;
+                        found->second.heights.resize(TILE * TILE, 0);
+                        found->second.dirt.resize(TILE * TILE, 0);
+                    }
+                    const int index = (z - tile_z * TILE) * TILE + (x - tile_x * TILE);
+                    if (found->second.heights[index] != height || found->second.dirt[index] != dirt)
+                    {
+                        found->second.heights[index] = height;
+                        found->second.dirt[index] = dirt;
+                        is_changed = true;
+                    }
+                }
+            }
+            if (found != m_tiles.end())
+            {
+                found->second.last_use = m_use_counter;
+                if (is_changed) { found->second.version++; }
+            }
+        }
+    }
+}
+
+void GroundDeformation::CleanUp(std::vector<Ogre::AxisAlignedBox> const& vehicles, bool all)
+{
+    if (m_tiles.empty() || (!all && m_tiles.size() < MAX_TILES))
+        return;
+
+    unsigned oldest_to_keep = m_use_counter + 1;
+    if (!all)
+    {
+        // Every fourth
+        std::vector<unsigned> uses;
+        uses.reserve(m_tiles.size());
+        for (auto const& entry : m_tiles) { uses.push_back(entry.second.last_use); }
+        std::nth_element(uses.begin(), uses.begin() + uses.size() / 4, uses.end());
+        oldest_to_keep = uses[uses.size() / 4];
+    }
+    for (auto itor = m_tiles.begin(); itor != m_tiles.end();)
+    {
+        const float x = static_cast<float>(static_cast<int>(itor->first >> 32)) * TILE_SIZE;
+        const float z = static_cast<float>(static_cast<int>(static_cast<uint32_t>(itor->first))) * TILE_SIZE;
+        const bool has_vehicle = std::any_of(vehicles.begin(), vehicles.end(), [x, z](Ogre::AxisAlignedBox const& box)
+            {
+                const float MARGIN = 1.f;
+                return box.isFinite() && box.getMaximum().x > x - MARGIN && box.getMinimum().x < x + TILE_SIZE + MARGIN
+                    && box.getMaximum().z > z - MARGIN && box.getMinimum().z < z + TILE_SIZE + MARGIN;
+            });
+        if (itor->second.last_use < oldest_to_keep && !has_vehicle)
+        {
+            itor = m_tiles.erase(itor);
+        }
+        else
+        {
+            itor++;
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Changes
+
+/// Standing vehicles need no work
+static bool IsSettled(float depth, float sinkage, float digging)
+{
+    return depth > sinkage - 0.001f && digging < 1.0e-5f;
+}
+
+/// Always the same for a point, 0 - 1
+static float GetRandomOfPoint(int x, int z)
+{
+    uint32_t hash = static_cast<uint32_t>(x) * 73856093u ^ static_cast<uint32_t>(z) * 19349663u;
+    hash = (hash ^ (hash >> 13)) * 1274126177u;
+    return static_cast<float>((hash ^ (hash >> 16)) & 0xFFFFu) / 65535.f;
+}
+
+void GroundDeformation::Collapse(SoilProperties const& soil)
+{
+    // Only downwards, ground which comes up below a wheel would throw it into the air
+    const float step = std::tan(Ogre::Math::DegreesToRadians(soil.slope)) * POINT;
+    const float DIAGONAL = 1.4142f;
+    const int size_x = m_area.size_x;
+    const int size_z = m_area.size_z;
+    float* heights = m_area.heights.data();
+    auto limit = [&](int x, int z, int other_x, int other_z, float distance)
+    {
+        if (other_x < 0 || other_z < 0 || other_x >= size_x || other_z >= size_z)
+            return;
+        const float edges = 0.75f + 0.5f * GetRandomOfPoint(m_area.min_x + x, m_area.min_z + z); // Not like cut with a knife
+        const float highest = heights[other_z * size_x + other_x] + step * distance * edges;
+        float& height = heights[z * size_x + x];
+        height = std::min(height, highest);
+    };
+    for (int z = 0; z < size_z; z++)
+    {
+        for (int x = 0; x < size_x; x++)
+        {
+            limit(x, z, x - 1, z, 1.f);
+            limit(x, z, x, z - 1, 1.f);
+            limit(x, z, x - 1, z - 1, DIAGONAL);
+            limit(x, z, x + 1, z - 1, DIAGONAL);
+        }
+    }
+    for (int z = size_z - 1; z >= 0; z--)
+    {
+        for (int x = size_x - 1; x >= 0; x--)
+        {
+            limit(x, z, x + 1, z, 1.f);
+            limit(x, z, x, z + 1, 1.f);
+            limit(x, z, x + 1, z + 1, DIAGONAL);
+            limit(x, z, x - 1, z + 1, DIAGONAL);
+        }
+    }
+}
+
+void GroundDeformation::RollOver(Roller const& roller, SoilProperties const& soil, float contact_length, float sinkage, float part,
+    float max_step, float digging)
+{
+    const float SIDE = 0.3f;        // Meters next to the track where the ground comes up
+    const float MAX_BULGE = 0.12f;
+    const float HOLLOW = 2.5f;      // Times the radius of the wheel
+
+    Ogre::Vector2 across(roller.axis.x, roller.axis.z);
+    if (!(across.squaredLength() > 1.0e-6f) || !IsFiniteVector(roller.from) || !IsFiniteVector(roller.to) || !IsFiniteVector(roller.axis)) // The vehicle has exploded
+        return;
+    across.normalise();
+    const Ogre::Vector2 along(-across.y, across.x);
+    const Ogre::Vector2 start(roller.from.x, roller.from.z);
+    const Ogre::Vector2 way = Ogre::Vector2(roller.to.x, roller.to.z) - start;
+    const float way_along = way.dotProduct(along);
+    const float way_across = way.dotProduct(across);
+
+    // The tyre fits in with some room, otherwise it would hang between the walls
+    const float half_width = 0.5f * roller.width + 0.6f * POINT;
+    // The ground gives way in front of the wheel, too: the hollow is flatter than the wheel is round, so that it gets out again
+    const float hollow_radius = HOLLOW * roller.radius;
+    const float half_length = std::max(0.5f * contact_length, std::sqrt(2.f * hollow_radius * sinkage)) + POINT;
+    const float slopes = soil.max_depth / std::tan(Ogre::Math::DegreesToRadians(soil.slope));
+    const float reach = std::sqrt(half_width * half_width + half_length * half_length) + std::max(slopes, SIDE) + 2.f * POINT;
+    const Ogre::Vector2 margin(reach, reach);
+    const Ogre::Vector2 end = start + way;
+    if (!this->Load(Ogre::Vector2(std::min(start.x, end.x), std::min(start.y, end.y)) - margin,
+        Ogre::Vector2(std::max(start.x, end.x), std::max(start.y, end.y)) + margin))
+    {
+        return;
+    }
+
+    // Down
+    float pressed_volume = 0.f;
+    float deepest = 0.f;
+    for (int z = m_area.min_z; z < m_area.min_z + m_area.size_z; z++)
+    {
+        for (int x = m_area.min_x; x < m_area.min_x + m_area.size_x; x++)
+        {
+            const Ogre::Vector2 offset = Ogre::Vector2((x + 0.5f) * POINT, (z + 0.5f) * POINT) - start;
+            const float position = offset.dotProduct(along);
+            const float way_part = (std::abs(way_along) > 1.0e-4f) ? Ogre::Math::Clamp(position / way_along, 0.f, 1.f) : 1.f;
+            const float distance_across = std::abs(offset.dotProduct(across) - way_part * way_across);
+            const float distance_along = std::abs(position - way_part * way_along);
+            const float coverage = Ogre::Math::Clamp((half_width - distance_across) / POINT + 0.5f, 0.f, 1.f);
+            if (coverage <= 0.f || distance_along > half_length)
+                continue;
+
+            const float round = distance_along * distance_along / (2.f * hollow_radius);
+            float& height = m_area.Height(x, z);
+            const float before = height;
+            const float target = -(sinkage - round);
+            if (target < height)
+            {
+                height -= std::min((height - target) * part, max_step) * coverage;
+            }
+            const float lowest = -(soil.max_depth - round);
+            if (lowest < height)
+            {
+                height -= std::min(height - lowest, digging * coverage);
+            }
+            pressed_volume += (before - height) * POINT * POINT;
+            deepest = std::max(deepest, -height);
+            if (height < 0.f)
+            {
+                float& dirt = m_area.Dirt(x, z);
+                dirt = std::max(dirt, soil.dirt * coverage * std::min(1.f, -height / 0.03f));
+            }
+        }
+    }
+    if (pressed_volume <= 0.f)
+        return;
+
+    // Up again, next to it
+    const float highest = std::min(0.3f * deepest, MAX_BULGE);
+    const float length = std::abs(way_along) + 2.f * half_length;
+    const float rise = 0.5f * soil.bulge * pressed_volume / (length * 0.5f * SIDE);
+    for (int z = m_area.min_z; z < m_area.min_z + m_area.size_z && rise > 0.f; z++)
+    {
+        for (int x = m_area.min_x; x < m_area.min_x + m_area.size_x; x++)
+        {
+            const Ogre::Vector2 offset = Ogre::Vector2((x + 0.5f) * POINT, (z + 0.5f) * POINT) - start;
+            const float position = offset.dotProduct(along);
+            const float way_part = (std::abs(way_along) > 1.0e-4f) ? Ogre::Math::Clamp(position / way_along, 0.f, 1.f) : 1.f;
+            const float side = offset.dotProduct(across) - way_part * way_across;
+            const float beside = (std::abs(side) - half_width) / SIDE;
+            if (beside <= 0.f || beside >= 1.f || std::abs(position - way_part * way_along) > half_length
+                || !((side < 0.f) ? roller.has_free_left : roller.has_free_right))
+            {
+                continue;
+            }
+            float& height = m_area.Height(x, z);
+            const float shape = std::min(1.f, 2.f - 2.f * beside) * (0.6f + 0.8f * GetRandomOfPoint(x, z));
+            if (height >= 0.f && height < highest * shape)
+            {
+                height = std::min(height + rise * shape, highest * shape);
+                float& dirt = m_area.Dirt(x, z);
+                dirt = std::max(dirt, soil.dirt * std::min(1.f, height / 0.03f));
+            }
+        }
+    }
+
+    this->Collapse(soil);
+    this->Store();
+}
+
+void GroundDeformation::Roll(Roller const& roller, SoilProperties const& soil, float dt)
+{
+    if (soil.IsHard() || roller.load <= 0.f || dt <= 0.f)
+        return;
+
+    // The deeper it is, the longer is the part of the wheel which presses
+    const float depth = this->GetDepth(roller.to.x, roller.to.z);
+    const float contact_length = std::min(0.35f * roller.radius + std::sqrt(2.f * roller.radius * depth), 1.6f * roller.radius);
+    const float sinkage = ComputeSinkage(soil, roller.load / (roller.width * contact_length));
+
+    // How long the wheel is above each point, if it moves on
+    const float way = Ogre::Vector2(roller.to.x - roller.from.x, roller.to.z - roller.from.z).length();
+    const float duration = dt * contact_length / (contact_length + way);
+    const float digging = std::min(MAX_SINK_SPEED * duration,
+        soil.digging * 1.0e-6f * roller.friction_energy / (roller.width * (contact_length + way)));
+    if (!IsSettled(depth, sinkage, digging))
+    {
+        this->RollOver(roller, soil, contact_length, sinkage, 1.f - std::exp(-duration / SINK_TIME), MAX_SINK_SPEED * duration, digging);
+    }
+}
+
+void GroundDeformation::Displace(Roller const& roller, float depth, SoilProperties const& soil)
+{
+    if (soil.IsHard() || depth <= 0.f)
+        return;
+
+    const float contact_length = std::min(2.f * std::sqrt(2.f * roller.radius * depth), 1.6f * roller.radius);
+    this->RollOver(roller, soil, contact_length, std::min(depth, soil.max_depth), 1.f, soil.max_depth, 0.f);
+}
+
+void GroundDeformation::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float load, float friction_energy,
+    SoilProperties const& soil, float dt)
+{
+    if (soil.IsHard() || load <= 0.f || dt <= 0.f)
+        return;
+
+    const float way = Ogre::Vector2(to.x - from.x, to.z - from.z).length();
+    const float duration = dt * size / (size + way);
+    const float sinkage = ComputeSinkage(soil, load / (size * size));
+    const float digging = std::min(soil.digging * 1.0e-6f * friction_energy / (size * (size + way)), MAX_SINK_SPEED * duration);
+    if (IsSettled(this->GetDepth(to.x, to.z), sinkage, digging))
+        return;
+
+    Roller roller;
+    roller.from = from;
+    roller.to = to;
+    roller.width = size;
+    roller.radius = 1.f; // Nearly flat below
+    roller.load = load;
+    if (way > 0.02f)
+    {
+        roller.axis = Ogre::Vector3(from.z - to.z, 0.f, to.x - from.x);
+    }
+    this->RollOver(roller, soil, size, sinkage, 1.f - std::exp(-duration / SINK_TIME), MAX_SINK_SPEED * duration, digging);
+}
+
+float GroundDeformation::GetDistanceOutside(Ogre::Vector2 const& point, Ogre::Vector2 const& a, Ogre::Vector2 const& b, Ogre::Vector2 const& c)
+{
+    const float side = ((b - a).crossProduct(c - a) > 0.f) ? 1.f : -1.f;
+    auto get_distance = [&point, side](Ogre::Vector2 const& from, Ogre::Vector2 const& to)
+    {
+        const Ogre::Vector2 way = to - from;
+        return -side * way.crossProduct(point - from) / std::max(way.length(), 1.0e-6f);
+    };
+    return std::max({ get_distance(a, b), get_distance(b, c), get_distance(c, a) });
+}
+
+void GroundDeformation::Imprint(Ogre::Vector3 const corners[3], float const heights[3], SoilProperties const& soil, float dt)
+{
+    if (soil.IsHard() || dt <= 0.f || std::min({ heights[0], heights[1], heights[2] }) >= 0.f)
+        return;
+
+    const Ogre::Vector2 a(corners[0].x, corners[0].z);
+    const Ogre::Vector2 b(corners[1].x, corners[1].z);
+    const Ogre::Vector2 c(corners[2].x, corners[2].z);
+    const float area = (b - a).crossProduct(c - a);
+    if (!(std::abs(area) > 1.0e-4f)) // Upright, or NaN
+        return;
+
+    // A few samples tell if there is anything to do, that's rare
+    const Ogre::Vector2 middle = (a + b + c) / 3.f;
+    if (this->GetDepth(middle.x, middle.y) > -(heights[0] + heights[1] + heights[2]) / 3.f - 0.004f
+        && this->GetDepth((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f) > -(heights[0] + heights[1]) * 0.5f - 0.004f
+        && this->GetDepth((b.x + c.x) * 0.5f, (b.y + c.y) * 0.5f) > -(heights[1] + heights[2]) * 0.5f - 0.004f
+        && this->GetDepth((c.x + a.x) * 0.5f, (c.y + a.y) * 0.5f) > -(heights[2] + heights[0]) * 0.5f - 0.004f)
+    {
+        return;
+    }
+
+    const float slopes = soil.max_depth / std::tan(Ogre::Math::DegreesToRadians(soil.slope)) + 2.f * POINT;
+    if (!this->Load(Ogre::Vector2(std::min({ a.x, b.x, c.x }) - slopes, std::min({ a.y, b.y, c.y }) - slopes),
+        Ogre::Vector2(std::max({ a.x, b.x, c.x }) + slopes, std::max({ a.y, b.y, c.y }) + slopes)))
+    {
+        return;
+    }
+
+    const float EDGE = 1.3f * POINT; // Otherwise it would have steps
+    bool is_changed = false;
+    for (int z = m_area.min_z; z < m_area.min_z + m_area.size_z; z++)
+    {
+        for (int x = m_area.min_x; x < m_area.min_x + m_area.size_x; x++)
+        {
+            const Ogre::Vector2 point((x + 0.5f) * POINT, (z + 0.5f) * POINT);
+            const float part_b = (point - a).crossProduct(c - a) / area;
+            const float part_c = (b - a).crossProduct(point - a) / area;
+            const float part_a = 1.f - part_b - part_c;
+            const float coverage = Ogre::Math::Clamp(1.f - GetDistanceOutside(point, a, b, c) / EDGE, 0.f, 1.f);
+            if (coverage <= 0.f)
+                continue;
+            const float target = coverage * std::max(part_a * heights[0] + part_b * heights[1] + part_c * heights[2], -soil.max_depth);
+            float& height = m_area.Height(x, z);
+            if (height - target > 0.002f)
+            {
+                height -= std::min(height - target, MAX_SINK_SPEED * dt);
+                float& dirt = m_area.Dirt(x, z);
+                dirt = std::max(dirt, soil.dirt * Ogre::Math::Clamp(-height / 0.03f, 0.f, 1.f));
+                is_changed = true;
+            }
+        }
+    }
+    if (is_changed)
+    {
+        this->Collapse(soil);
+        this->Store();
+    }
+}

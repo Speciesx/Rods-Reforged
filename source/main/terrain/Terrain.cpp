@@ -27,6 +27,8 @@
 #include "Collisions.h"
 #include "ContentManager.h"
 #include "GfxScene.h"
+#include "GroundDeformation.h"
+#include "GroundPatches.h"
 #include "GUIManager.h"
 #include "GUI_LoadingWindow.h"
 #include "GUI_SurveyMap.h"
@@ -80,6 +82,7 @@ void RoR::Terrain::dispose()
     if (App::app_state->getEnum<AppState>() == AppState::SHUTDOWN)
     {
         // Rush to exit
+        m_ground_patches.release(); // OGRE may be gone when the terrain is deleted
         return;
     }
 
@@ -109,6 +112,7 @@ void RoR::Terrain::dispose()
         m_object_manager = nullptr;
     }
 
+    m_ground_patches.reset();
     if (m_geometry_manager != nullptr)
     {
         delete(m_geometry_manager);
@@ -126,6 +130,7 @@ void RoR::Terrain::dispose()
         delete(m_collisions);
         m_collisions = nullptr;
     }
+    m_ground_deformation.reset();
 
     if (m_wavefield)
     {
@@ -174,6 +179,11 @@ bool RoR::Terrain::initialize()
     this->fixCompositorClearColor();
 
     loading_window->SetProgress(40, _L("Loading Terrain Geometry"));
+    if (m_def->custom_material_name.empty() && GroundPatches::IsSupported())
+    {
+        m_ground_patches.reset(new GroundPatches());
+        m_ground_patches->SetEnabled(this->isGroundDeformationWanted()); // The materials are generated next
+    }
     if (!this->m_geometry_manager->InitTerrain(this->m_def->ogre_ter_conf_filename))
     {
         return false; // Error already reported
@@ -181,6 +191,17 @@ bool RoR::Terrain::initialize()
 
     loading_window->SetProgress(60, _L("Initializing Collision Subsystem"));
     this->m_collisions = new Collisions(this->getMaxTerrainSize());
+    if (m_ground_patches != nullptr)
+    {
+        Ogre::Terrain* page = m_geometry_manager->getTerrainGroup()->getTerrain(0, 0); // The physics knows only this one
+        if (page != nullptr)
+        {
+            const float half_size = page->getWorldSize() * 0.5f;
+            const Ogre::Vector2 centre(page->getPosition().x, page->getPosition().z);
+            m_ground_deformation.reset(new GroundDeformation(centre - Ogre::Vector2(half_size, half_size), centre + Ogre::Vector2(half_size, half_size)));
+            m_ground_patches->SetTerrain(page, m_ground_deformation.get());
+        }
+    }
 
     loading_window->SetProgress(75, _L("Initializing Script Subsystem"));
     this->initScripting();
@@ -511,13 +532,109 @@ void RoR::Terrain::UpdateFogMode()
 
     if (m_fog_mode_known)
     {
-        // The new materials drop the old ones' techniques: Hydrax must forget its depth technique first
-        this->removeHydraxDepthTechniques();
-        m_geometry_manager->RegenerateMaterials();
-        this->addHydraxDepthTechniques();
+        this->regenerateMaterials();
     }
     m_fog_mode = mode;
     m_fog_mode_known = true;
+}
+
+void RoR::Terrain::regenerateMaterials()
+{
+    // The new materials drop the old ones' techniques: Hydrax must forget its depth technique first
+    this->removeHydraxDepthTechniques();
+    m_geometry_manager->RegenerateMaterials();
+    this->addHydraxDepthTechniques();
+}
+
+bool RoR::Terrain::isGroundDeformationWanted() const
+{
+    // In multiplayer, each player would drive on another ground
+    return App::sim_ground_deformation->getBool() && App::mp_state->getEnum<MpState>() != MpState::CONNECTED;
+}
+
+bool RoR::Terrain::IsGroundSoft() const
+{
+    return m_ground_deformation != nullptr && m_ground_patches->IsEnabled() && this->isGroundDeformationWanted();
+}
+
+void RoR::Terrain::UpdateGround(Ogre::Vector3 const& camera_position)
+{
+    if (m_ground_deformation == nullptr)
+        return;
+
+    // Without tracks, the materials do without them, too
+    const bool is_needed = this->isGroundDeformationWanted() || !m_ground_deformation->IsEmpty();
+    if (is_needed != m_ground_patches->IsEnabled())
+    {
+        m_ground_patches->SetEnabled(is_needed);
+        this->regenerateMaterials();
+    }
+    m_ground_patches->Update(camera_position, SkyX_manager);
+}
+
+void RoR::Terrain::NotifyHeightsEdited()
+{
+    if (m_ground_patches != nullptr)
+    {
+        m_ground_patches->NotifyHeightsEdited();
+    }
+}
+
+void RoR::Terrain::CleanUpGround(std::vector<Ogre::AxisAlignedBox> const& vehicles)
+{
+    if (m_ground_deformation != nullptr)
+    {
+        m_ground_deformation->CleanUp(vehicles, /*all=*/!this->isGroundDeformationWanted());
+    }
+}
+
+SoilProperties RoR::Terrain::GetSoilAt(Ogre::Vector3 const& position, bool is_under_roof, ground_model_t const*& out_model)
+{
+    const float SOAKED_FROM = 0.6f; // Damp ground is still firm
+
+    ground_model_t const* model = m_collisions->getGroundModelAt(position.x, position.z);
+    out_model = model;
+    SoilProperties soil = model->soil;
+    if (!m_collisions->hasLandUse())
+    {
+        m_geometry_manager->GetSoilOfLayers(position, soil); // The friction is the same everywhere, but this can be seen
+    }
+    if (soil.IsHard() && model->solid_ground_level != 0.f)
+    {
+        bool is_known = false;
+        soil = SoilProperties::FromName("mud", is_known);
+    }
+    if (soil.IsHard())
+        return soil;
+
+    float wetness = 0.f;
+    if (m_wavefield && position.y < m_wavefield->GetStaticWaterHeight() + 0.1f)
+    {
+        wetness = 1.f;
+    }
+    else if (SkyX_manager != nullptr && !is_under_roof)
+    {
+        const float water = 0.4f * SkyX_manager->GetGroundWetness() + 0.6f * SkyX_manager->GetPuddles();
+        wetness = Ogre::Math::Clamp((water - SOAKED_FROM) / (1.f - SOAKED_FROM), 0.f, 1.f);
+
+        // Frozen below lying snow, which has tracks of its own
+        const float thawed = soil.is_snow ? 1.f : 1.f - Ogre::Math::Clamp(2.f * SkyX_manager->GetLyingSnow(), 0.f, 1.f);
+        wetness *= thawed;
+        soil.max_depth *= thawed;
+    }
+    return soil.WithWater(wetness);
+}
+
+float RoR::Terrain::GetHeightOfTracks(float x, float z)
+{
+    return this->getHeightAt(x, z) - ((m_ground_deformation != nullptr) ? m_ground_deformation->GetDepth(x, z) : 0.f);
+}
+
+Ogre::Vector3 RoR::Terrain::GetNormalOfTracks(float x, float z)
+{
+    const float DISTANCE = GroundDeformation::POINT;
+    return Ogre::Vector3(this->GetHeightOfTracks(x - DISTANCE, z) - this->GetHeightOfTracks(x + DISTANCE, z), 2.f * DISTANCE,
+        this->GetHeightOfTracks(x, z - DISTANCE) - this->GetHeightOfTracks(x, z + DISTANCE)).normalisedCopy();
 }
 
 void RoR::Terrain::initRTSS()

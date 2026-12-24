@@ -6,6 +6,9 @@
 
 #include "RTSLib_Lighting.glsl"
 #include "RoRLib_Water.glsl"
+#ifdef GROUND_PATCHES
+#include "RoRLib_GroundSurface.glsl"
+#endif
 
 #ifdef OGRE_HLSL
 #define TERRAIN_SAMPLE(array, uv, dx, dy) array.t.SampleGrad(array.s, uv, dx, dy)
@@ -66,10 +69,47 @@ void RoR_TerrainNormal(in sampler2D globalNormal, in f32vec2 uv, in mat3 normalM
     groundNormal = normalize(mul(normalMatrix, n)); // Without the bumps of the layers
 }
 
+#ifdef GROUND_PATCHES
+// Leaves out the pixels which the other one, terrain or patch, has. See RoRLib_GroundSurface.glsl
+void RoR_TerrainSelect(in f32vec4 isPatch, in f32vec4 area, in f32vec4 bounds, in sampler2D deformation,
+#ifdef TERRAIN_SKY
+                       in sampler2D snowTracks, in f32vec4 tracksArea, in float snowHeight,
+#endif
+                       in f32mat4 inverseView, in f32vec3 viewPos, out f32vec4 shape)
+{
+    f32vec2 pos = RoR_WorldPosition(inverseView, viewPos).xz;
+    float snowTrack = 0.0;
+#ifdef TERRAIN_SKY
+    if (snowHeight > 0.004)
+    {
+        snowTrack = max(RoR_TrackAt(snowTracks, tracksArea, pos) - 0.012, 0.0);
+    }
+#endif
+    shape = RoR_GroundShape(deformation, area, pos);
+    RoR_GroundSelect(isPatch, area, bounds, pos, shape.x, snowTrack);
+}
+
+void RoR_TerrainTracks(in f32vec4 shape, in f32mat4 inverseView, in f32vec3 viewPos,
+                       inout vec4 colour, inout vec3 orm, inout f32vec3 normal, inout f32vec3 groundNormal)
+{
+    f32vec2 pos = RoR_WorldPosition(inverseView, viewPos).xz;
+    float coverage = max(colour.a, TERRAIN_MIN_COVERAGE);
+    colour.rgb = RoR_GroundColour(colour.rgb / coverage, shape, pos) * coverage;
+    orm.x *= RoR_GroundOcclusion(shape.x);
+    orm.y = mix(orm.y, 0.8 * coverage, saturate(shape.w));
+    float pressed = max(shape.w, saturate(-shape.x * 25.0)); // The bumps of the layer are gone, too
+    normal = RoR_GroundNormal(mix(normal, groundNormal, 0.6 * pressed), shape, inverseView);
+    groundNormal = RoR_GroundNormal(groundNormal, shape, inverseView);
+}
+#endif
+
 #ifdef TERRAIN_SKY
 // `water`: see RoR_WaterAt(). Damp ground is darker and glossier, puddles lie in the hollows of level ground, snow covers it.
 void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShelter, in f32vec4 shelterArea,
                       in sampler2D snowTracks, in f32vec4 tracksArea, in float snowHeight, in f32vec3 groundNormal, in f32vec3 viewPos, in f32mat4 inverseView,
+#ifdef GROUND_PATCHES
+                      in f32vec4 isPatch, in f32vec4 shape,
+#endif
                       inout vec4 colour, inout vec3 orm, inout f32vec3 normal)
 {
     f32vec3 pos = RoR_WorldPosition(inverseView, viewPos);
@@ -82,7 +122,12 @@ void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShe
         float openSky = RoR_OpenSky(rainShelter, shelterArea, pos, worldNormal);
         f32vec4 waterHere = water;
         waterHere.xy *= openSky;
+#ifdef GROUND_PATCHES
+        // Water collects in the tracks first
+        vec3 amount = RoR_WaterAt(waterHere, pos + f32vec3(0.0, shape.x, 0.0), worldNormal.y, occlusion - 5.0 * saturate(-shape.x));
+#else
         vec3 amount = RoR_WaterAt(waterHere, pos, worldNormal.y, occlusion);
+#endif
         float puddle = amount.y;
 
         // Water fills the pores: the rougher the ground, the darker it gets. It only shines above the sea.
@@ -96,7 +141,16 @@ void RoR_TerrainWater(in f32vec4 water, in float lyingSnow, in sampler2D rainShe
         TERRAIN_BRANCH if (snow > 0.0)
         {
             // A bit deeper than the snow was raised, see RoRLib_SnowHeight.glsl
-            track = RoR_SnowTrack(snowTracks, tracksArea, max(1.25 * snowHeight, 0.03 * lyingSnow), inverseView, pos);
+#ifdef GROUND_PATCHES
+            if (isPatch.x > 0.5)
+            {
+                track = RoR_SnowShape(snowTracks, tracksArea, snowHeight, pos.xz);
+            }
+            else
+#endif
+            {
+                track = RoR_SnowTrack(snowTracks, tracksArea, max(1.25 * snowHeight, 0.03 * lyingSnow), inverseView, pos);
+            }
             snow *= 1.0 - 0.5 * track.x;
         }
         colour.rgb = mix(colour.rgb, RoR_SnowColour(track.x) * coverage, snow);

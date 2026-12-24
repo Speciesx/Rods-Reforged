@@ -23,6 +23,7 @@
 
 #include "Application.h"
 #include "ConfigFile.h"
+#include "GroundDeformation.h"
 #include "OTCFileFormat.h"
 
 #include <Ogre.h>
@@ -48,6 +49,9 @@ public:
     float getHeightAt(float x, float z);
 
     Ogre::Vector3 getNormalAt(float x, float y, float z);
+
+    /// By the name of the texture which is on top there, `soil` stays as it is if that says nothing
+    void GetSoilOfLayers(Ogre::Vector3 const& position, SoilProperties& soil);
 
     Ogre::Vector3 getMaxTerrainSize();
 

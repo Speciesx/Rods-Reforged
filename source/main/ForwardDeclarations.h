@@ -147,6 +147,8 @@ namespace RoR
     class  GfxScene;
     class  GUIManager;
     struct GuiManagerImpl;
+    class  GroundDeformation;
+    class  GroundPatches;
     class  HydraxWater;
     class  InputEngine;
     class  IGfxWater;
