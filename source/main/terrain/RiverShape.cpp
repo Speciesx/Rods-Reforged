@@ -209,6 +209,12 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
         m_open_ends[1] |= other->Locate(points.back()).hit.beside < 0.f;
     }
     this->ComputeEdges(settings, surroundings->get_ground);
+    this->ComputeWater(settings);
+    this->KeepWaterBetweenBanks(surroundings->get_ground);
+    for (RiverShape const* main : surroundings->main_rivers)
+    {
+        this->JoinWater(*main);
+    }
 }
 
 template <class T>
@@ -235,14 +241,17 @@ void RiverShape::Write(std::ostream& stream) const
 {
     WriteList(stream, m_sections);
     WriteList(stream, m_point_sections);
+    WriteList(stream, m_water_heights);
     const std::array<int32_t, 3> rest = { m_open_ends[0], m_open_ends[1], m_flow };
     stream.write(reinterpret_cast<const char*>(rest.data()), sizeof(rest));
 }
 
-bool RiverShape::Read(std::istream& stream)
+bool RiverShape::Read(std::istream& stream, bool has_water)
 {
     std::array<int32_t, 3> rest = {};
-    if (!ReadList(stream, m_sections) || !ReadList(stream, m_point_sections) || !stream.read(reinterpret_cast<char*>(rest.data()), sizeof(rest)))
+    if (!ReadList(stream, m_sections) || !ReadList(stream, m_point_sections)
+        || (has_water && (!ReadList(stream, m_water_heights) || m_water_heights.size() != m_sections.size()))
+        || !stream.read(reinterpret_cast<char*>(rest.data()), sizeof(rest)))
         return false;
 
     m_open_ends = { rest[0] != 0, rest[1] != 0 };
@@ -347,8 +356,54 @@ void RiverShape::ComputeHeights(RiverSettings const& settings, GetHeight const& 
     }
     for (size_t i = 0; i < m_sections.size(); i++)
     {
-        const float part = m_sections[i].along / std::max(this->GetLength(), 0.01f);
-        m_sections[i].position.y = surface[i] - Math::lerp(settings.depth.from, settings.depth.to, (m_flow < 0) ? 1.f - part : part);
+        m_sections[i].position.y = surface[i] - this->GetDepth(settings, static_cast<int>(i));
+    }
+}
+
+float RiverShape::GetDepth(RiverSettings const& settings, int section) const
+{
+    const float part = m_sections[section].along / std::max(this->GetLength(), 0.01f);
+    return Math::lerp(settings.depth.from, settings.depth.to, (m_flow < 0) ? 1.f - part : part);
+}
+
+void RiverShape::ComputeWater(RiverSettings const& settings)
+{
+    m_water_heights.clear();
+    for (int i = 0; i < static_cast<int>(m_sections.size()); i++)
+    {
+        m_water_heights.push_back(m_sections[i].position.y + this->GetDepth(settings, i) * settings.water.level);
+    }
+}
+
+void RiverShape::KeepWaterBetweenBanks(GetHeight const& get_ground)
+{
+    static const float FREEBOARD = 0.2f, MIN_DEPTH = 0.15f;
+
+    const int count = static_cast<int>(m_sections.size());
+    for (int i = 0; i < count; i++)
+    {
+        RiverSection const& section = m_sections[i];
+        for (int side = 0; side < 2; side++) // On a slope, one of them is lower than the ground in the middle was
+        {
+            const Vector2 to_edge = Vector2(section.direction.y, -section.direction.x) * (side == 0 ? section.edge[0] : -section.edge[1]);
+            const float bank = get_ground(section.position.x + to_edge.x, section.position.z + to_edge.y);
+            m_water_heights[i] = std::min(m_water_heights[i], bank - FREEBOARD);
+        }
+    }
+    auto run_downhill = [&]
+    {
+        for (int i = 1; i < count && m_flow != 0; i++)
+        {
+            const int here = (m_flow > 0) ? i : count - 1 - i;
+            m_water_heights[here] = std::min(m_water_heights[here], m_water_heights[here - m_flow]);
+        }
+    };
+    run_downhill();
+    m_water_heights = SmoothAlong(m_sections, m_water_heights); // No steps
+    run_downhill();
+    for (int i = 0; i < count; i++)
+    {
+        m_water_heights[i] = std::max(m_water_heights[i], m_sections[i].position.y + MIN_DEPTH);
     }
 }
 
@@ -374,43 +429,62 @@ RiverShape::Place RiverShape::Locate(Vector2 const& position) const
         nearest.middle = middle;
         nearest.hit = { distance - Math::lerp(a.half_width[side], b.half_width[side], part), Math::lerp(a.position.y, b.position.y, part),
             Math::lerp(a.slope[side], b.slope[side], part) };
+        nearest.hit.water = m_water_heights.empty() ? nearest.hit.bed : Math::lerp(m_water_heights[i - 1], m_water_heights[i], part);
         nearest.is_inside = distance < Math::lerp(a.edge[side], b.edge[side], part);
     }
     return nearest;
 }
 
-void RiverShape::JoinRiver(RiverShape const& main)
+std::vector<RiverShape::Place> RiverShape::LocateSections(RiverShape const& main) const
 {
-    static const float LENGTH = 20.f;       //!< In which the bed goes over to the other one
-    static const float LENGTH_PER_HEIGHT = 15.f;
-
-    const std::vector<RiverSection> old_sections = m_sections;
-    const int count = static_cast<int>(m_sections.size());
     std::vector<Place> places;
     for (RiverSection const& section : m_sections) { places.push_back(main.Locate(Vector2(section.position.x, section.position.z))); }
+    return places;
+}
+
+void RiverShape::JoinRiver(RiverShape const& main)
+{
+    std::vector<float> beds;
+    for (RiverSection const& section : m_sections) { beds.push_back(section.position.y); }
+    this->JoinHeights(beds, this->LocateSections(main), &RiverHit::bed);
+    for (size_t i = 0; i < m_sections.size(); i++) { m_sections[i].position.y = beds[i]; }
+}
+
+void RiverShape::JoinWater(RiverShape const& main)
+{
+    this->JoinHeights(m_water_heights, this->LocateSections(main), &RiverHit::water);
+    for (size_t i = 0; i < m_sections.size(); i++) { m_water_heights[i] = std::max(m_water_heights[i], m_sections[i].position.y); }
+}
+
+void RiverShape::JoinHeights(std::vector<float>& heights, std::vector<Place> const& places, float RiverHit::* main_height) const
+{
+    static const float LENGTH = 20.f;       //!< In which the height goes over to the other one
+    static const float LENGTH_PER_HEIGHT = 15.f;
+
+    const std::vector<float> old_heights = heights;
+    const int count = static_cast<int>(m_sections.size());
 
     auto is_joined = [&places](int i) { return places[i].hit.beside < 0.f; };
     auto fade_out = [&](int from, int step) // From the edge of the other river along this one
     {
-        const float bed = places[from].hit.bed;
-        const float offset = bed - old_sections[from].position.y;
+        const float target = places[from].hit.*main_height;
+        const float offset = target - old_heights[from];
         const bool is_upstream = step == -m_flow;
         if (m_flow != 0 && is_upstream == (offset > 0.f)) // Going back to the old height would be uphill
         {
             for (int i = from + step; i >= 0 && i < count && !is_joined(i); i += step)
             {
-                float& height = m_sections[i].position.y;
-                height = is_upstream ? std::max(height, bed) : std::min(height, bed);
+                heights[i] = is_upstream ? std::max(heights[i], target) : std::min(heights[i], target);
             }
             return;
         }
         const float length = std::max(LENGTH, std::abs(offset) * LENGTH_PER_HEIGHT);
         for (int i = from + step; i >= 0 && i < count && !is_joined(i); i += step)
         {
-            const float distance = std::abs(old_sections[i].along - old_sections[from].along);
+            const float distance = std::abs(m_sections[i].along - m_sections[from].along);
             if (distance > length)
                 break;
-            m_sections[i].position.y += offset * Smooth(1.f - distance / length);
+            heights[i] += offset * Smooth(1.f - distance / length);
         }
     };
     for (int i = 0; i < count; i++)
@@ -418,7 +492,7 @@ void RiverShape::JoinRiver(RiverShape const& main)
         if (!is_joined(i))
             continue;
 
-        m_sections[i].position.y = places[i].hit.bed;
+        heights[i] = places[i].hit.*main_height;
         if (i > 0 && !is_joined(i - 1)) { fade_out(i, -1); }
         if (i < count - 1 && !is_joined(i + 1)) { fade_out(i, 1); }
     }
@@ -540,7 +614,8 @@ std::vector<RiverHit> RiverShape::Measure(RiverGrid const& grid, std::vector<Riv
                 {
                     beside += std::min(beside * BANK_ROUGHNESS, MAX_BANK_ROUGHNESS) * GetGroundNoise(grid.WorldX(column), grid.WorldZ(row), 11.f);
                 }
-                hits[index] = { beside, middle.y, get_value(a.slope, b.slope) };
+                hits[index] = { beside, middle.y, get_value(a.slope, b.slope),
+                    Math::lerp(m_water_heights[found.section - 1], m_water_heights[found.section], found.part) };
             }
         }
     }
@@ -559,7 +634,9 @@ std::vector<RiverHit> RiverShape::Measure(RiverGrid const& grid, std::vector<Riv
             const RiverHit other = main->Locate(place).hit;
             if (other.beside < LEVEL_LENGTH)
             {
-                hits[i].bed = Math::lerp(hits[i].bed, other.bed, Smooth(1.f - std::max(other.beside, 0.f) / LEVEL_LENGTH));
+                const float share = Smooth(1.f - std::max(other.beside, 0.f) / LEVEL_LENGTH);
+                hits[i].bed = Math::lerp(hits[i].bed, other.bed, share);
+                hits[i].water = Math::lerp(hits[i].water, other.water, share);
             }
         }
     }

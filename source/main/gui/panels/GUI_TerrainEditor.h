@@ -54,7 +54,8 @@ public:
 private:
     void DrawToolbar();
     void DrawShapeWindow();
-    void DrawRiverSettings();    //!< Part of the shape window
+    void DrawRiverWindow();
+    void DrawRiverSettings();
     bool DrawLayerCombo(const char* label, int& layer); //!< Returns true if changed
     void DrawRiverSection();     //!< Cut through the river at the selected point
     void DrawRiverHandles();

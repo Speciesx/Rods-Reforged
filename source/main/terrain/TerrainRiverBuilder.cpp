@@ -22,10 +22,12 @@
 #include "GameContext.h"
 #include "Terrain.h"
 #include "TerrainGeometryManager.h"
+#include "TerrainHeightWriter.h"
 #include "TerrainPageGrid.h"
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
+#include "Terrn2FileFormat.h"
 #include "Wavefield.h"
 
 #include <Terrain/OgreTerrainGroup.h>
@@ -35,6 +37,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <type_traits>
 
@@ -289,7 +292,8 @@ void TerrainRiverBuilder::UpdatePreview(TerrainEditorInput const& input)
 // File
 
 static const char* const RIVER_FILE = "editor_rivers.dat";
-static const uint32_t RIVER_FILE_MAGIC = 0x52565231; // Last digit: version
+static const uint32_t RIVER_FILE_MAGIC = 0x52565232; // Last digit: version
+static const uint32_t RIVER_FILE_MAGIC_DRY = 0x52565231; // Before there was water
 
 template <class T>
 static void WriteValue(std::ostream& stream, T const& value)
@@ -415,7 +419,7 @@ bool TerrainRiverBuilder::ReadGround(std::istream& stream, CarvedGround& ground)
     return true;
 }
 
-bool TerrainRiverBuilder::Save(std::string const& resource_group) const
+bool TerrainRiverBuilder::Save(std::string const& resource_group, std::string const& terrn2_filename) const
 {
     std::vector<RiverPtr> rivers;
     std::copy_if(m_rivers.begin(), m_rivers.end(), std::back_inserter(rivers),
@@ -424,7 +428,7 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group) const
     try
     {
         if (rivers.empty() && !resources.resourceExists(resource_group, RIVER_FILE))
-            return true;
+            return true; // Nor did the water change
 
         std::ostringstream stream(std::ios::binary);
         WriteValue(stream, RIVER_FILE_MAGIC);
@@ -436,6 +440,8 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group) const
             RiverSettings const& s = state.settings;
             WriteValue(stream, std::array<float, 7>{ s.width.from, s.width.to, s.depth.from, s.depth.to, s.angle.from, s.angle.to, s.soft_edge });
             WriteValue(stream, std::array<int32_t, 3>{ s.only_downhill, s.bed_layer, s.bank_layer });
+            WriteValue(stream, static_cast<int32_t>(s.water.exists));
+            WriteValue(stream, std::array<float, 4>{ s.water.level, s.water.speed, s.water.clarity, s.water.foam });
             WriteValue(stream, state.seed);
             WriteValue(stream, static_cast<uint32_t>(state.points.size()));
             for (size_t i = 0; i < state.points.size(); i++) { WriteValue(stream, std::array<float, 3>{ state.points[i].x, state.points[i].y, state.marks[i] }); }
@@ -445,7 +451,7 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group) const
         const std::string data = stream.str();
         Ogre::DataStreamPtr file = resources.createResource(RIVER_FILE, resource_group, /*overwrite:*/true);
         if (file->write(data.data(), data.size()) == data.size())
-            return true;
+            return this->SaveWater(resource_group, terrn2_filename);
 
         OGRE_EXCEPT(Ogre::Exception::ERR_CANNOT_WRITE_TO_FILE, std::string("Incomplete write of ") + RIVER_FILE, "TerrainRiverBuilder::Save");
     }
@@ -454,6 +460,62 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group) const
         RoR::HandleGenericException("Saving the rivers", HANDLEGENERICEXCEPTION_CONSOLE);
         return false;
     }
+}
+
+bool TerrainRiverBuilder::SaveWater(std::string const& resource_group, std::string const& terrn2_filename) const
+{
+    const std::vector<RiverCourse> courses = this->GetCourses();
+    std::string filename = App::GetGameContext()->GetTerrain()->GetDef()->rivers_file;
+    if (filename.empty())
+    {
+        if (courses.empty())
+            return true;
+        filename = terrn2_filename.substr(0, terrn2_filename.rfind('.')) + ".rivers";
+    }
+
+    const std::string text = RiverCourse::Write(courses);
+    Ogre::DataStreamPtr file = Ogre::ResourceGroupManager::getSingleton().createResource(filename, resource_group, /*overwrite:*/true);
+    if (file->write(text.data(), text.size()) != text.size())
+    {
+        OGRE_EXCEPT(Ogre::Exception::ERR_CANNOT_WRITE_TO_FILE, "Incomplete write of " + filename, "TerrainRiverBuilder::SaveWater");
+    }
+    file->close();
+    return RegisterRiversFile(resource_group, terrn2_filename, filename);
+}
+
+std::vector<RiverCourse> TerrainRiverBuilder::GetCourses() const
+{
+    std::vector<RiverCourse> courses = m_fixed_courses;
+    for (RiverPtr const& river : m_rivers)
+    {
+        State const& state = river->state;
+        RiverWaterSettings const& water = state.settings.water;
+        if (!state.shape || !water.exists)
+            continue;
+
+        RiverCourse course;
+        course.speed = water.speed;
+        course.clarity = water.clarity;
+        course.foam = water.foam;
+        std::vector<RiverSection> const& sections = state.shape->GetSections();
+        for (int i = 0; i < static_cast<int>(sections.size()); i++)
+        {
+            Vector3 const& bed = sections[i].position;
+            course.sections.push_back({ Vector3(bed.x, state.shape->GetWaterHeight(i), bed.z), sections[i].edge });
+        }
+        if (state.shape->FlowsToFirst())
+        {
+            std::reverse(course.sections.begin(), course.sections.end());
+            for (RiverCourse::Section& section : course.sections) { std::swap(section.reach[0], section.reach[1]); }
+        }
+        courses.push_back(course);
+    }
+    return courses;
+}
+
+void TerrainRiverBuilder::ShowWater() const
+{
+    App::GetGameContext()->GetTerrain()->SetRivers(this->GetCourses());
 }
 
 void TerrainRiverBuilder::Load(std::string const& resource_group)
@@ -465,6 +527,7 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
 
     m_is_loaded = true;
     Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+    m_fixed_courses = App::GetGameContext()->GetTerrain()->GetRivers();
     if (!resources.resourceExists(resource_group, RIVER_FILE))
         return;
 
@@ -474,17 +537,24 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
     {
         std::istringstream stream(resources.openResource(RIVER_FILE, resource_group)->getAsString(), std::ios::binary);
         uint32_t magic = 0, count = 0;
-        if (!ReadValue(stream, magic) || magic != RIVER_FILE_MAGIC || !ReadValue(stream, next_seed) || !ReadValue(stream, count))
+        if (!ReadValue(stream, magic) || (magic != RIVER_FILE_MAGIC && magic != RIVER_FILE_MAGIC_DRY)
+            || !ReadValue(stream, next_seed) || !ReadValue(stream, count))
             return false;
 
+        const bool has_water = magic != RIVER_FILE_MAGIC_DRY;
         for (uint32_t r = 0; r < count; r++)
         {
             RiverPtr river = std::make_shared<River>();
             State& state = river->state;
             std::array<float, 7> values = {};
             std::array<int32_t, 3> choices = {};
+            int32_t is_filled = 0; // Maps from before stay as they are
+            RiverWaterSettings& water = state.settings.water;
+            std::array<float, 4> look = { water.level, water.speed, water.clarity, water.foam };
             uint32_t num_points = 0;
-            if (!ReadValue(stream, values) || !ReadValue(stream, choices) || !ReadValue(stream, state.seed) || !ReadValue(stream, num_points)
+            if (!ReadValue(stream, values) || !ReadValue(stream, choices)
+                || (has_water && (!ReadValue(stream, is_filled) || !ReadValue(stream, look)))
+                || !ReadValue(stream, state.seed) || !ReadValue(stream, num_points)
                 || num_points < 2 || num_points > MAX_POINTS)
                 return false;
 
@@ -495,6 +565,7 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
             state.settings.only_downhill = choices[0] != 0;
             state.settings.bed_layer = choices[1];
             state.settings.bank_layer = choices[2];
+            water = { is_filled != 0, look[0], look[1], look[2], look[3] };
             for (uint32_t i = 0; i < num_points; i++)
             {
                 std::array<float, 3> point = {};
@@ -505,8 +576,9 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
             }
             auto shape = std::make_shared<RiverShape>();
             auto ground = std::make_shared<CarvedGround>();
-            if (!shape->Read(stream) || shape->GetNumPoints() != static_cast<int>(num_points) || !ReadGround(stream, *ground))
+            if (!shape->Read(stream, has_water) || shape->GetNumPoints() != static_cast<int>(num_points) || !ReadGround(stream, *ground))
                 return false;
+            if (!has_water) { shape->ComputeWater(state.settings); }
             state.shape = shape;
             state.ground = ground;
             rivers.push_back(river);
@@ -519,6 +591,7 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
         {
             m_rivers = rivers; // They depend on each other, so all or none
             m_next_seed = next_seed;
+            m_fixed_courses.clear();
         }
         else
         {
@@ -594,6 +667,7 @@ void TerrainRiverBuilder::FinishRiver()
 
 void TerrainRiverBuilder::OnHistoryChanged()
 {
+    this->ShowWater();
     if (!m_river)
         return;
 
@@ -611,6 +685,12 @@ RiverSection const* TerrainRiverBuilder::GetSelectedSection() const
 {
     RiverShape const* shape = this->GetShape();
     return (shape && m_selected_point >= 0) ? &shape->GetSectionAt(m_selected_point) : nullptr;
+}
+
+float TerrainRiverBuilder::GetSelectedWaterHeight() const
+{
+    return (this->GetSelectedSection() && m_river->state.settings.water.exists) ? this->GetShape()->GetWaterHeightAt(m_selected_point)
+        : std::numeric_limits<float>::lowest();
 }
 
 bool TerrainRiverBuilder::IsTooLow() const
@@ -741,6 +821,7 @@ void TerrainRiverBuilder::Commit(PointList const& points, std::vector<float> con
     m_painter.ApplyChanges(paint.GetChanges());
     if (on_ground_changed) { on_ground_changed(); }
     m_history.EndGroup();
+    this->ShowWater();
 }
 
 TerrainRiverBuilder::Edits TerrainRiverBuilder::TakeOut(State const& state, PaintBuffer& paint)
@@ -865,7 +946,12 @@ void TerrainRiverBuilder::Dig(RiverPtr const& river, State& state, Edits& edits,
     {
         RiverSection const& a = sections[i - 1];
         RiverSection const& b = sections[i];
-        const float half_width = std::max(b.half_width[0], b.half_width[1]);
+        float half_width = std::max(b.half_width[0], b.half_width[1]);
+        if (state.settings.water.exists) // No trees in it
+        {
+            const float depth = state.shape->GetWaterHeight(static_cast<int>(i)) - b.position.y;
+            half_width = std::max(b.half_width[0] + depth / b.slope[0], b.half_width[1] + depth / b.slope[1]);
+        }
         const Vector3 a_side = Vector3(-a.direction.y, 0.f, a.direction.x) * half_width;
         const Vector3 b_side = Vector3(-b.direction.y, 0.f, b.direction.x) * half_width;
         bed.push_back({ a.position, b.position, half_width, /*is_on_ground:*/true, 0, a_side, b_side });
@@ -951,7 +1037,7 @@ static float Fade(float value, float start, float length)
 }
 
 /// Steep banks are bare up to the top. On flat ones what grows around the river reaches down until shortly above the water.
-static float GetBankCover(RiverHit const& hit, float ground, float x, float z)
+static float GetBankCover(RiverHit const& hit, bool has_water, float ground, float x, float z)
 {
     static const float FLAT = 0.4f, STEEP = 0.9f; // Height per length
     static const float SHORE_HEIGHT = 0.3f, SHORE_LENGTH = 0.7f;
@@ -959,10 +1045,15 @@ static float GetBankCover(RiverHit const& hit, float ground, float x, float z)
     const float noise = GetGroundNoise(x, z, 7.f);
     const float bare_part = Math::lerp(0.3f, 1.1f, Math::Clamp((hit.slope - FLAT) / (STEEP - FLAT), 0.f, 1.f));
     float cover = Fade(hit.GetBankPart(ground), bare_part - 0.15f + noise * 0.2f, 0.3f);
-    if (Wavefield* water = App::GetGameContext()->GetTerrain()->getWater())
+    float water_height = has_water ? hit.water : std::numeric_limits<float>::lowest();
+    if (Wavefield* sea = App::GetGameContext()->GetTerrain()->getWater())
+    {
+        water_height = std::max(water_height, sea->GetStaticWaterHeight());
+    }
+    if (water_height != std::numeric_limits<float>::lowest())
     {
         const float height = hit.Carve(ground, 0.f);
-        cover = std::max(cover, Fade(height - water->GetStaticWaterHeight(), SHORE_HEIGHT + noise * 0.25f, SHORE_LENGTH));
+        cover = std::max(cover, Fade(height - water_height, SHORE_HEIGHT + noise * 0.25f, SHORE_LENGTH));
     }
     return cover;
 }
@@ -1001,7 +1092,7 @@ void TerrainRiverBuilder::PaintPage(Ogre::Terrain* page, State const& state, std
         const int index = (grid.first_row + row) * size + grid.first_column + column;
         const float height = GetGround(grid.WorldX(column), grid.WorldZ(row));
         const float depth = height - std::min(height, std::max(hits[i].bed, hits[i].GetBankHeight()));
-        const float bank = std::min(1.f, depth / BANK_BLEND_DEPTH) * GetBankCover(hits[i], height, grid.WorldX(column), grid.WorldZ(row));
+        const float bank = std::min(1.f, depth / BANK_BLEND_DEPTH) * GetBankCover(hits[i], state.settings.water.exists, height, grid.WorldX(column), grid.WorldZ(row));
         const float bed = std::min(bank, Math::Clamp(0.5f - hits[i].beside / BED_BLEND_LENGTH, 0.f, 1.f));
         if (bank <= 0.f || page_edits.count(index) > 0)
             continue;

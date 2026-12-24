@@ -708,6 +708,7 @@ namespace Hydrax
 		Hydrax *mHydrax = mRttManager->mHydrax;
 
         mHydrax->getMesh()->getEntity()->setVisible(false);
+		evt.source->getViewport(0)->setVisibilityMask(mHydrax->getRefractionVisibilityMask());
 		
 		mClipping = _getClipPlaneOffset(mHydrax, mPlaneOffset);
 		if (mClipping)

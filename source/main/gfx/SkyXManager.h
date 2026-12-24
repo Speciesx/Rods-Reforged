@@ -115,6 +115,8 @@ public:
 	void SetWaterColorOverride(const Ogre::Vector3& color) { mWaterColorOverride = color; mHasWaterColorOverride = true; }
 	void ClearWaterColorOverride() { mHasWaterColorOverride = false; }
 	bool HasWaterColorOverride() const { return mHasWaterColorOverride; }
+	Ogre::Vector3 GetWaterColor(); //!< At this time of day
+	float GetWaterBrightness();    //!< Water isn't lit by the scene, so it's dimmed at night
 
 	/// Brightness of the night: 1 = default, 0 = pitch black, >1 = brighter (moonlit) night.
 	/// Scales the main light and the scene ambient light while the sun is below the horizon (smooth transition at dusk and dawn).

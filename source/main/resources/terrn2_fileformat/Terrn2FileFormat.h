@@ -73,6 +73,7 @@ struct Terrn2Document
     bool                     has_water = false;
     std::string              hydrax_conf_file;
     std::string              skyx_config;
+    std::string              rivers_file; //!< See `RiverCourse`
     std::string              traction_map_file;
     std::string              custom_material_name;
     std::string              teleport_map_image;

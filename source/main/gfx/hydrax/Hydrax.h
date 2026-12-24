@@ -436,6 +436,29 @@ namespace Hydrax
             return mTerrainHeightFunction;
         }
 
+        /** Optional: how much of their height the waves have at a place (world x, world z), 0 - 1. They are lower where rivers get here. */
+        inline void setWaveScaleFunction(const TerrainHeightFunction& Function)
+        {
+            mWaveScaleFunction = Function;
+        }
+
+        inline const TerrainHeightFunction& getWaveScaleFunction() const
+        {
+            return mWaveScaleFunction;
+        }
+
+		/** Set the visibility mask of the refraction map
+		 */
+		inline void setRefractionVisibilityMask(const Ogre::uint32& Mask)
+		{
+			mRefractionVisibilityMask = Mask;
+		}
+
+		inline const Ogre::uint32& getRefractionVisibilityMask() const
+		{
+			return mRefractionVisibilityMask;
+		}
+
 		/** Get current clip planes error
 		    @return Current clip planes error
 		 */
@@ -703,6 +726,7 @@ namespace Hydrax
 
 		/// Terrain height lookup used to flatten the waves at the shore
 		TerrainHeightFunction mTerrainHeightFunction;
+		TerrainHeightFunction mWaveScaleFunction;
 
 		/// Device listener
 		DeviceListener mDeviceListener;
@@ -715,6 +739,7 @@ namespace Hydrax
         Ogre::Real mPlanesError;
         /// Visibility mask of the depth map viewports
         Ogre::uint32 mDepthVisibilityMask = 0xFFFFFFFF;
+        Ogre::uint32 mRefractionVisibilityMask = 0xFFFFFFFF;
 
         /// Full reflection distance param
         Ogre::Real mFullReflectionDistance;

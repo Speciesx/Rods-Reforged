@@ -73,6 +73,7 @@ Terrn2DocumentPtr Terrn2Parser::LoadTerrn2(Ogre::DataStreamPtr &ds)
     def->has_water            = file.getBool       ("Water",            "General", false);
     def->hydrax_conf_file     = file.getString     ("HydraxConfigFile", "General");
     def->skyx_config          = file.getString     ("SkyXConfigFile",   "General");
+    def->rivers_file          = file.getString     ("RiversFile",       "General");
     def->traction_map_file    = file.getString     ("TractionMap",      "General");
     def->water_height         = file.getFloat      ("WaterLine",        "General");
     def->water_bottom_height  = file.getFloat      ("WaterBottomLine",  "General");

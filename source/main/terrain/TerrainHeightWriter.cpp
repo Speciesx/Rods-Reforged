@@ -389,11 +389,11 @@ bool RoR::RegisterTObjFile(std::string const& resource_group, std::string const&
     return true;
 }
 
-bool RoR::WriteWater(std::string const& resource_group, std::string const& terrn2_filename, bool has_water, float height)
+/// `values`: the lines of the keys, which replace the old ones
+static bool WriteGeneralSettings(std::string const& resource_group, std::string const& terrn2_filename, std::set<std::string> const& keys, std::string const& values)
 {
     try
     {
-        const std::string values = fmt::format("Water = {}\nWaterLine = {:.2f}\n", has_water ? 1 : 0, height);
         std::string terrn2;
         std::string section;
         for (std::string const& line : SplitLines(ReadTextFile(terrn2_filename, resource_group)))
@@ -405,7 +405,7 @@ bool RoR::WriteWater(std::string const& resource_group, std::string const& terrn
                 section = trimmed;
             }
             const std::string key = LineKey(line);
-            if (section == "[General]" && (key == "Water" || key == "WaterLine"))
+            if (section == "[General]" && keys.count(key) != 0)
             {
                 continue;
             }
@@ -423,4 +423,15 @@ bool RoR::WriteWater(std::string const& resource_group, std::string const& terrn
         return false;
     }
     return true;
+}
+
+bool RoR::WriteWater(std::string const& resource_group, std::string const& terrn2_filename, bool has_water, float height)
+{
+    return WriteGeneralSettings(resource_group, terrn2_filename, { "Water", "WaterLine" },
+        fmt::format("Water = {}\nWaterLine = {:.2f}\n", has_water ? 1 : 0, height));
+}
+
+bool RoR::RegisterRiversFile(std::string const& resource_group, std::string const& terrn2_filename, std::string const& rivers_filename)
+{
+    return WriteGeneralSettings(resource_group, terrn2_filename, { "RiversFile" }, "RiversFile = " + rivers_filename + "\n");
 }

@@ -455,6 +455,12 @@ namespace Hydrax{namespace Module
 			h *= SHORE_MIN_FACTOR + (1 - SHORE_MIN_FACTOR) * (k * k * (3 - 2 * k)); // smoothstep
 		}
 
+		const auto& WaveScale = mHydrax->getWaveScaleFunction();
+		if (WaveScale)
+		{
+			h *= WaveScale(x, z);
+		}
+
 		return h;
 	}
 

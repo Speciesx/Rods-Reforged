@@ -48,6 +48,9 @@ bool RegisterTObjFile(std::string const& resource_group, std::string const& terr
 /// Sets `Water` and `WaterLine` in the [General] section of the .terrn2 file
 bool WriteWater(std::string const& resource_group, std::string const& terrn2_filename, bool has_water, float height);
 
+/// Sets `RiversFile` in the [General] section of the .terrn2 file
+bool RegisterRiversFile(std::string const& resource_group, std::string const& terrn2_filename, std::string const& rivers_filename);
+
 /// @} // addtogroup Terrain
 
 } // namespace RoR

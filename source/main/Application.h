@@ -467,6 +467,7 @@ enum VisibilityMasks
     DEPTHMAP_DISABLED = BITMASK(2),
     HIDE_MIRROR       = BITMASK(3),
     DEPTHMAP_VEGETATION = BITMASK(4), //!< Paged vegetation, kept out of the Hydrax depth map unless the mask contains this bit
+    WATER_SURFACE     = BITMASK(5), //!< Not below other water: kept out of the depth map and the refraction of Hydrax
 };
 
 enum LoaderType //!< Search mode for `ModCache::Query()` & Operation mode for `GUI::MainSelector`

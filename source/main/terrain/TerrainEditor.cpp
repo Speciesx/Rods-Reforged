@@ -934,7 +934,7 @@ bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std
         m_is_water_unsaved = false;
     }
 
-    if (!this->WriteEditsToTobjFiles(resource_group) || !m_river_builder->Save(resource_group))
+    if (!this->WriteEditsToTobjFiles(resource_group) || !m_river_builder->Save(resource_group, terrn2_filename))
         return false;
 
     // The .tobj file for new content must be listed in the .terrn2

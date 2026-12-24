@@ -58,6 +58,7 @@ set(SOURCE_FILES
         gfx/SkyXRainParticles.{h,cpp}
         gfx/SkyXWeatherAudio.{h,cpp}
         gfx/SnowCover.{h,cpp}
+        gfx/RiverWater.{h,cpp}
         gfx/Snowflakes.{h,cpp}
         gfx/SnowTracks.{h,cpp}
         gfx/GroundPatches.{h,cpp}
@@ -240,6 +241,7 @@ set(SOURCE_FILES
         terrain/RailFinder.{h,cpp}
         terrain/RailPath.{h,cpp}
         terrain/RailTrack.{h,cpp}
+        terrain/RiverCourse.{h,cpp}
         terrain/RiverShape.{h,cpp}
         terrain/RoadFootprint.{h,cpp}
         terrain/SurveyMapEntity.h

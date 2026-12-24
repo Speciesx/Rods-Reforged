@@ -45,6 +45,21 @@ struct RiverRange
     bool operator==(RiverRange const& other) const { return from == other.from && to == other.to; }
 };
 
+/// What fills the bed
+struct RiverWaterSettings
+{
+    bool  exists = true;
+    float level = 0.7f;    //!< Part of the depth
+    float speed = 1.f;     //!< Meters per second where it's nearly flat. Faster where it's steep
+    float clarity = 2.5f;  //!< Meters. Deeper, the bed can hardly be seen
+    float foam = 0.6f;     //!< 0 - 1, in rapids and at the shore
+
+    bool operator==(RiverWaterSettings const& other) const
+    {
+        return exists == other.exists && level == other.level && speed == other.speed && clarity == other.clarity && foam == other.foam;
+    }
+};
+
 struct RiverSettings
 {
     RiverRange width = { 5.f, 18.f };  //!< Meters, of the bed. The banks move independently
@@ -54,11 +69,13 @@ struct RiverSettings
     bool       only_downhill = true;   //!< Cuts through hills instead of running over them
     int        bed_layer = 0;          //!< Texture layers of the terrain
     int        bank_layer = 0;
+    RiverWaterSettings water;
 
     bool operator==(RiverSettings const& other) const
     {
         return width == other.width && depth == other.depth && angle == other.angle && soft_edge == other.soft_edge
-            && only_downhill == other.only_downhill && bed_layer == other.bed_layer && bank_layer == other.bank_layer;
+            && only_downhill == other.only_downhill && bed_layer == other.bed_layer && bank_layer == other.bank_layer
+            && water == other.water;
     }
 };
 
@@ -81,6 +98,7 @@ struct RiverHit
     float beside = std::numeric_limits<float>::max(); //!< Meters from the edge of the bed, negative on it. `max()`: too far away
     float bed = 0.f;                                  //!< Height
     float slope = 0.f;
+    float water = 0.f;                                //!< Height its water has, or would have
 
     bool IsNear() const { return beside != std::numeric_limits<float>::max(); }
     float GetBankHeight() const; //!< Of the bank without the ground
@@ -136,9 +154,13 @@ public:
     int   GetNumPoints() const { return static_cast<int>(m_point_sections.size()); }
     float GetLength() const { return m_sections.empty() ? 0.f : m_sections.back().along; }
     float GetSlope() const; //!< Of the bed, height per length
+    float GetWaterHeight(int section) const { return m_water_heights[section]; } //!< Not in a preview
+    float GetWaterHeightAt(int point) const { return m_water_heights[m_point_sections[point]]; }
+    bool  FlowsToFirst() const { return m_flow < 0; } //!< Against the order of the sections
+    void  ComputeWater(RiverSettings const& settings); //!< Without the influence of other rivers, for files from before there was water
 
     void Write(std::ostream& stream) const;
-    bool Read(std::istream& stream); //!< False if the data is damaged
+    bool Read(std::istream& stream, bool has_water); //!< False if the data is damaged. `has_water`: else, `ComputeWater()` is needed
 
     void GetArea(Ogre::Vector2& min, Ogre::Vector2& max) const; //!< X, Z
     Place Locate(Ogre::Vector2 const& position) const;
@@ -151,10 +173,16 @@ private:
     void ComputeCourse(std::vector<Ogre::Vector2> const& points);
     void ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground);
     void JoinRiver(RiverShape const& main);
+    void JoinWater(RiverShape const& main);
+    void KeepWaterBetweenBanks(GetHeight const& get_ground);
+    std::vector<Place> LocateSections(RiverShape const& main) const;
+    void JoinHeights(std::vector<float>& heights, std::vector<Place> const& places, float RiverHit::* main_height) const;
+    float GetDepth(RiverSettings const& settings, int section) const;
     void ComputeEdges(RiverSettings const& settings, GetHeight const& get_ground);
 
     std::vector<RiverSection> m_sections;
     std::vector<int>          m_point_sections;
+    std::vector<float>        m_water_heights; //!< Of the sections
     std::array<bool, 2>       m_open_ends = {}; //!< First, last
     int                       m_flow = 0;       //!< Down to the last (1) or the first section (-1), 0: may go up and down
 };

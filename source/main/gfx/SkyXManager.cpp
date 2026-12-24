@@ -403,8 +403,7 @@ void SkyXManager::UpdateUnderwaterView(bool camUnderwater)
 			mUwSavedFogEnd = sm->getFogEnd();
 			mUwActive = true;
 		}
-		const float point = (-mLight1->getDerivedDirection().y + 1.0f) / 2.0f; // same as in UpdateSkyLight()
-		const Ogre::Vector3 c = mHasWaterColorOverride ? mWaterColorOverride : mWaterGradient.getColor(point);
+		const Ogre::Vector3 c = this->GetWaterColor();
 		const Ogre::ColourValue water(std::min(c.x, 1.f), std::min(c.y, 1.f), std::min(c.z, 1.f));
 		vp->setBackgroundColour(water);
 		const Ogre::Real end = (mUwSavedFogMode == Ogre::FOG_LINEAR && mUwSavedFogEnd > 0.f) ? std::min<Ogre::Real>(mUwSavedFogEnd, 250.f) : 250.f;
@@ -471,7 +470,8 @@ bool SkyXManager::UpdateSkyLight()
 
     if (App::GetGameContext()->GetTerrain()->getHydraxManager ()) 
     {
-        App::GetGameContext()->GetTerrain()->getHydraxManager ()->GetHydrax ()->setWaterColor (mWaterGradient.getColor (point));
+        // Every frame, so a colour picked in the 'Water settings' window has to be included
+        App::GetGameContext()->GetTerrain()->getHydraxManager ()->GetHydrax ()->setWaterColor (this->GetWaterColor());
     }
 		
 
@@ -481,20 +481,12 @@ bool SkyXManager::UpdateSkyLight()
         App::GetGameContext()->GetTerrain()->getGfxWater()->WaterSetSunPosition(sunPos*0.1);
     }
 
-	// Keep a water color picked in the 'Water settings' window (the gradient above would overwrite it every frame)
-	if (mHasWaterColorOverride && App::GetGameContext()->GetTerrain()->getHydraxManager())
-	{
-		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setWaterColor(mWaterColorOverride);
-	}
-
-	const float nightWeight = GetNightWeight(point);
 	const float nightScale = GetNightScale(point);
 
 	// Water surface (reflection/refraction/sun glint are not lit by the scene): dim it at night
 	if (App::GetGameContext()->GetTerrain()->getHydraxManager())
 	{
-		const float waterNight = std::min(1.f, std::max(0.06f, 0.15f * mNightBrightness));
-		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setBrightness(1.f + (waterNight - 1.f) * nightWeight);
+		App::GetGameContext()->GetTerrain()->getHydraxManager()->GetHydrax()->setBrightness(this->GetWaterBrightness());
 	}
 	Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
 
@@ -517,6 +509,17 @@ bool SkyXManager::UpdateSkyLight()
     }
 
 	return true;
+}
+
+Ogre::Vector3 SkyXManager::GetWaterColor()
+{
+	return mHasWaterColorOverride ? mWaterColorOverride : mWaterGradient.getColor((getMainLightDirection().y + 1.0f) / 2.0f);
+}
+
+float SkyXManager::GetWaterBrightness()
+{
+	const float waterNight = std::min(1.f, std::max(0.06f, 0.15f * mNightBrightness));
+	return 1.f + (waterNight - 1.f) * GetNightWeight((getMainLightDirection().y + 1.0f) / 2.0f);
 }
 
 float SkyXManager::GetNightWeight(float point)

@@ -1,0 +1,106 @@
+// Flowing water. See `RiverWater`, which sets the texture of the sky and the parameters without `auto`.
+
+vertex_program RoR/River_VP glsl hlsl glslang
+{
+    source RoRRiver_vp.glsl
+    target vs_4_0
+
+    default_params
+    {
+        param_named_auto world world_matrix
+        param_named_auto viewProj viewproj_matrix
+        param_named_auto ambient ambient_light_colour
+        param_named_auto lightPosition light_position_array 8
+        param_named_auto lightDirection light_direction_array 8
+        param_named_auto lightColour light_diffuse_colour_array 8
+        param_named_auto lightAttenuation light_attenuation_array 8
+        param_named_auto lightSpot spotlight_params_array 8
+    }
+}
+
+fragment_program RoR/River_FP glsl hlsl glslang
+{
+    source RoRRiver_fp.glsl
+    target ps_4_0
+    preprocessor_defines RIVER_SKY=1
+
+    default_params
+    {
+        param_named_auto camera camera_position
+        param_named_auto time time_0_x 600
+        param_named_auto sunPosition light_position 0
+        param_named_auto sunColour light_diffuse_colour 0
+        param_named_auto fogColour fog_colour
+        param_named_auto fogParams fog_params
+        shared_params_ref SceneFog
+    }
+}
+
+fragment_program RoR/RiverWithoutSky_FP glsl hlsl glslang
+{
+    source RoRRiver_fp.glsl
+    target ps_4_0
+
+    default_params
+    {
+        param_named_auto camera camera_position
+        param_named_auto time time_0_x 600
+        param_named_auto sunPosition light_position 0
+        param_named_auto sunColour light_diffuse_colour 0
+        param_named_auto fogColour fog_colour
+        param_named_auto fogParams fog_params
+        shared_params_ref SceneFog
+    }
+}
+
+material RoR/River
+{
+    receive_shadows off
+    technique
+    {
+        pass
+        {
+            lighting off
+            cull_hardware none
+            // The colour already has the opacity in it, so reflections are also bright on clear water
+            scene_blend one one_minus_src_alpha
+            depth_write off
+            vertex_program_ref RoR/River_VP {}
+            fragment_program_ref RoR/River_FP {}
+            texture_unit Waves
+            {
+                texture river_waves.png
+                filtering anisotropic
+                max_anisotropy 4
+            }
+            texture_unit Sky
+            {
+                tex_address_mode clamp
+                filtering trilinear
+            }
+        }
+    }
+}
+
+material RoR/RiverWithoutSky
+{
+    receive_shadows off
+    technique
+    {
+        pass
+        {
+            lighting off
+            cull_hardware none
+            scene_blend one one_minus_src_alpha
+            depth_write off
+            vertex_program_ref RoR/River_VP {}
+            fragment_program_ref RoR/RiverWithoutSky_FP {}
+            texture_unit Waves
+            {
+                texture river_waves.png
+                filtering anisotropic
+                max_anisotropy 4
+            }
+        }
+    }
+}

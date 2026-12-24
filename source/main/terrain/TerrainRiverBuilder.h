@@ -17,10 +17,11 @@
 */
 
 /// @file
-/// @brief Digs river beds along points set with the mouse (terrain editor).
+/// @brief Digs river beds along points set with the mouse and fills them with water (terrain editor).
 
 #pragma once
 
+#include "RiverCourse.h"
 #include "RiverShape.h"
 #include "TerrainEditorTool.h"
 #include "TerrainPainter.h"
@@ -64,7 +65,7 @@ public:
     void DeletePoint();   //!< The selected one
     void FinishRiver();   //!< The next click starts a new one. Also with the middle mouse button
     void OnHistoryChanged(); //!< After undo or redo
-    bool Save(std::string const& resource_group) const; //!< False if the file couldn't be written
+    bool Save(std::string const& resource_group, std::string const& terrn2_filename) const; //!< False if a file couldn't be written
     void Load(std::string const& resource_group); //!< Once, before anything is changed
     bool HasRiver() const { return m_river != nullptr; }
     bool IsBuilding() const { return m_is_building; } //!< A click on the terrain adds a point to the current river
@@ -72,6 +73,7 @@ public:
     /// Null if the current river has less than two points
     RiverShape const* GetShape() const { return m_river ? m_river->state.shape.get() : nullptr; }
     RiverSection const* GetSelectedSection() const;
+    float GetSelectedWaterHeight() const; //!< Of the river at the selected section, below any height if it has none
     bool IsTooLow() const; //!< The heights of a terrain end at 0
     RiverShape const& GetPreview() const { return m_preview; } //!< While dragging or with the next point. Has no heights
 
@@ -116,6 +118,9 @@ private:
     };
 
     bool IsEnd(PointRef const& ref) const;
+    void ShowWater() const;
+    std::vector<RiverCourse> GetCourses() const;
+    bool SaveWater(std::string const& resource_group, std::string const& terrn2_filename) const; //!< For the game, the editor doesn't need it
     PointRef FindPoint(TerrainEditorInput const& input) const;
     void Press(TerrainEditorInput const& input);
     void Select(PointRef const& ref);
@@ -149,6 +154,7 @@ private:
     TerrainTreePainter&   m_tree_painter;
     std::vector<RiverPtr> m_rivers;                  //!< In the order in which they are dug
     RiverPtr              m_dug_river;               //!< See `GetNaturalGround()`
+    std::vector<RiverCourse> m_fixed_courses;        //!< Water of the map which can't be changed here: only the file for the game is there
     uint32_t              m_next_seed = 1;
     bool                  m_are_layers_chosen = false;
     bool                  m_is_loaded = false;

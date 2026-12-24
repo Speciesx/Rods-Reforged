@@ -28,6 +28,7 @@
 #include "SimConstants.h"
 #include "SurveyMapEntity.h"
 #include "GroundDeformation.h"
+#include "RiverWater.h"
 #include "TerrainEditor.h"
 #include "Wavefield.h"
 
@@ -86,6 +87,7 @@ public:
     Collisions*             GetCollisions()               { return m_collisions; }
     Wavefield*              getWater()                    { return m_wavefield.get(); }
     IGfxWater*              getGfxWater()                 { return m_gfx_water.get(); }
+    RiverWater*             GetRiverWater()               { return m_river_water.get(); } //!< `nullptr` if there are no rivers with water
     GroundDeformation*      GetGroundDeformation()        { return m_ground_deformation.get(); } //!< `nullptr` if the map or render system can't show it
     /// @}
 
@@ -103,6 +105,9 @@ public:
     /// on a map without fog), they are generated again. RTSS does this for the other materials by itself.
     void                    UpdateFogMode();
     void                    UpdateGround(Ogre::Vector3 const& camera_position); //!< The picture of the tracks
+    void                    SetRivers(std::vector<RiverCourse> const& courses); //!< Their water
+    std::vector<RiverCourse> const& GetRivers() const     { return m_rivers; }
+    void                    UpdateRivers();
     void                    SetWater(bool has_water, float height); //!< Adds, removes or moves the water; it may still be switched off in the settings
     bool                    AddGround(OTCLayer const& layer); //!< See `TerrainGeometryManager::AddGround()`
     void                    RemoveLastGround();
@@ -142,6 +147,7 @@ private:
     void initSkySubSystem();
     void initVegetation();
     void initWater();
+    void initRivers();
     void removeWater();
 
     void fixCompositorClearColor();
@@ -158,6 +164,8 @@ private:
     TerrainGeometryManager* m_geometry_manager = nullptr;
     std::unique_ptr<IGfxWater> m_gfx_water;
     std::unique_ptr<Wavefield> m_wavefield;
+    std::unique_ptr<RiverWater> m_river_water;
+    std::vector<RiverCourse> m_rivers;
     TerrainEditor           m_terrain_editor;
     Collisions*             m_collisions = nullptr;
     std::unique_ptr<GroundPatches>     m_ground_patches;

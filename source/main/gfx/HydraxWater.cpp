@@ -101,6 +101,11 @@ void HydraxWater::InitHydrax()
     mHeightCache.reset(new std::atomic<uint64_t>[mHeightCacheSize]);
     this->ClearHeightCaches();
     mHydrax->setTerrainHeightFunction([this](Ogre::Real x, Ogre::Real z) { return this->SampleTerrainHeight(x, z); });
+    mHydrax->setWaveScaleFunction([](Ogre::Real x, Ogre::Real z)
+    {
+        RiverWater const* rivers = App::GetGameContext()->GetTerrain() ? App::GetGameContext()->GetTerrain()->GetRiverWater() : nullptr;
+        return (rivers != nullptr) ? rivers->GetWaveScale(x, z) : 1.f;
+    });
 
     // Bow and stern waves: drawn on top of the Hydrax waves, the physics does not see them
     mWake.SetTerrainFunction([this](float x, float z) { return this->SampleTerrainHeight(x, z); });
@@ -137,6 +142,7 @@ void HydraxWater::InitHydrax()
 
     // Objects with other visibility flags (paged vegetation, particles, flares) are not rendered into the depth maps
     mHydrax->setDepthVisibilityMask(DEPTHMAP_ENABLED | HIDE_MIRROR);
+    mHydrax->setRefractionVisibilityMask(~static_cast<Ogre::uint32>(WATER_SURFACE));
 
     mHydrax->create();
     mHydrax->setPosition(Ogre::Vector3(0, waterHeight, 0));

@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <iterator>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using namespace RoR;
@@ -86,11 +87,12 @@ static bool RangeSlider(const char* label, RiverRange& range, float min, float m
     return is_finished;
 }
 
-static void PercentSlider(const char* label, const char* id, float& value, float min_percent)
+static bool PercentSlider(const char* label, const char* id, float& value, float min_percent)
 {
     float percent = value * 100.f;
-    Slider(label, id, percent, min_percent, 100.f, "%.0f %%");
+    const bool is_finished = Slider(label, id, percent, min_percent, 100.f, "%.0f %%");
     value = percent / 100.f;
+    return is_finished;
 }
 
 /// A key in a frame, followed by what it does
@@ -239,7 +241,7 @@ void TerrainEditorPanel::Draw()
     switch (editor->GetMode())
     {
     case TerrainEditorMode::SHAPE:   this->DrawShapeWindow(); break;
-    case TerrainEditorMode::RIVER:   this->DrawShapeWindow(); this->DrawRiverSection(); break;
+    case TerrainEditorMode::RIVER:   this->DrawRiverWindow(); this->DrawRiverSection(); break;
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
     case TerrainEditorMode::OBJECTS: this->DrawObjectBrowser(); this->DrawPlacementWindow(); break;
     case TerrainEditorMode::VEHICLES: this->DrawVehicleBrowser(); this->DrawVehicleWindow(); break;
@@ -308,9 +310,13 @@ void TerrainEditorPanel::DrawToolbar()
     const ImVec2 size(em * 10.f, em * 2.f);
     const TerrainEditorMode mode = editor->GetMode();
 
-    const bool is_shaping = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::RIVER;
-    if (Toggle(_LC("TerrainEditor", "Shape"), is_shaping, size) && !is_shaping)
+    if (Toggle(_LC("TerrainEditor", "Shape"), mode == TerrainEditorMode::SHAPE, size))
         editor->SetMode(TerrainEditorMode::SHAPE);
+    if (Toggle(_LC("TerrainEditor", "Rivers"), mode == TerrainEditorMode::RIVER, size))
+    {
+        editor->SetMode(TerrainEditorMode::RIVER);
+        editor->GetRiverBuilder().ChooseLayers();
+    }
     if (Toggle(_LC("TerrainEditor", "Paint"), mode == TerrainEditorMode::PAINT, size))
         editor->SetMode(TerrainEditorMode::PAINT);
     if (Toggle(_LC("TerrainEditor", "Objects"), mode == TerrainEditorMode::OBJECTS, size))
@@ -343,8 +349,6 @@ void TerrainEditorPanel::DrawBrushSettings(const char* strength_label)
 
 void TerrainEditorPanel::DrawShapeWindow()
 {
-    TerrainEditor* editor = GetEditor();
-    const bool is_river = editor->GetMode() == TerrainEditorMode::RIVER;
     TerrainSculptor& sculptor = GetEditor()->GetSculptor();
     TerrainBrush& brush = GetEditor()->GetBrush();
     const bool is_open = this->BeginToolWindow(_LC("TerrainEditor", "Brush: shape terrain"), 1.f, 19.f, /*from_right:*/true);
@@ -353,11 +357,7 @@ void TerrainEditorPanel::DrawShapeWindow()
         const ImVec2 half(ColumnWidth(2), 0.f);
         auto mode_button = [&](const char* label, TerrainSculptMode mode)
         {
-            if (Toggle(label, !is_river && sculptor.mode == mode, half))
-            {
-                sculptor.mode = mode;
-                editor->SetMode(TerrainEditorMode::SHAPE);
-            }
+            if (Toggle(label, sculptor.mode == mode, half)) { sculptor.mode = mode; }
         };
         mode_button(_LC("TerrainEditor", "Raise"), TerrainSculptMode::RAISE);
         ImGui::SameLine();
@@ -365,18 +365,7 @@ void TerrainEditorPanel::DrawShapeWindow()
         mode_button(_LC("TerrainEditor", "Smooth"), TerrainSculptMode::SMOOTH);
         ImGui::SameLine();
         mode_button(_LC("TerrainEditor", "Flatten"), TerrainSculptMode::FLATTEN);
-        if (Toggle(_LC("TerrainEditor", "River bed"), is_river, ImVec2(-1.f, 0.f)) && !is_river)
-        {
-            editor->SetMode(TerrainEditorMode::RIVER);
-            editor->GetRiverBuilder().ChooseLayers();
-        }
-    }
-    if (is_open && is_river)
-    {
-        this->DrawRiverSettings();
-    }
-    else if (is_open)
-    {
+
         Slider(_LC("TerrainEditor", "Size"), "##size", brush.radius, TerrainBrush::RADIUS_MIN, TerrainBrush::RADIUS_MAX, "%.0f m", 2.f);
         float speed = brush.strength * TerrainSculptor::GetRaiseSpeed();
         Slider(_LC("TerrainEditor", "Strength"), "##strength", speed,
@@ -453,6 +442,15 @@ bool TerrainEditorPanel::DrawLayerCombo(const char* label, int& layer)
     return is_changed;
 }
 
+void TerrainEditorPanel::DrawRiverWindow()
+{
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Rivers"), 1.f, 19.f, /*from_right:*/true))
+    {
+        this->DrawRiverSettings();
+    }
+    this->EndWindow();
+}
+
 void TerrainEditorPanel::DrawRiverSettings()
 {
     TerrainRiverBuilder& builder = GetEditor()->GetRiverBuilder();
@@ -469,6 +467,16 @@ void TerrainEditorPanel::DrawRiverSettings()
         is_changed |= this->DrawLayerCombo(_LC("TerrainEditor", "Banks"), settings.bank_layer);
     }
     is_changed |= ImGui::Checkbox(_LC("TerrainEditor", "Runs only downhill"), &settings.only_downhill);
+
+    RiverWaterSettings& water = settings.water;
+    is_changed |= ImGui::Checkbox(_LC("TerrainEditor", "With water"), &water.exists);
+    if (water.exists)
+    {
+        is_changed |= PercentSlider(_LC("TerrainEditor", "Water level"), "##water_level", water.level, 5.f);
+        is_changed |= Slider(_LC("TerrainEditor", "Current, faster downhill"), "##water_speed", water.speed, 0.f, 5.f, "%.1f m/s");
+        is_changed |= Slider(_LC("TerrainEditor", "Clear down to"), "##water_clarity", water.clarity, 0.2f, 10.f, "%.1f m", 2.f);
+        is_changed |= PercentSlider(_LC("TerrainEditor", "Foam"), "##water_foam", water.foam, 0.f);
+    }
     if (is_changed)
     {
         builder.ApplySettings();
@@ -518,8 +526,10 @@ void TerrainEditorPanel::DrawRiverSection()
     drawlist->AddTriangleFilled(ImVec2(left_edge, top), ImVec2(bed_left, bottom), ImVec2(left_edge, bottom), earth);
     drawlist->AddTriangleFilled(ImVec2(right_edge, top), ImVec2(right_edge, bottom), ImVec2(bed_right, bottom), earth);
 
-    Wavefield* water = App::GetGameContext()->GetTerrain()->getWater();
-    const float water_depth = water ? water->GetStaticWaterHeight() - section->position.y : 0.f;
+    Wavefield* sea = App::GetGameContext()->GetTerrain()->getWater();
+    const float river_height = builder.GetSelectedWaterHeight();
+    const bool has_water = sea || river_height != std::numeric_limits<float>::lowest();
+    const float water_depth = has_water ? std::max(river_height, sea ? sea->GetStaticWaterHeight() : river_height) - section->position.y : 0.f;
     if (water_depth > 0.f)
     {
         const float part = std::min(1.f, water_depth / std::max(depth, 0.1f));
@@ -543,7 +553,7 @@ void TerrainEditorPanel::DrawRiverSection()
     draw_centered(std::max(pos.x + em, bed_left - em * 2.f), yellow, get_angle(0));
     draw_centered(std::min(pos.x + size.x - em, bed_right + em * 2.f), yellow, get_angle(1));
 
-    if (!water)
+    if (!has_water)
         ImGui::TextDisabled("%s", _LC("TerrainEditor", "This map has no water"));
     else if (water_depth > 0.f)
         ImGui::TextColored(COLOR_GOOD, "%s %.1f m", _LC("TerrainEditor", "Depth of the water here:"), water_depth);

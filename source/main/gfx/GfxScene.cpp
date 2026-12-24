@@ -366,6 +366,7 @@ void GfxScene::UpdateScene(float dt)
            || App::GetGameContext()->GetActorManager()->IsSimulationPaused();
        skyx_man->update(dt, audio_paused ? 0.f : dt); // Light update
     }
+    App::GetGameContext()->GetTerrain()->UpdateRivers();
     App::GetGameContext()->GetTerrain()->UpdateGround(App::GetCameraManager()->GetCameraNode()->_getDerivedPosition());
 
     PerfAdd(PERF_SCENE_TERRAIN, perf_terrain);

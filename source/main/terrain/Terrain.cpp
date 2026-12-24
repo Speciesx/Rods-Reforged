@@ -34,16 +34,19 @@
 #include "GUI_SurveyMap.h"
 #include "HydraxWater.h"
 #include "Language.h"
+#include "RiverWater.h"
 #include "SceneFog.h"
 #include "ScriptEngine.h"
 #include "RTSSManager.h"
 #include "CaelumSkyXConverter.h"
+#include "SkyLight.h"
 #include "SkyXManager.h"
 #include "TerrainGeometryManager.h"
 #include "TerrainObjectManager.h"
 #include "Terrn2FileFormat.h"
 #include "Utils.h"
 #include "GfxWater.h"
+#include "WetSurface.h"
 
 #include <Terrain/OgreTerrainPaging.h>
 #include <Terrain/OgreTerrainGroup.h>
@@ -83,6 +86,7 @@ void RoR::Terrain::dispose()
     {
         // Rush to exit
         m_ground_patches.release(); // OGRE may be gone when the terrain is deleted
+        m_river_water.release();
         return;
     }
 
@@ -105,6 +109,8 @@ void RoR::Terrain::dispose()
         m_gfx_water.reset(); // TODO: Currently needed - research and get rid of this ~ only_a_ptr, 08/2018
         m_hydrax_water = nullptr; // owned (and deleted) by m_gfx_water
     }
+
+    m_river_water.reset();
 
     if (m_object_manager != nullptr)
     {
@@ -212,6 +218,7 @@ bool RoR::Terrain::initialize()
 
     loading_window->SetProgress(80, _L("Loading Terrain Objects"));
     this->loadTerrainObjects(); // *.tobj files
+    this->initRivers();
 
     // init things after loading the terrain
     this->initTerrainCollisions();
@@ -463,6 +470,73 @@ void RoR::Terrain::initWater()
     }
 }
 
+void RoR::Terrain::initRivers()
+{
+    if (m_def->rivers_file.empty())
+        return;
+
+    std::vector<RiverCourse> courses;
+    try
+    {
+        const std::string text = ResourceGroupManager::getSingleton().openResource(m_def->rivers_file, this->getTerrainFileResourceGroup())->getAsString();
+        if (!RiverCourse::Read(text, courses))
+        {
+            LOG(fmt::format("[RoR|Terrain] '{}' is damaged, some rivers are missing", m_def->rivers_file));
+        }
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException("Loading the rivers");
+    }
+    this->SetRivers(courses);
+    this->UpdateRivers();
+}
+
+void RoR::Terrain::SetRivers(std::vector<RiverCourse> const& courses)
+{
+    m_rivers = courses;
+    if (App::gfx_water_mode->getEnum<GfxWaterMode>() == GfxWaterMode::NONE || (m_river_water == nullptr && courses.empty()))
+        return;
+
+    if (m_river_water == nullptr)
+    {
+        App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the waves
+        m_river_water.reset(new RiverWater(App::GetGfxScene()->GetSceneManager()));
+    }
+    m_river_water->SetCourses(courses);
+}
+
+void RoR::Terrain::UpdateRivers()
+{
+    if (m_river_water == nullptr)
+        return;
+
+    RiverWater::Scene scene;
+    scene.get_ground = [this](float x, float z) { return this->getHeightAt(x, z); };
+    if (m_wavefield)
+    {
+        scene.sea_height = m_wavefield->GetStaticWaterHeight();
+    }
+    scene.water_colour = Ogre::Vector3(0.089f, 0.204f, 0.239f); // That of HydraxDefault.hdx
+    if (SkyX_manager != nullptr)
+    {
+        scene.water_colour = SkyX_manager->GetWaterColor() * SkyX_manager->GetWaterBrightness();
+        if (WetSurface::IsSupported())
+        {
+            scene.sky = SkyX_manager->GetSkyLight().GetTexture();
+            SkyX_manager->GetSkyLight().MarkUsed();
+        }
+    }
+    Ogre::SceneManager* scene_manager = App::GetGfxScene()->GetSceneManager();
+    scene.sky_colour = SceneFog::IsOn(scene_manager) ? scene_manager->getFogColour() : m_def->ambient_color * 0.7f;
+
+    if (m_river_water->NeedsRebuild(scene.sea_height))
+    {
+        App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the waves
+    }
+    m_river_water->Update(scene);
+}
+
 void RoR::Terrain::removeWater()
 {
     App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the waves
@@ -602,6 +676,10 @@ void RoR::Terrain::NotifyHeightsEdited()
     if (m_gfx_water)
     {
         m_gfx_water->NotifyHeightsEdited();
+    }
+    if (m_river_water)
+    {
+        m_river_water->NotifyHeightsEdited();
     }
 }
 
