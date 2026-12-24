@@ -24,7 +24,8 @@
 // The Cg function bodies are kept and run as GLSL: types are renamed (float4 -> vec4), Cg library
 // functions (tex2D, mul, lerp, saturate...) come from a small prelude, and the implicit conversions
 // Cg allows but GLSL does not (`float3 d = max(dot(l, n), 0);`) are made explicit for assignments,
-// initializers and return statements. The entry function keeps its signature minus the `uniform`
+// initializers and return statements, and where vectors of different length meet in an expression or a call
+// (`lightPos.xyz - position`). The entry function keeps its signature minus the `uniform`
 // parameters (they become GLSL uniforms of the same name, so `param_named` keeps working);
 // a generated `main()` feeds it from vertex attributes / varyings and writes its outputs.
 //
@@ -726,7 +727,9 @@ private:
         for (const Var& p : f.params) syms[p.name] = GlslType(p.type) + (p.arr.empty() ? "" : "[]");
 
         Toks body(m_t.begin() + f.bodyBegin, m_t.begin() + f.bodyEnd + 1);
+        std::map<std::string, std::string> operand_syms = syms;
         body = AddConversions(body, syms, GlslType(f.ret));
+        body = OperandConverter(*this, operand_syms).Run(body);
         std::string code = Emit(body, 0, body.size());
         if (isEntry)
         {
@@ -942,6 +945,416 @@ private:
         }
         return out;
     }
+
+    // ---------------------------------------------------------------- vectors of different length
+
+    /// Where two vectors of different length meet, Cg uses as much of the longer one as the shorter one has. GLSL refuses that.
+    /// This reads the expressions of a function body, keeps track of their types, and wraps what is too long in `cg_vec3(...)`.
+    /// What it can't read or doesn't know (macros, for example) is left as it is.
+    class OperandConverter
+    {
+    public:
+        OperandConverter(const Translator& translator, std::map<std::string, std::string> const& syms): m_owner(translator), m_syms(syms) {}
+
+        Toks Run(const Toks& body)
+        {
+            Toks out;
+            size_t begin = 0;
+            for (size_t i = 0; i <= body.size(); ++i)
+            {
+                const bool is_end = i == body.size() || body[i].type == T_DIRECTIVE || Is(body, i, ";") || Is(body, i, "{") || Is(body, i, "}");
+                if (!is_end) { continue; }
+                const Toks statement(body.begin() + begin, body.begin() + i);
+                Append(out, this->Statement(statement));
+                if (i < body.size()) { out.push_back(body[i]); }
+                begin = i + 1;
+            }
+            return out;
+        }
+
+    private:
+        struct Expression
+        {
+            Toks        toks;
+            std::string type; //!< GLSL name, "" = not known
+        };
+
+        static void Append(Toks& a, const Toks& b) { a.insert(a.end(), b.begin(), b.end()); }
+        static void Append(Expression& a, const char* text) { a.toks.push_back({ T_PUNCT, text }); }
+        static bool IsVector(const std::string& type) { return type == "vec2" || type == "vec3" || type == "vec4"; }
+        static bool IsScalar(const std::string& type) { return type == "float" || type == "int"; }
+        static std::string VectorType(int num_components) { return "vec" + std::to_string(num_components); }
+
+        static void Convert(Expression& expression, const std::string& type)
+        {
+            if (expression.type == type) { return; }
+            Toks toks = { { T_IDENT, "cg_" + type }, { T_PUNCT, "(" } };
+            Append(toks, expression.toks);
+            toks.push_back({ T_PUNCT, ")" });
+            expression = { toks, type };
+        }
+
+        /// Shortens all vectors to the shortest one. @return Its type, "" if there is none or something isn't known
+        static std::string Shorten(std::vector<Expression*> const& expressions, bool scalars_too)
+        {
+            int shortest = 0;
+            for (Expression const* expression : expressions)
+            {
+                if (IsVector(expression->type)) { shortest = shortest ? std::min(shortest, Components(expression->type)) : Components(expression->type); }
+                else if (!IsScalar(expression->type)) { return std::string(); }
+            }
+            if (shortest == 0) { return std::string(); }
+            for (Expression* expression : expressions)
+            {
+                if (IsVector(expression->type) || scalars_too) { Convert(*expression, VectorType(shortest)); }
+            }
+            return VectorType(shortest);
+        }
+
+        Toks Statement(const Toks& toks)
+        {
+            m_t = &toks;
+            m_pos = 0;
+            m_has_failed = false;
+            const std::map<std::string, std::string> syms_before = m_syms;
+            Toks out;
+            while (m_pos < toks.size() && !m_has_failed)
+            {
+                const Tok& tok = toks[m_pos];
+                if (Is(toks, m_pos, ")") || Is(toks, m_pos, ",") || Is(toks, m_pos, ":")) // The end of `for (...)`, the next declarator, `case`
+                {
+                    out.push_back(tok);
+                    ++m_pos;
+                }
+                else if (tok.type == T_IDENT && IsKeyword(tok.text))
+                {
+                    out.push_back(tok);
+                    ++m_pos;
+                    if (tok.text != "return" && Is(toks, m_pos, "(")) { out.push_back(toks[m_pos++]); } // What follows is read as another statement
+                }
+                else if (this->IsTypeName(m_pos) && IsIdent(toks, m_pos + 1))
+                {
+                    const std::string type = m_owner.GlslType(tok.text);
+                    out.push_back(tok);
+                    ++m_pos;
+                    while (IsIdent(toks, m_pos))
+                    {
+                        const std::string name = toks[m_pos].text;
+                        out.push_back(toks[m_pos++]);
+                        std::string array;
+                        while (Is(toks, m_pos, "["))
+                        {
+                            const size_t end = std::min(Match(toks, m_pos) + 1, toks.size());
+                            out.insert(out.end(), toks.begin() + m_pos, toks.begin() + end);
+                            m_pos = end;
+                            array = "[]";
+                        }
+                        if (Is(toks, m_pos, "=") && m_pos + 1 < toks.size())
+                        {
+                            out.push_back(toks[m_pos++]);
+                            Append(out, this->Assignment().toks);
+                        }
+                        m_syms[name] = type + array;
+                        if (!Is(toks, m_pos, ",")) { break; }
+                        out.push_back(toks[m_pos++]);
+                    }
+                }
+                else
+                {
+                    Append(out, this->Assignment().toks);
+                }
+            }
+            if (m_has_failed)
+            {
+                m_syms = syms_before;
+                return toks;
+            }
+            return out;
+        }
+
+        static bool IsKeyword(const std::string& word)
+        {
+            static const std::set<std::string> words = { "return", "if", "else", "for", "while", "do", "switch", "case", "default", "break",
+                "continue", "discard", "const", "static", "uniform", "in", "out", "inout" };
+            return words.count(word) > 0;
+        }
+
+        bool IsTypeName(size_t i) const
+        {
+            return IsIdent(*m_t, i) && (!MapType((*m_t)[i].text).empty() || m_owner.m_structNames.count((*m_t)[i].text));
+        }
+
+        Expression Fail()
+        {
+            m_has_failed = true;
+            return Expression();
+        }
+
+        Expression Assignment()
+        {
+            static const std::set<std::string> operators = { "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=" };
+            Expression left = this->Ternary();
+            if (m_has_failed || m_pos >= m_t->size() || !operators.count((*m_t)[m_pos].text)) { return left; }
+            if (m_pos + 1 == m_t->size()) // `= {...}`
+            {
+                left.toks.push_back((*m_t)[m_pos++]);
+                return left;
+            }
+            left.toks.push_back((*m_t)[m_pos++]);
+            Expression right = this->Assignment();
+            if ((IsVector(left.type) || left.type == "float") && IsVector(right.type) && Components(right.type) > Components(left.type)) { Convert(right, left.type); }
+            Append(left.toks, right.toks);
+            return left;
+        }
+
+        Expression Ternary()
+        {
+            Expression condition = this->Binary(0);
+            if (m_has_failed || !Is(*m_t, m_pos, "?")) { return condition; }
+            ++m_pos;
+            Expression yes = this->Assignment();
+            if (m_has_failed || !Is(*m_t, m_pos, ":")) { return this->Fail(); }
+            ++m_pos;
+            Expression no = this->Assignment();
+            std::string type = Shorten({ &yes, &no }, /*scalars_too:*/true);
+            if (type.empty() && yes.type == no.type) { type = yes.type; }
+            Append(condition, "?");
+            Append(condition.toks, yes.toks);
+            Append(condition, ":");
+            Append(condition.toks, no.toks);
+            condition.type = type;
+            return condition;
+        }
+
+        static int Precedence(const std::string& text)
+        {
+            static const std::map<std::string, int> table = { { "||", 1 }, { "&&", 2 }, { "|", 3 }, { "^", 4 }, { "&", 5 }, { "==", 6 }, { "!=", 6 },
+                { "<", 7 }, { ">", 7 }, { "<=", 7 }, { ">=", 7 }, { "<<", 8 }, { ">>", 8 }, { "+", 9 }, { "-", 9 }, { "*", 10 }, { "/", 10 }, { "%", 10 } };
+            auto found = table.find(text);
+            return (found != table.end()) ? found->second : 0;
+        }
+
+        Expression Binary(int min_precedence)
+        {
+            Expression left = this->Unary();
+            while (!m_has_failed && m_pos < m_t->size() && (*m_t)[m_pos].type == T_PUNCT)
+            {
+                const std::string text = (*m_t)[m_pos].text;
+                const int precedence = Precedence(text);
+                if (precedence == 0 || precedence <= min_precedence) { break; }
+                ++m_pos;
+                Expression right = this->Binary(precedence);
+                std::string type;
+                if (precedence >= 9)
+                {
+                    type = Shorten({ &left, &right }, /*scalars_too:*/false);
+                    if (type.empty() && IsScalar(left.type) && IsScalar(right.type)) { type = (left.type == right.type) ? left.type : "float"; }
+                    else if (type.empty() && IsMatrixType(left.type) && IsScalar(right.type)) { type = left.type; }
+                    else if (type.empty() && IsMatrixType(right.type) && IsScalar(left.type)) { type = right.type; }
+                }
+                else if (IsScalar(left.type) && IsScalar(right.type)) { type = "bool"; }
+                left.toks.push_back({ T_PUNCT, text });
+                Append(left.toks, right.toks);
+                left.type = type;
+            }
+            return left;
+        }
+
+        Expression Unary()
+        {
+            const Toks& t = *m_t;
+            if (m_pos >= t.size()) { return this->Fail(); }
+            for (const char* text : { "-", "+", "!", "~", "++", "--" })
+            {
+                if (!Is(t, m_pos, text)) { continue; }
+                Expression result;
+                Append(result, text);
+                ++m_pos;
+                const Expression operand = this->Unary();
+                Append(result.toks, operand.toks);
+                result.type = operand.type;
+                return result;
+            }
+            if (Is(t, m_pos, "(") && this->IsTypeName(m_pos + 1) && Is(t, m_pos + 2, ")")) // A cast
+            {
+                Expression result = { Toks(t.begin() + m_pos, t.begin() + m_pos + 3), m_owner.GlslType(t[m_pos + 1].text) };
+                m_pos += 3;
+                Append(result.toks, this->Unary().toks);
+                return result;
+            }
+            return this->Postfix(this->Primary());
+        }
+
+        Expression Primary()
+        {
+            const Toks& t = *m_t;
+            const Tok tok = t[m_pos++];
+            if (tok.type == T_NUMBER)
+            {
+                const bool is_float = tok.text.compare(0, 2, "0x") != 0 && tok.text.find_first_of(".eE") != std::string::npos;
+                return { { tok }, is_float ? "float" : "int" };
+            }
+            if (Is(t, m_pos - 1, "("))
+            {
+                Expression inner = this->Assignment();
+                if (m_has_failed || !Is(t, m_pos, ")")) { return this->Fail(); }
+                ++m_pos;
+                inner.toks.insert(inner.toks.begin(), tok);
+                Append(inner, ")");
+                return inner;
+            }
+            if (tok.type != T_IDENT) { return this->Fail(); }
+            if (!Is(t, m_pos, "("))
+            {
+                auto sym = m_syms.find(tok.text);
+                return { { tok }, (sym != m_syms.end()) ? sym->second : std::string() };
+            }
+
+            ++m_pos;
+            std::vector<Expression> arguments;
+            while (!m_has_failed && !Is(t, m_pos, ")"))
+            {
+                if (!arguments.empty())
+                {
+                    if (!Is(t, m_pos, ",")) { return this->Fail(); }
+                    ++m_pos;
+                }
+                arguments.push_back(this->Assignment());
+            }
+            if (m_has_failed) { return Expression(); }
+            ++m_pos;
+            Expression call;
+            call.type = this->ConvertArguments(tok.text, arguments);
+            call.toks = { tok, { T_PUNCT, "(" } };
+            for (size_t i = 0; i < arguments.size(); ++i)
+            {
+                if (i > 0) { Append(call, ","); }
+                Append(call.toks, arguments[i].toks);
+            }
+            Append(call, ")");
+            return call;
+        }
+
+        Expression Postfix(Expression expression)
+        {
+            const Toks& t = *m_t;
+            while (!m_has_failed)
+            {
+                if (Is(t, m_pos, ".") && IsIdent(t, m_pos + 1))
+                {
+                    expression.type = expression.type.empty() ? std::string() : m_owner.MemberType(expression.type, t[m_pos + 1].text);
+                    expression.toks.push_back(t[m_pos]);
+                    expression.toks.push_back(t[m_pos + 1]);
+                    m_pos += 2;
+                }
+                else if (Is(t, m_pos, "["))
+                {
+                    ++m_pos;
+                    const Expression index = this->Assignment();
+                    if (m_has_failed || !Is(t, m_pos, "]")) { return this->Fail(); }
+                    ++m_pos;
+                    Append(expression, "[");
+                    Append(expression.toks, index.toks);
+                    Append(expression, "]");
+                    expression.type = m_owner.IndexType(expression.type);
+                }
+                else if (Is(t, m_pos, "++") || Is(t, m_pos, "--")) { expression.toks.push_back(t[m_pos++]); }
+                else { break; }
+            }
+            return expression;
+        }
+
+        /// @return The type of the call
+        std::string ConvertArguments(const std::string& name, std::vector<Expression>& arguments)
+        {
+            // The program's own functions come first, they may have the name of one in the library
+            const Func* function = nullptr;
+            for (const Func& candidate : m_owner.m_funcs)
+            {
+                if (candidate.name != name) { continue; }
+                const bool is_other = function != nullptr && (function->ret != candidate.ret || !HaveSameParameters(*function, candidate));
+                if (is_other) { return std::string(); } // Overloaded
+                function = &candidate;
+            }
+            if (function != nullptr)
+            {
+                for (size_t i = 0; i < arguments.size() && i < function->params.size(); ++i)
+                {
+                    const Var& param = function->params[i];
+                    const std::string type = m_owner.GlslType(param.type);
+                    const bool is_vector_too_long = IsVector(arguments[i].type) && (IsVector(type) || type == "float")
+                        && Components(arguments[i].type) > Components(type);
+                    if (is_vector_too_long && param.arr.empty() && !param.Has("out") && !param.Has("inout")) { Convert(arguments[i], type); }
+                }
+                return m_owner.GlslType(function->ret);
+            }
+
+            const std::string constructor = (name.compare(0, 3, "cg_") == 0) ? name.substr(3) : MapType(name);
+            if (!constructor.empty()) { return constructor; }
+            if (name.compare(0, 3, "tex") == 0 || name == "lit") { return "vec4"; }
+            if (arguments.empty()) { return std::string(); }
+
+            static const std::set<std::string> same_as_argument = { "normalize", "abs", "saturate", "floor", "ceil", "frac", "round", "sign", "sqrt",
+                "rsqrt", "exp", "exp2", "log", "log2", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "radians", "degrees", "ddx", "ddy" };
+            if (same_as_argument.count(name) && arguments.size() == 1) { return arguments[0].type; }
+            if (name == "dot" || name == "length") { return "float"; }
+
+            std::vector<Expression*> all;
+            for (Expression& argument : arguments) { all.push_back(&argument); }
+            if (name == "distance") { Shorten(all, false); return "float"; }
+            if (name == "cross")
+            {
+                for (Expression* argument : all) { if (argument->type == "vec4") { Convert(*argument, "vec3"); } }
+                return "vec3";
+            }
+            if (name == "mul" && arguments.size() == 2)
+            {
+                const bool is_matrix_first = IsMatrixType(arguments[0].type);
+                Expression& matrix = arguments[is_matrix_first ? 0 : 1];
+                Expression& vector = arguments[is_matrix_first ? 1 : 0];
+                if (matrix.type == vector.type) { return matrix.type; }
+                if (matrix.type.size() != 4 || !IsMatrixType(matrix.type) || !IsVector(vector.type)) { return std::string(); } // Not square
+                const std::string type = "vec" + matrix.type.substr(3);
+                if (Components(vector.type) > Components(type)) { Convert(vector, type); }
+                return type;
+            }
+            // GLSL has no scalars there
+            if (name == "pow" || name == "fmod" || name == "reflect") { const std::string type = Shorten(all, true); return type.empty() ? Scalar(all) : type; }
+            // GLSL has scalars there, but only behind the vector
+            if (name == "max" || name == "min" || name == "clamp")
+            {
+                bool is_vector_seen_late = false;
+                for (size_t i = 1; i < all.size(); ++i) { is_vector_seen_late |= IsVector(all[i]->type); }
+                const std::string type = Shorten(all, is_vector_seen_late);
+                return type.empty() ? Scalar(all) : type;
+            }
+            if (name == "step" || name == "smoothstep" || name == "lerp") // The latter has functions for all kinds
+            {
+                const std::string type = Shorten(all, false);
+                return type.empty() ? Scalar(all) : type;
+            }
+            return std::string();
+        }
+
+        static std::string Scalar(std::vector<Expression*> const& expressions)
+        {
+            for (Expression const* expression : expressions) { if (!IsScalar(expression->type)) { return std::string(); } }
+            return "float";
+        }
+
+        static bool HaveSameParameters(const Func& a, const Func& b)
+        {
+            if (a.params.size() != b.params.size()) { return false; }
+            for (size_t i = 0; i < a.params.size(); ++i) { if (a.params[i].type != b.params[i].type) { return false; } }
+            return true;
+        }
+
+        const Translator&                  m_owner;
+        std::map<std::string, std::string> m_syms;
+        const Toks*                        m_t = nullptr; //!< The statement
+        size_t                             m_pos = 0;
+        bool                               m_has_failed = false;
+    };
 
     // ---------------------------------------------------------------- expression emitting
 
