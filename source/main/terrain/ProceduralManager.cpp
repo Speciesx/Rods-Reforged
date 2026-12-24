@@ -1008,7 +1008,7 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
             const std::vector<int> main_cuts = ProceduralJunction::InsertBlocks(main_blocks, { junction.mouth->main_start, junction.mouth->main_end });
             std::vector<ProceduralBlock> road_blocks = ComputeBlocks(po);
             const std::vector<int> road_cuts = ProceduralJunction::InsertBlocks(road_blocks, { junction.is_road_start ? road_start : road_end });
-            po->road->addMouth(*junction.mouth, road_blocks[road_cuts[0]], { main_blocks[main_cuts[0]], main_blocks[main_cuts[1]] });
+            po->road->addMouth(*junction.mouth, road_blocks[road_cuts[0]], { main_blocks[main_cuts[0]], main_blocks[main_cuts[1]] }, po->fork_markings);
         }
     }
     po->road->finish(pGroupingSceneNode, po->custom_material);

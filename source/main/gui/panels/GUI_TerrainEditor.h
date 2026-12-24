@@ -68,6 +68,7 @@ private:
     void DrawRailwayHandles();
     bool DrawRailTabs(bool is_railway);
     void DrawRoadProfile();
+    bool DrawJunctionSettings();
     void DrawRoadWindow();
     void DrawRailWindow();
     void DrawTreeWindow();

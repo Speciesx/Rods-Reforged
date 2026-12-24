@@ -565,7 +565,32 @@ void ProceduralRoad::addMouthSurface(ProceduralMouth const& mouth, ProceduralBlo
     }
 }
 
-void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main)
+void ProceduralRoad::addMouthMarkings(ProceduralMouth const& mouth, unsigned int parts)
+{
+    static const float LIFT = 0.012f;                      // Not in the surface; also see `createMaterials()`
+    static const float TEXTURE_LENGTH = 10.f, PART = 0.2f; // The bright concrete of the texture, see `textureFit()`
+    static const float FIRST = 0.52f;
+
+    for (std::array<Vector3, 3> const& triangle : ProceduralJunction::GetMarkingTriangles(mouth, parts))
+    {
+        if (vertexcount + 3 > static_cast<int>(MAX_VERTEX))
+            return;
+
+        const bool faces_down = (triangle[1] - triangle[0]).crossProduct(triangle[2] - triangle[0]).y < 0.f;
+        for (int i : { 0, faces_down ? 2 : 1, faces_down ? 1 : 2 })
+        {
+            const Vector3 offset = triangle[i] - mouth.outline[0];
+            vertex[vertexcount] = triangle[i] + Vector3(0.f, LIFT, 0.f);
+            // Back and forth within this part
+            const float across = std::abs(std::remainder(offset.z / TEXTURE_LENGTH, 2.f * PART));
+            tex[vertexcount] = Vector2(offset.x / TEXTURE_LENGTH, FIRST + across);
+            m_marking_tris.push_back(static_cast<uint16_t>(vertexcount));
+            vertexcount++;
+        }
+    }
+}
+
+void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main, unsigned int markings)
 {
     // Parts of the texture, see `textureFit()`
     static const float TEXTURE_LENGTH = 10.f;
@@ -574,6 +599,7 @@ void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut,
     static const float LINE_END = TARMAC_EDGE + (TARMAC_END - TARMAC_EDGE) * ProceduralJunction::EDGE_LINE_PART;
 
     this->addMouthSurface(mouth, cut);
+    this->addMouthMarkings(mouth, markings);
 
     // Edge line and border. The border changes from the shape at the side road to that at the main road.
     struct Profile { float outward[4], up[4]; }; // Edge of the tarmac, two more points, bottom
@@ -1219,6 +1245,12 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
         const Vector3 normal = (corners[1]->vertex - corners[0]->vertex).crossProduct(corners[2]->vertex - corners[0]->vertex);
         for (CoVertice_t* corner : corners) { corner->normal += normal; }
     }
+    for (size_t i = 0; i < m_marking_tris.size(); i += 3)
+    {
+        CoVertice_t* corners[3] = { &covertices[m_marking_tris[i]], &covertices[m_marking_tris[i + 1]], &covertices[m_marking_tris[i + 2]] };
+        const Vector3 normal = (corners[1]->vertex - corners[0]->vertex).crossProduct(corners[2]->vertex - corners[0]->vertex);
+        for (CoVertice_t* corner : corners) { corner->normal += normal; }
+    }
     //normalize
     for (i = 0; i < vertexcount; i++)
     {
@@ -1286,6 +1318,7 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
     };
     add_submesh(m_rail_bridge_tris, PROROAD_DEFAULT_MATERIAL);
     add_submesh(m_mouth_tris, PROROAD_MOUTH_MATERIAL);
+    add_submesh(m_marking_tris, PROROAD_DEFAULT_MATERIAL);
 
     msh->_setBounds(aab, true);
 
@@ -1313,6 +1346,13 @@ void ProceduralRoad::createMaterials()
             return;
         }
         MaterialPtr mat = RTSSManager::CloneMaterial(*orig_mat, fmt::format("RoadSystem-Material-{}-{}", mid, m_materials.size()));
+        if (!m_marking_tris.empty() && m_materials.size() + 1 == msh->getNumSubMeshes()) // The last one: always in front of the tarmac
+        {
+            for (Technique* technique : mat->getTechniques())
+            {
+                for (Pass* pass : technique->getPasses()) { pass->setDepthBias(2.f, 2.f); }
+            }
+        }
         App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(mat);
         WetSurface::Enable(mat);
         m_materials.push_back(mat);

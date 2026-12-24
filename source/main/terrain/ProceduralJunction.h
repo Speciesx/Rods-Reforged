@@ -43,6 +43,12 @@ struct ProceduralMouth
         std::vector<Ogre::Vector3> outward; //!< Away from the tarmac, horizontal
     };
 
+    struct Marking
+    {
+        std::vector<Ogre::Vector2> shape; //!< Convex, seen from above (X and Z)
+        unsigned int               parts; //!< Needs one of these, see `ForkMarking`
+    };
+
     int                  main_side = 1;     //!< Of the main road: 1 = local +Z, -1 = local -Z
     float                main_start = 0.f;  //!< Meters along the main road
     float                main_end = 0.f;    //!< Less than `main_start` if the first point of a ring is in between
@@ -51,6 +57,8 @@ struct ProceduralMouth
     std::vector<Ogre::Vector3> outline;           //!< Of the surface between the edge lines
     std::vector<std::array<int, 3>> triangles;    //!< Its indices
     std::array<Ogre::Vector3, 2> main_line;       //!< Where edge lines and main road meet, from edge 0 to 1
+    bool                 is_fork = false;         //!< The side road joins at a narrow angle
+    std::vector<Marking> markings;                //!< Of a fork, painted on the surface
 
     bool Contains(float along) const; //!< Meters along the main road
     bool Overlaps(ProceduralMouth const& other) const; //!< Of the same main road
@@ -91,9 +99,12 @@ struct OtherPieces
 
 /// @param main Automatic types must be resolved, here and in `road`
 /// @param road May be the same. Its first or last block is on the centre line of `main`
+/// Below 45 degrees it's a fork: the narrow corner is cut short, the other one is a wide curve.
 /// @return False if there is no room: too narrow an angle, too close to the end of a road or in too tight a bend
 bool ComputeMouth(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth);
 bool ComputeMouthWithItself(std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth);
+/// The markings as triangles which lie on the surface. `parts`: which of `ForkMarking`
+std::vector<std::array<Ogre::Vector3, 3>> GetMarkingTriangles(ProceduralMouth const& mouth, unsigned int parts);
 
 } // namespace ProceduralJunction
 

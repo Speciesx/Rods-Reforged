@@ -1021,6 +1021,8 @@ void TerrainEditorPanel::DrawRoadHandles()
         const float bridge_length = TerrainRoadBuilder::GetBridgeLength(preview.segments);
         if (bridge_length > 0.f)
             text += fmt::format("\n{} {:.0f} m", std::string(_LC("TerrainEditor", "Bridge")), bridge_length);
+        if (preview.junction_angle > 0.f)
+            text += fmt::format("\n{} {:.0f}\xC2\xB0", std::string(_LC("TerrainEditor", "Junction")), preview.junction_angle);
         if (preview.refused_radius > 0.f)
             text += fmt::format("\n{}: {:.0f} m, {} {:.0f} m", std::string(_LC("TerrainEditor", "Too tight at the mouse")), preview.refused_radius,
                 std::string(_LC("TerrainEditor", "possible from")), builder.settings.curve_radius);
@@ -1030,6 +1032,8 @@ void TerrainEditorPanel::DrawRoadHandles()
             text += std::string("\n") + _LC("TerrainEditor", "No level crossing possible here (height or angle)");
         else if (preview.refusal == TerrainRoadBuilder::Refusal::NO_STRAIGHT_TRACK)
             text += std::string("\n") + _LC("TerrainEditor", "A turnout needs 27 m of straight track on the ground");
+        else if (preview.refusal == TerrainRoadBuilder::Refusal::NARROW_ANGLE)
+            text += std::string("\n") + _LC("TerrainEditor", "No room for a fork here; set junctions to \"Turn off\"");
         else if (!preview.is_possible)
             text += std::string("\n") + _LC("TerrainEditor", "Not enough room");
         const ImVec2 pos(ImGui::GetIO().MousePos.x + ImGui::GetFontSize() * 2.f, ImGui::GetIO().MousePos.y);
@@ -1191,6 +1195,41 @@ void TerrainEditorPanel::DrawRoadProfile()
     this->EndWindow();
 }
 
+/// @return True if the settings of the road were changed
+bool TerrainEditorPanel::DrawJunctionSettings()
+{
+    TerrainRoadBuilder& builder = GetEditor()->GetRoadBuilder();
+    typedef TerrainRoadBuilder::NarrowJunction NarrowJunction;
+    const std::pair<NarrowJunction, std::string> kinds[] = {
+        {NarrowJunction::FORK, _LC("TerrainEditor", "Fork")}, {NarrowJunction::TURN_OFF, _LC("TerrainEditor", "Turn off")},
+        {NarrowJunction::NONE, _LC("TerrainEditor", "Don't connect")} };
+    ImGui::Text("%s (< %d\xC2\xB0)", _LC("TerrainEditor", "Narrow junctions"), static_cast<int>(TerrainRoadBuilder::FORK_ANGLE));
+    const ImVec2 half(ColumnWidth(2), 0.f);
+    for (int i = 0; i < IM_ARRAYSIZE(kinds); i++)
+    {
+        if (i == 1)
+            ImGui::SameLine();
+        if (Toggle(kinds[i].second.c_str(), builder.narrow_junction == kinds[i].first, half))
+            builder.narrow_junction = kinds[i].first;
+    }
+
+    const bool has_fork = builder.HasFork();
+    if (has_fork)
+    {
+        if (!builder.CanBendForks())
+            ImGui::TextDisabled("%s", _LC("TerrainEditor", "No room to turn off here"));
+        else if (ImGui::Button(_LC("TerrainEditor", "Turn off instead"), ImVec2(-1.f, 0.f)))
+            builder.BendForks();
+    }
+    bool changed = false;
+    if (has_fork || builder.narrow_junction == NarrowJunction::FORK)
+    {
+        changed |= ImGui::CheckboxFlags(_LC("TerrainEditor", "Hatched area"), &builder.settings.fork_markings, FORK_HATCHED_AREA);
+        changed |= ImGui::CheckboxFlags(_LC("TerrainEditor", "Dashed edge line"), &builder.settings.fork_markings, FORK_MAIN_EDGE);
+    }
+    return changed;
+}
+
 void TerrainEditorPanel::DrawRoadWindow()
 {
     TerrainEditor* editor = GetEditor();
@@ -1246,6 +1285,10 @@ void TerrainEditorPanel::DrawRoadWindow()
                 changed |= Slider(_LC("TerrainEditor", "Slope of the ramps"), "##ramp_slope", percent, 3.f, 25.f, "%.0f %%");
                 settings.ramp_slope = percent / 100.f;
             }
+        }
+        if (is_road_on_ground)
+        {
+            changed |= this->DrawJunctionSettings();
         }
         ImGui::Checkbox(_LC("TerrainEditor", "Limit the slope"), &builder.limit_slope);
         const float steepest = builder.GetSteepestSlope();

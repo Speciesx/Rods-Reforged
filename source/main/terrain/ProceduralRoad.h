@@ -36,6 +36,15 @@ struct ProceduralBlock;
 struct ProceduralMouth;
 struct RailGroove;
 
+/// What is painted on a fork, bits of `ProceduralObject::fork_markings`
+enum ForkMarking
+{
+    FORK_HATCHED_AREA = 1, //!< In the narrow angle
+    FORK_MAIN_EDGE    = 2, //!< The edge line of the main road goes on with dashes
+    FORK_ALL_MARKINGS = FORK_HATCHED_AREA | FORK_MAIN_EDGE,
+    FORK_CENTER_LINE  = 4, //!< Always there
+};
+
 enum class RoadType
 {
     ROAD_AUTOMATIC,
@@ -97,7 +106,7 @@ public:
     /// Warns of a level crossing. `direction`: in which those drive who should see it
     void addCrossingSign(Ogre::Vector3 const& position, Ogre::Vector3 const& direction) { m_crossing_signs.push_back({ position, direction }); }
     /// The surface between this road and the main one. `main`: the main road where the mouth begins and ends
-    void addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main);
+    void addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main, unsigned int markings);
     /// Automatic roads get their type and size from the ground
     static void ResolveType(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot, RoadType& type, float& width, float& bwidth, float& bheight);
     /**
@@ -140,6 +149,7 @@ private:
     void addRailBridgeEnd(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot); //!< Wall down to the ground
     void addRailPillar(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot);
     void addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut);
+    void addMouthMarkings(ProceduralMouth const& mouth, unsigned int parts);
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
     void createMaterials(); //!< Clones the submesh materials and enables RTSS on them.
 
@@ -155,6 +165,7 @@ private:
     std::vector<Ogre::MaterialPtr> m_materials; //!< One per submesh, see `createMaterials()`
     std::vector<uint16_t> m_rail_bridge_tris; //!< Submesh of a track with bridges
     std::vector<uint16_t> m_mouth_tris; //!< Second submesh, only if there is a junction
+    std::vector<uint16_t> m_marking_tris; //!< Third one, painted on it. See `ProceduralMouth::markings`
 
     Ogre::Vector2 tex[MAX_VERTEX] = {};
     Ogre::Vector3 vertex[MAX_VERTEX] = {};

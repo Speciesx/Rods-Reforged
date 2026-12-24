@@ -86,12 +86,20 @@ public:
         float    bridge_height = 3.f;     //!< Above the ground, from there on it's a bridge
         bool     has_ramps = true;        //!< At open ends of roads on the ground
         float    ramp_slope = 0.1f;
+        unsigned int fork_markings = FORK_ALL_MARKINGS; //!< See `ForkMarking`
 
         float GetRampSlope() const { return (has_ramps && !IsRailway(type)) ? ramp_slope : 0.f; }
     };
     Settings settings;
     bool     limit_slope = false;     //!< New and moved points get a height at which the road isn't steeper than this, cutting into hills or on a bank
     float    max_slope = 0.12f;
+    /// How the next road end joins another road if the angle is narrow
+    enum class NarrowJunction { FORK, TURN_OFF, NONE }; //!< The road is bent before the junction; or no junctions at all, whatever the angle
+    NarrowJunction narrow_junction = NarrowJunction::FORK;
+    static const int FORK_ANGLE = 45; //!< Degrees, a normal junction from there on
+    bool HasFork() const;     //!< Does the current road have one?
+    bool CanBendForks() const;
+    void BendForks();         //!< The current road turns off instead
     bool     fit_ground = true;       //!< Raise or cut the ground so that roads neither float nor run through it
 
     /// Railways are laid like roads, but each piece goes on smoothly from the end of the last one
@@ -167,7 +175,7 @@ public:
     std::vector<ProfilePoint> GetProfile() const;
     static float GetBridgeLength(std::vector<Segment> const& segments);
 
-    enum class Refusal { NONE, SLOPE, CROSSING, NO_ROOM, NO_STRAIGHT_TRACK };
+    enum class Refusal { NONE, SLOPE, CROSSING, NO_ROOM, NO_STRAIGHT_TRACK, NARROW_ANGLE };
 
     /// The road as the next click would build it
     struct Preview
@@ -180,6 +188,7 @@ public:
         bool                 is_branch = false; //!< Begins in the side of the selected piece
         std::vector<Ogre::Vector3> refused; //!< Railways: the way to the mouse, if it needs a tighter curve than allowed
         float                refused_radius = 0.f;
+        float                junction_angle = 0.f; //!< Degrees between the roads which would be connected, else 0
         Refusal              refusal = Refusal::NONE; //!< Why a railway isn't possible
     };
     Preview const& GetPreview() const { return m_preview; }
@@ -200,6 +209,7 @@ private:
         int                          smoothing = 0;
         bool                         collision = true;
         float                        ramp_slope = 0.f;
+        unsigned int                 fork_markings = FORK_ALL_MARKINGS;
         std::array<ProceduralRamp, 2> ramps;
     };
     struct RoadCommand;
@@ -322,6 +332,11 @@ private:
     static JunctionTarget GetPlaceOnRoad(ProceduralObjectPtr const& main, Ogre::Vector3 const& position, int ignored_piece = -1);
     /// Is there enough room? `current`: the road as it is on the terrain, while `road` may be a preview
     static bool CanJoin(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start, ProceduralObjectPtr const& current);
+    static float GetJunctionAngle(ProceduralObjectPtr const& main, ProceduralObjectPtr const& road, bool is_road_start); //!< Degrees, 0 to 90
+    /// If the road joins `main` at a narrow angle: one more point before that end, from which it meets the main road almost at a right angle.
+    /// @return False if nothing was changed
+    static bool BendEnd(ProceduralObjectPtr const& main, ProceduralObjectPtr road, bool is_road_start);
+    bool BendForks(ProceduralObjectPtr road) const;
     static int GetEndPiece(ProceduralObjectPtr const& road, bool is_start) { return is_start ? 1 : road->getNumPoints() - 1; }
     void Press(TerrainEditorInput const& input);
     void Drag(TerrainEditorInput const& input);
@@ -407,6 +422,7 @@ private:
     Ogre::Vector3       m_drag_target = Ogre::Vector3::ZERO; //!< Where the mouse was when the point was last moved
     int                 m_drag_point = -1;
     bool                m_is_end_dragged = false;     //!< Not a point in the middle
+    bool                m_is_drag_bent = false;       //!< `BendEnd()` added a point beside `m_drag_point`
     bool                m_is_dragging = false;        //!< The mouse moved far enough, it isn't just a click
 };
 

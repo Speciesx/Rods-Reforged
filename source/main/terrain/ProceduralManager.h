@@ -123,6 +123,7 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     std::string custom_material; //!< If empty, the default material is used.
     /// Opt-in for roads which don't use `curve_radius`: where they run across rails, those lie in the road. See `LevelCrossing`
     bool level_crossings = false;
+    unsigned int fork_markings = FORK_ALL_MARKINGS; //!< Where it joins another road at a narrow angle, see `ForkMarking`
     float ramp_slope = 0.f; //!< Opt-in, if above 0 the terrain editor makes ramps at open ends, about this steep
     std::array<ProceduralRamp, 2> ramps; //!< Start and end. Decided by the editor, because the ground is fitted to them
     std::string custom_groundmodel; //!< If empty, the default ground model ("asphalt" for roads, "concrete" for others) is used for collision triangles.

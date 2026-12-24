@@ -229,6 +229,14 @@ bool TObjParser::ProcessCurrentLine()
         }
         return true;
     }
+    if (strncmp("fork_markings", m_cur_line_trimmed, 13) == 0)
+    {
+        if (m_in_procedural_road && sscanf(m_cur_line_trimmed, "fork_markings %u", &m_cur_procedural_obj->fork_markings) != 1)
+        {
+            LOG(fmt::format("[RoR|TObj] not enough parameters at line '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
+        }
+        return true;
+    }
     if (strncmp("custom_material", m_cur_line_trimmed, 15) == 0)
     {
         if (m_in_procedural_road)
@@ -703,6 +711,11 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
         {
             const std::string line = fmt::format("    ramps {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}\n", procobj->ramp_slope,
                 procobj->ramps[0].length, procobj->ramps[0].height, procobj->ramps[1].length, procobj->ramps[1].height);
+            stream->write(line.c_str(), line.length());
+        }
+        if (procobj->fork_markings != FORK_ALL_MARKINGS)
+        {
+            const std::string line = fmt::format("    fork_markings {}\n", procobj->fork_markings);
             stream->write(line.c_str(), line.length());
         }
         if (!procobj->custom_material.empty())

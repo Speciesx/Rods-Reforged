@@ -26,7 +26,10 @@ using Ogre::Vector2;
 using Ogre::Vector3;
 
 static const float CORNER_RADIUS = 6.f;
-static const float MIN_ANGLE_SINE = 0.7f;      // 45 degrees
+static const float MAX_ANGLE_COSINE = 0.7f;    // 45 degrees; a fork below
+static const float MAX_FORK_COSINE = 0.966f;   // 15 degrees
+static const float FORK_INNER_RADIUS = 1.5f, FORK_OUTER_RADIUS = 25.f; // At its narrowest angle
+static const float FORK_EXTENSION = 25.f;      // The outer edge of the side road may touch the main road behind its end
 static const float END_CLEARANCE = 1.f;        // Of the main road, meters
 static const float SEARCH_STEP = 0.25f;
 static const float ROW_LENGTH = 1.f;
@@ -355,9 +358,113 @@ static std::vector<std::array<int, 3>> Triangulate(std::vector<Vector3> const& o
     return triangles;
 }
 
-/// The main road has two ends here
-static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road_blocks, bool is_road_start, ProceduralMouth& mouth)
+typedef std::vector<Vector2> Patch; //!< Convex, or a line
+
+/// The part of a convex polygon on the left or right side of a line
+static Patch CutPatch(Patch const& polygon, Vector2 const& start, Vector2 const& end, float side)
 {
+    Patch result;
+    auto get_distance = [&](Vector2 const& point) { return (end - start).crossProduct(point - start) * side; };
+    for (size_t i = 0; i < polygon.size(); i++)
+    {
+        Vector2 const& a = polygon[i];
+        Vector2 const& b = polygon[(i + 1) % polygon.size()];
+        const float distance_a = get_distance(a), distance_b = get_distance(b);
+        if (distance_a >= 0.f) { result.push_back(a); }
+        if ((distance_a < 0.f) != (distance_b < 0.f)) { result.push_back(a + (b - a) * (distance_a / (distance_a - distance_b))); }
+    }
+    return result;
+}
+
+/// The common part of two convex polygons
+static Patch CutPatch(Patch polygon, Patch const& other)
+{
+    float area = 0.f;
+    for (size_t i = 0; i < other.size(); i++) { area += other[i].crossProduct(other[(i + 1) % other.size()]); }
+    for (size_t i = 0; i < other.size() && !polygon.empty(); i++)
+    {
+        polygon = CutPatch(polygon, other[i], other[(i + 1) % other.size()], area >= 0.f ? 1.f : -1.f);
+    }
+    return polygon;
+}
+
+std::vector<std::array<Vector3, 3>> ProceduralJunction::GetMarkingTriangles(ProceduralMouth const& mouth, unsigned int parts)
+{
+    static const float MIN_AREA = 0.0005f;
+
+    std::vector<std::array<Vector3, 3>> result;
+    for (std::array<int, 3> const& triangle : mouth.triangles)
+    {
+        const Vector3 a = mouth.outline[triangle[0]], b = mouth.outline[triangle[1]], c = mouth.outline[triangle[2]];
+        const Vector2 ab = Flat(b) - Flat(a), ac = Flat(c) - Flat(a);
+        const float area = ab.crossProduct(ac);
+        if (std::abs(area) < MIN_AREA)
+            continue;
+
+        auto lift = [&](Vector2 const& point)
+        {
+            const Vector2 offset = point - Flat(a);
+            const float height = a.y + (b.y - a.y) * (offset.crossProduct(ac) / area) + (c.y - a.y) * (ab.crossProduct(offset) / area);
+            return Vector3(point.x, height, point.y);
+        };
+        for (ProceduralMouth::Marking const& marking : mouth.markings)
+        {
+            if ((marking.parts & (parts | FORK_CENTER_LINE)) == 0)
+                continue;
+
+            const Patch part = CutPatch(marking.shape, { Flat(a), Flat(b), Flat(c) });
+            for (size_t i = 2; i < part.size(); i++)
+            {
+                if (std::abs((part[i - 1] - part[0]).crossProduct(part[i] - part[0])) > MIN_AREA)
+                {
+                    result.push_back({ lift(part[0]), lift(part[i - 1]), lift(part[i]) });
+                }
+            }
+        }
+    }
+    return result;
+}
+
+/// A painted line along `path`, moved to one side of it. `dash` = 0 for no gaps
+static void AddLineMarking(ProceduralMouth& mouth, unsigned int parts, Patch const& path, float offset, float width, float dash = 0.f, float gap = 0.f, float first_gap = 0.f)
+{
+    float along = 0.f;
+    for (size_t i = 1; i < path.size(); i++)
+    {
+        const Vector2 way = path[i] - path[i - 1];
+        const float length = way.length();
+        if (length < 0.001f)
+            continue;
+
+        const Vector2 direction = way / length, across(-direction.y, direction.x);
+        auto add = [&](float from, float to)
+        {
+            const Vector2 start = path[i - 1] + direction * from, end = path[i - 1] + direction * to;
+            mouth.markings.push_back({ { start + across * (offset - width * 0.5f), end + across * (offset - width * 0.5f),
+                end + across * (offset + width * 0.5f), start + across * (offset + width * 0.5f) }, parts });
+        };
+        if (dash <= 0.f)
+            add(0.f, length);
+        else
+        {
+            const float period = dash + gap;
+            for (float start = first_gap + std::floor((along - first_gap) / period) * period; start < along + length; start += period)
+            {
+                const float from = std::max({ start, along, first_gap }), to = std::min(start + dash, along + length);
+                if (to > from) { add(from - along, to - along); }
+            }
+        }
+        along += length;
+    }
+}
+
+/// The main road has two ends here
+/// @param is_fork With the corners of a fork, else those of a normal junction
+static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road_blocks, bool is_road_start, bool is_fork,
+    ProceduralMouth& mouth)
+{
+    mouth = ProceduralMouth();
+    mouth.is_fork = is_fork;
 
     // Walk along the side road, away from the main road
     std::vector<ProceduralBlock> road = road_blocks;
@@ -373,11 +480,29 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
     mouth.main_side = leaving.dotProduct(main_z) >= 0.f ? 1 : -1;
     const EdgeLine main_edge(main, mouth.main_side);
 
+    // The road goes straight on behind its end
+    const Vector2 end_direction = (Flat(road[1].position) - Flat(road[0].position)).normalisedCopy();
+    auto get_road_block = [&road, &end_direction](float distance)
+    {
+        ProceduralBlock block = ProceduralJunction::GetBlockAt(road, std::max(distance, 0.f));
+        if (distance < 0.f) { block.position += Vector3(end_direction.x, 0.f, end_direction.y) * distance; }
+        return block;
+    };
+    const float narrow_cosine = std::abs(leaving.normalisedCopy().dotProduct(Vector2(-main_z.y, main_z.x)));
+    if (is_fork && narrow_cosine < MAX_ANGLE_COSINE - 0.1f)
+        return false; // Something else is in the way
+
+    const float first_distance = is_fork ? -FORK_EXTENSION : 0.f;
+    // The narrower the angle, the more the corners differ
+    const float narrowness = is_fork ? Ogre::Math::Clamp((narrow_cosine - MAX_ANGLE_COSINE) / (MAX_FORK_COSINE - MAX_ANGLE_COSINE), 0.f, 1.f) : 0.f;
+
     // The corners: circles which touch the edges of both roads
     struct Corner
     {
         int      road_side = 1;
-        float    road_distance = -1.f; //!< Where the circle touches the side road
+        float    radius = CORNER_RADIUS;
+        bool     is_inner = false;     //!< In the narrow angle
+        float    road_distance = 0.f;  //!< Where the circle touches the side road
         Vector2  center;
         EdgeLine::Hit main;
     };
@@ -386,31 +511,36 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
     {
         Corner& corner = corners[i];
         corner.road_side = (i == 0) ? 1 : -1;
+        const Vector2 road_z = Flat(ProceduralJunction::GetBlockAt(road, reach).rotation * Vector3(0.f, 0.f, static_cast<float>(corner.road_side)));
+        corner.is_inner = road_z.dotProduct(main_z) * mouth.main_side < 0.f;
+        corner.radius = Ogre::Math::lerp(CORNER_RADIUS, corner.is_inner ? FORK_INNER_RADIUS : FORK_OUTER_RADIUS, narrowness);
         auto get_center = [&](float distance)
         {
-            const ProceduralBlock block = ProceduralJunction::GetBlockAt(road, distance);
-            return Flat(block.position + block.rotation * Vector3(0.f, 0.f, corner.road_side * (block.width * 0.5f + CORNER_RADIUS)));
+            const ProceduralBlock block = get_road_block(distance);
+            return Flat(block.position + block.rotation * Vector3(0.f, 0.f, corner.road_side * (block.width * 0.5f + corner.radius)));
         };
-        if (main_edge.Measure(get_center(0.f)).distance >= CORNER_RADIUS)
+        if (main_edge.Measure(get_center(first_distance)).distance >= corner.radius)
             return false; // The side road runs along the main road
 
-        for (float distance = SEARCH_STEP; distance <= road_length; distance += SEARCH_STEP)
+        bool is_found = false;
+        for (float distance = first_distance + SEARCH_STEP; distance <= road_length; distance += SEARCH_STEP)
         {
-            if (main_edge.Measure(get_center(distance)).distance < CORNER_RADIUS)
+            if (main_edge.Measure(get_center(distance)).distance < corner.radius)
                 continue;
 
             float low = distance - SEARCH_STEP, high = distance;
             for (int step = 0; step < 12; step++)
             {
                 const float middle = (low + high) * 0.5f;
-                (main_edge.Measure(get_center(middle)).distance < CORNER_RADIUS ? low : high) = middle;
+                (main_edge.Measure(get_center(middle)).distance < corner.radius ? low : high) = middle;
             }
             corner.road_distance = high;
             corner.center = get_center(high);
             corner.main = main_edge.Measure(corner.center);
+            is_found = true;
             break;
         }
-        if (corner.road_distance < 0.f)
+        if (!is_found)
             return false; // The side road is too short
     }
     if (corners[0].main.along > corners[1].main.along) { std::swap(corners[0], corners[1]); }
@@ -419,11 +549,11 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
     mouth.main_end = corners[1].main.along;
     mouth.road_cut = std::max(corners[0].road_distance, corners[1].road_distance);
     if (mouth.main_start < END_CLEARANCE || mouth.main_end > main_length - END_CLEARANCE || mouth.main_end - mouth.main_start < 1.f
-        || mouth.road_cut > road_length - END_CLEARANCE)
+        || mouth.road_cut > road_length - END_CLEARANCE || mouth.road_cut <= 0.f)
         return false;
 
     const Vector2 road_z = Flat(ProceduralJunction::GetBlockAt(road, mouth.road_cut * 0.5f).rotation * Vector3::UNIT_Z);
-    if (std::abs(road_z.dotProduct(main_z)) > MIN_ANGLE_SINE)
+    if (std::abs(road_z.dotProduct(main_z)) > (is_fork ? MAX_FORK_COSINE : MAX_ANGLE_COSINE) || (is_fork && corners[0].is_inner == corners[1].is_inner))
         return false;
 
     // The edges: along the side road, then around the corner
@@ -440,7 +570,7 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
         for (int step = 0; step <= steps; step++)
         {
             const float distance = Ogre::Math::lerp(mouth.road_cut, corner.road_distance, static_cast<float>(step) / steps);
-            lines[i].push_back(GetTarmacEdge(ProceduralJunction::GetBlockAt(road, distance), corner.road_side));
+            lines[i].push_back(GetTarmacEdge(get_road_block(distance), corner.road_side));
         }
         const Vector3 from = lines[i].back();
         const Vector2 a = Flat(from) - corner.center;
@@ -523,7 +653,79 @@ static bool ComputeMouthBetweenEnds(std::vector<ProceduralBlock> const& main, st
     mouth.outline.insert(mouth.outline.end(), mouth.edges[1].inner.rbegin(), mouth.edges[1].inner.rend());
     mouth.main_line = { mouth.edges[0].inner.back(), mouth.edges[1].inner.back() };
     mouth.triangles = Triangulate(mouth.outline);
-    return !mouth.triangles.empty();
+    if (!is_fork || mouth.triangles.empty())
+        return !mouth.triangles.empty();
+
+    // The narrow angle between the roads: from the tip, where their edges meet, to the inner corner
+    static const float LINE_OFFSET = 0.024f, LINE_WIDTH = 0.02f;                 // Of the edge line, parts of the road's width
+    static const float DASH = 1.5f;                                              // Along the edge of the main road where one drives across
+    static const float CENTER_DASH = 5.f, CENTER_GAP = 2.5f, CENTER_WIDTH = 0.22f; // As in the texture of the road
+    static const float STRIPE_WIDTH = 0.5f, STRIPE_DISTANCE = 1.8f, STRIPE_ANGLE = 50.f;
+    static const int   NUM_ROWS = 8;
+
+    const int inner = corners[0].is_inner ? 0 : 1;
+    Corner const& corner = corners[inner];
+    float tip = corner.road_distance;
+    while (tip > first_distance && main_edge.Measure(Flat(GetTarmacEdge(get_road_block(tip), corner.road_side))).distance > 0.f) { tip -= SEARCH_STEP; }
+    const float main_tip = main_edge.Measure(Flat(GetTarmacEdge(get_road_block(tip), corner.road_side))).along;
+
+    auto get_main_edge = [&](float along) { return Flat(GetTarmacEdge(ProceduralJunction::GetBlockAt(main, along), mouth.main_side)); };
+    Patch road_line, main_line, opening, center_line;
+    for (int row = 0; row <= NUM_ROWS; row++)
+    {
+        const float progress = static_cast<float>(row) / NUM_ROWS;
+        road_line.push_back(Flat(GetTarmacEdge(get_road_block(Ogre::Math::lerp(tip, corner.road_distance, progress)), corner.road_side)));
+        main_line.push_back(get_main_edge(Ogre::Math::lerp(main_tip, corner.main.along, progress)));
+        opening.push_back(get_main_edge(Ogre::Math::lerp(main_tip, corners[1 - inner].main.along, progress)));
+        center_line.push_back(Flat(get_road_block(Ogre::Math::lerp(mouth.road_cut, 0.f, progress)).position));
+    }
+    // Offsets go to the left of the path; the lines are on the tarmac of their road
+    auto get_offset = [](Patch const& path, Vector2 const& inside, float width)
+    {
+        const Vector2 way = path.back() - path.front();
+        return (way.crossProduct(inside - path.front()) >= 0.f ? 1.f : -1.f) * LINE_OFFSET * width;
+    };
+    const Vector2 road_middle = Flat(get_road_block((tip + corner.road_distance) * 0.5f).position);
+    const Vector2 main_middle = Flat(ProceduralJunction::GetBlockAt(main, (main_tip + corner.main.along) * 0.5f).position);
+    AddLineMarking(mouth, FORK_HATCHED_AREA, road_line, get_offset(road_line, road_middle, cut.width), LINE_WIDTH * cut.width);
+    AddLineMarking(mouth, FORK_HATCHED_AREA | FORK_MAIN_EDGE, main_line, get_offset(main_line, main_middle, main_width), LINE_WIDTH * main_width);
+    AddLineMarking(mouth, FORK_MAIN_EDGE, opening, get_offset(opening, main_middle, main_width), LINE_WIDTH * main_width * 1.5f, DASH, DASH, DASH);
+
+    // The center line of the side road up to the edge of the main road
+    Patch center_part;
+    for (Vector2 const& point : center_line)
+    {
+        if (main_edge.Measure(point).distance < 0.5f)
+            break;
+        center_part.push_back(point);
+    }
+    AddLineMarking(mouth, FORK_CENTER_LINE, center_part, 0.f, CENTER_WIDTH, CENTER_DASH, CENTER_DASH, CENTER_GAP);
+
+    // Stripes across the narrow angle
+    const Vector2 middle_way = ((road_line.back() - road_line.front()).normalisedCopy() + (main_line.back() - main_line.front()).normalisedCopy()).normalisedCopy();
+    const float sine = std::sin(Ogre::Degree(STRIPE_ANGLE).valueRadians()), cosine = std::cos(Ogre::Degree(STRIPE_ANGLE).valueRadians());
+    const Vector2 stripe_way(middle_way.x * cosine - middle_way.y * sine, middle_way.x * sine + middle_way.y * cosine);
+    const Vector2 stripe_across(-stripe_way.y, stripe_way.x);
+    const float wedge_length = std::max(road_line.back().distance(road_line.front()), main_line.back().distance(main_line.front()));
+    const float reach_across = road_line.back().distance(main_line.back()) * 2.f + 2.f;
+    for (float along = STRIPE_DISTANCE; along < wedge_length + reach_across; along += STRIPE_DISTANCE)
+    {
+        const Vector2 center = road_line.front() + middle_way * along, half = stripe_across * (STRIPE_WIDTH * 0.5f);
+        const Patch stripe = { center - stripe_way * reach_across - half, center + stripe_way * reach_across - half,
+            center + stripe_way * reach_across + half, center - stripe_way * reach_across + half };
+        for (int row = 1; row <= NUM_ROWS; row++)
+        {
+            const Patch part = CutPatch(stripe, { road_line[row - 1], road_line[row], main_line[row], main_line[row - 1] });
+            if (part.size() > 2) { mouth.markings.push_back({ part, FORK_HATCHED_AREA }); }
+        }
+    }
+    return true;
+}
+
+/// Prefers the usual corners
+static bool ComputeMouthOrFork(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth)
+{
+    return ComputeMouthBetweenEnds(main, road, is_road_start, /*is_fork:*/false, mouth) || ComputeMouthBetweenEnds(main, road, is_road_start, /*is_fork:*/true, mouth);
 }
 
 bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth)
@@ -532,13 +734,13 @@ bool ProceduralJunction::ComputeMouth(std::vector<ProceduralBlock> const& main, 
         return false;
 
     if (!IsRing(main))
-        return ComputeMouthBetweenEnds(main, road, is_road_start, mouth);
+        return ComputeMouthOrFork(main, road, is_road_start, mouth);
 
     // Let the ring begin on the opposite side, so that it's one piece at the junction
     const float length = GetLength(main);
     const Nearest place = FindNearest(main, (is_road_start ? road.front() : road.back()).position);
     const float start = std::fmod(place.along + length * 0.5f, length);
-    if (!ComputeMouthBetweenEnds(RotateRing(main, start), road, is_road_start, mouth))
+    if (!ComputeMouthOrFork(RotateRing(main, start), road, is_road_start, mouth))
         return false;
 
     mouth.main_start = std::fmod(mouth.main_start + start, length);
