@@ -267,31 +267,19 @@ namespace Hydrax
 	/// Hydrax chose some shader details with `#if OGRE_PLATFORM == WIN32` (D3D) / `!= WIN32` (OpenGL). They depend
 	/// on the render system, not the platform: OpenGL on Windows got the D3D variants.
 	///
-	/// OpenGL samples the reflection/refraction render textures upside down when the camera is underwater:
-	/// the shaders have to flip the projected texcoords. Hydrax did this with `#if OGRE_PLATFORM != WIN32`,
-	/// which missed OpenGL on Windows - it depends on the render system, not the platform.
-	///
-	/// Vulkan renders into textures the same way (RenderTarget::requiresTextureFlipping()) and cannot bind
-	/// the 2D fresnel map to a 1D sampler either: it takes the OpenGL variants too.
+	/// Vulkan cannot bind the 2D fresnel map to a 1D sampler either: it takes the OpenGL variants too.
 	static bool IsOpenGL()
 	{
 		Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();
 		return rs && (rs->getName().find("OpenGL") != Ogre::String::npos || rs->getName().find("Vulkan") != Ogre::String::npos);
 	}
 
-	/// Vulkan samples the reflection/refraction render textures upside down above and below the water.
-	static Ogre::String UnderwaterProjectionFlip()
+	/// OpenGL draws upside down into textures (Vulkan always), and the water finds its place in the reflection and refraction by
+	/// where it is on the target. So these texcoords have to be flipped when the scene is drawn into a texture. That's the case with
+	/// any compositor: underwater, but also above the water with rain or heat haze. OGRE knows what the target is.
+	static Ogre::String ProjectionFlip()
 	{
-		if (!IsOpenGL())
-			return Ogre::String();
-		Ogre::RenderSystem* rs = Ogre::Root::getSingleton().getRenderSystem();
-		if (rs->getName().find("Vulkan") != Ogre::String::npos)
-			return Ogre::String("ProjectionCoord.y = 1.0 - ProjectionCoord.y;\n");
-		return Ogre::String(
-			"if(uEyePosition.y < 0.0)\n"
-			"{\n"
-			"ProjectionCoord.y = 1.0 - ProjectionCoord.y;\n"
-			"}\n");
+		return IsOpenGL() ? Ogre::String("if (uTargetFlipping < 0.0) { ProjectionCoord.y = 1.0 - ProjectionCoord.y; }\n") : Ogre::String();
 	}
 
 	/// OpenGL / OpenGL 3+ without the Cg plugin (OGRE 14.6 dependencies): SM_CG programs are translated to
@@ -789,6 +777,7 @@ namespace Hydrax
 	                            "out float4 oColor    : COLOR,\n") +
 	                            // UNIFORM
 	                            "uniform float3       uEyePosition,\n" +
+	                            "uniform float        uTargetFlipping,\n" +
 	                            "uniform float        uFullReflectionDistance,\n" +
 	                            "uniform float        uGlobalTransparency,\n" +
 	                            "uniform float        uNormalDistortion,\n" +
@@ -923,7 +912,7 @@ namespace Hydrax
 								// Decrease the transparency and saturate
 								"fresnel-=uGlobalTransparency;\n" +
                                 "fresnel=saturate(fresnel);\n" +
-                                    UnderwaterProjectionFlip() + // OpenGL: reversing projection if underwater
+                                    ProjectionFlip() +
 								// RoR: scene fog, like the FFP/RTSS fog of the rest of the scene
 								"float fogDist = length(iPosition.xyz - uEyePosition);\n" +
 								"float fogf = 1;\n" +
@@ -1245,6 +1234,7 @@ namespace Hydrax
 		    VP_Parameters->setNamedAutoConstant("uWorld",     Ogre::GpuProgramParameters::ACT_WORLD_MATRIX);
 		}
 		FP_Parameters->setNamedAutoConstant("uEyePosition",   Ogre::GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+		FP_Parameters->setNamedAutoConstant("uTargetFlipping", Ogre::GpuProgramParameters::ACT_RENDER_TARGET_FLIPPING);
 		RoR::SceneFog::Attach(FP_Parameters); // the water lies in the scene fog like the terrain (no-op for shaders without fog)
 
 		FP_Parameters->setNamedConstant("uFullReflectionDistance", mHydrax->getFullReflectionDistance());
@@ -2327,6 +2317,7 @@ namespace Hydrax
                                 "out float4 oColor    : COLOR,\n") +
                                 // UNIFORM
                                 "uniform float3       uEyePosition,\n" +
+	                            "uniform float        uTargetFlipping,\n" +
                                 "uniform float        uFullReflectionDistance,\n" +
                                 "uniform float        uGlobalTransparency,\n" +
                                 "uniform float        uNormalDistortion,\n" +
@@ -2456,7 +2447,7 @@ namespace Hydrax
 								"fresnel-=uGlobalTransparency;\n" +
                                 "fresnel=saturate(fresnel);\n" +
                                 "float3 reflection;\n" +
-                                    UnderwaterProjectionFlip() + // OpenGL: reversing projection if underwater
+                                    ProjectionFlip() +
 								// Get the reflection/refraction pixels. Make sure to disturb the texcoords by pixelnormal
 								"float3 refraction=tex2D(uRefractionMap,ProjectionCoord.xy-pixelNormalModified).xyz;\n";
                                 if (cUReflections)
@@ -2525,6 +2516,7 @@ namespace Hydrax
 						FragmentProgramData += Ogre::String("\n") +
                             // UNIFORMS
                             "uniform vec3  uEyePosition;\n" +
+                            "uniform float uTargetFlipping;\n" +
                             "uniform float uFullReflectionDistance;\n" +
                             "uniform float uGlobalTransparency;\n" +
                             "uniform float uNormalDistortion;\n" +
@@ -2686,7 +2678,7 @@ namespace Hydrax
                                 "fresnel =  clamp(fresnel, 0.0, 1.0);\n" +
 								// Get the reflection/refraction pixels. Make sure to disturb the texcoords by pixelnormal
 								"vec3 reflection;\n" +
-                                    UnderwaterProjectionFlip() + // OpenGL: reversing projection if underwater
+                                    ProjectionFlip() +
 								"vec3 refraction=texture2D(uRefractionMap,ProjectionCoord.xy-pixelNormalModified).xyz;\n";
                                 if (cUReflections)
                                 {
@@ -2789,6 +2781,7 @@ namespace Hydrax
         }
         VP_Parameters->setNamedAutoConstant("uWorld",     Ogre::GpuProgramParameters::ACT_WORLD_MATRIX);
 		FP_Parameters->setNamedAutoConstant("uEyePosition",   Ogre::GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+		FP_Parameters->setNamedAutoConstant("uTargetFlipping", Ogre::GpuProgramParameters::ACT_RENDER_TARGET_FLIPPING);
 		RoR::SceneFog::Attach(FP_Parameters); // the water lies in the scene fog like the terrain (no-op for shaders without fog)
 
 		FP_Parameters->setNamedConstant("uFullReflectionDistance", mHydrax->getFullReflectionDistance());
@@ -3437,6 +3430,7 @@ namespace Hydrax
 					VP_Parameters->setNamedAutoConstant("uWorld", Ogre::GpuProgramParameters::ACT_WORLD_MATRIX);
 				}
 				FP_Parameters->setNamedAutoConstant("uEyePosition",   Ogre::GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+				FP_Parameters->setNamedAutoConstant("uTargetFlipping", Ogre::GpuProgramParameters::ACT_RENDER_TARGET_FLIPPING);
 
 				FP_Parameters->setNamedConstant("uFullReflectionDistance", mHydrax->getFullReflectionDistance());
 				FP_Parameters->setNamedConstant("uGlobalTransparency",     mHydrax->getGlobalTransparency());
@@ -3558,6 +3552,7 @@ namespace Hydrax
                 }
                 VP_Parameters->setNamedAutoConstant("uWorld",     Ogre::GpuProgramParameters::ACT_WORLD_MATRIX);
 				FP_Parameters->setNamedAutoConstant("uEyePosition",   Ogre::GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+				FP_Parameters->setNamedAutoConstant("uTargetFlipping", Ogre::GpuProgramParameters::ACT_RENDER_TARGET_FLIPPING);
 
 				FP_Parameters->setNamedConstant("uFullReflectionDistance", mHydrax->getFullReflectionDistance());
 				FP_Parameters->setNamedConstant("uGlobalTransparency",     mHydrax->getGlobalTransparency());

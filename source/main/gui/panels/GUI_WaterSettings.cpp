@@ -525,7 +525,7 @@ void WaterControlsPanel::Draw()
         }
     }
 
-    // --- Hydrax: sun reflection and god rays (components off by default, broken with OpenGL) ---
+    // --- Hydrax: sun reflection and god rays (components off by default) ---
     const bool sun_on = hydrax_active && hx->isComponent(HX::HYDRAX_COMPONENT_SUN);
     const bool rays_on = hydrax_active && hx->isComponent(HX::HYDRAX_COMPONENT_UNDERWATER_GODRAYS);
     if (hydrax_active && ImGui::CollapsingHeader(_LC("WaterSettings", "Sun reflection and god rays")))
