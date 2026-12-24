@@ -1286,7 +1286,7 @@ void TerrainEditorPanel::DrawRoadWindow()
                 settings.ramp_slope = percent / 100.f;
             }
         }
-        if (is_road_on_ground)
+        if (IsOnGround(settings.type))
         {
             changed |= this->DrawJunctionSettings();
         }
