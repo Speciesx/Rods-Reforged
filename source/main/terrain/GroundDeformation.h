@@ -36,7 +36,8 @@ namespace RoR {
 /// How a kind of ground gives way. Sinkage after Bekker: pressure = stiffness * depth ^ exponent
 struct SoilProperties
 {
-    float max_depth = 0.f;      //!< Meters, below is solid ground. 0 = hard ground
+    float max_depth = 0.f;      //!< Meters, how far the load alone can press it down
+    float dig_depth = 0.f;      //!< Meters, how far spinning wheels get. Below is solid ground
     float stiffness = 1000.f;   //!< kPa, the pressure which presses it down by one meter
     float exponent = 1.f;
     float slope = 40.f;         //!< Degrees, steeper walls of a rut collapse
@@ -46,11 +47,14 @@ struct SoilProperties
     bool  is_wet_only = false;  //!< Hard unless soaked
     bool  is_snow = false;      //!< Everything else is frozen below lying snow
 
-    bool IsHard() const { return max_depth <= 0.f; }
+    void SetDepth(float depth); //!< Both of them
+    bool IsHard() const { return max_depth <= 0.f && dig_depth <= 0.f; }
     /// By a word in the name of a ground model or texture. `is_known` = false if there is none, then the ground is hard.
     static SoilProperties FromName(std::string const& name, bool& is_known);
     /// Soaked (`wetness` = 1) ground is softer, and some is hard without water
     SoilProperties WithWater(float wetness) const;
+    /// Frozen: it carries every load, but spinning wheels still get into it
+    SoilProperties BelowSnow(float lying_snow) const;
 };
 
 /// The shape of the ground, where it isn't the one of the map anymore: heights in tiles with one point every 10 cm, the same

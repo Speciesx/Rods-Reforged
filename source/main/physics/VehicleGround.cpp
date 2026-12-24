@@ -41,14 +41,11 @@ static bool IsPartOfWheel(node_t const& node)
 
 void VehicleGround::AddContact(NodeNum_t node, float load, Ogre::Vector3 const& velocity)
 {
-    const float ROLLING_SPEED = 0.5f; // Meters per second, the nodes of a rolling wheel don't stand still either
-
     if (node >= m_contacts.size() || !(load > 0.f))
         return;
 
-    const float speed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
     m_contacts[node].impulse += load * PHYSICS_DT;
-    m_contacts[node].slip += load * std::max(0.f, speed - ROLLING_SPEED) * PHYSICS_DT;
+    m_contacts[node].slip += Ogre::Vector2(velocity.x, velocity.z) * (load * PHYSICS_DT);
 }
 
 void VehicleGround::Update(Actor& actor, bool is_under_roof)
@@ -86,6 +83,7 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
     const float FRESH_RESISTANCE = 1.f;    // Per meter which has to be pressed down: 5 cm of sand take 5 % of the weight
     const float TRACK_RESISTANCE = 0.35f;  // In a track which is there already
     const float MAX_RESISTANCE = 0.3f;
+    const float MIN_SLIP = 0.3f;           // Meters per second
 
     GroundDeformation& ground = *terrain.GetGroundDeformation();
     m_wheels.resize(actor.ar_num_wheels);
@@ -123,7 +121,8 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
         roller.width = std::max(axle.length(), 0.1f);
         roller.radius = std::max(wheel.wh_radius, 0.1f);
         roller.load = last.load;
-        roller.friction_energy = sum.slip;
+        // The nodes of a rolling wheel don't stand still either, but together they do
+        roller.friction_energy = std::max(0.f, sum.slip.length() - MIN_SLIP * sum.impulse);
         last.position = position;
         last.age = 0.f;
 
@@ -170,6 +169,7 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
 void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
 {
     const float SIZE = 0.3f; // Meters, which one node stands for
+    const float MIN_SLIP = 0.5f; // Meters per second
 
     for (NodeNum_t i = 0; i < actor.ar_num_nodes; i++)
     {
@@ -182,7 +182,8 @@ void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
         if (!soil.IsHard())
         {
             const Ogre::Vector3 way = Ogre::Vector3(node.Velocity.x, 0.f, node.Velocity.z) * std::min(dt, 0.05f);
-            terrain.GetGroundDeformation()->Press(node.AbsPosition - way, node.AbsPosition, SIZE, m_contacts[i].impulse / dt, m_contacts[i].slip, soil, dt);
+            terrain.GetGroundDeformation()->Press(node.AbsPosition - way, node.AbsPosition, SIZE, m_contacts[i].impulse / dt,
+                std::max(0.f, m_contacts[i].slip.length() - MIN_SLIP * m_contacts[i].impulse), soil, dt);
         }
     }
 }

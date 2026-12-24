@@ -313,7 +313,8 @@ void Collisions::parseGroundConfig(Ogre::ConfigFile *cfg, String groundModel)
                 else if (kname == "drag anisotropy") ground_models[secName].drag_anisotropy = StringConverter::parseReal(kvalue);
                 // "soil" comes before the others, the settings are sorted
                 else if (kname == "soil") ground_models[secName].soil = GetDefaultSoil(kvalue);
-                else if (kname == "soil depth") ground_models[secName].soil.max_depth = Math::Clamp(StringConverter::parseReal(kvalue), 0.f, 0.6f);
+                else if (kname == "soil depth") ground_models[secName].soil.SetDepth(Math::Clamp(StringConverter::parseReal(kvalue), 0.f, 0.6f));
+                else if (kname == "soil digging depth") ground_models[secName].soil.dig_depth = Math::Clamp(StringConverter::parseReal(kvalue), 0.f, 0.8f);
                 else if (kname == "soil stiffness") ground_models[secName].soil.stiffness = std::max(StringConverter::parseReal(kvalue), 1.f);
                 else if (kname == "soil only if wet") ground_models[secName].soil.is_wet_only = StringConverter::parseBool(kvalue);
 

@@ -28,6 +28,7 @@
 using namespace RoR;
 
 static const float SINK_TIME = 0.1f;        //!< Seconds, a fast wheel is gone before the ground has given way
+static const float DIG_DEEPER = 1.35f;      //!< Than the load alone presses it down
 static const float MAX_SINK_SPEED = 0.6f;   //!< Meters per second
 
 // ----------------------------------------------------------------------------
@@ -56,18 +57,18 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
     // The first match counts. Stiffness and exponent have the size of those measured for real ground, see Wong, "Theory of Ground Vehicles".
     static const Kind KINDS[] = {
         { "asphalt" }, { "tarmac" }, { "concrete" }, { "cobble" }, { "pave" }, { "rock" }, { "stone" }, { "metal" },
-        { "mud",    0.45f,  320.f, 0.8f, 48.f, 0.16f, 0.50f, 0.35f, false },
-        { "swamp",  0.45f,  320.f, 0.8f, 48.f, 0.16f, 0.50f, 0.35f, false },
-        { "snow",   0.40f,  250.f, 1.4f, 62.f, 0.12f, 0.12f, 0.00f, false },
-        { "sand",   0.35f, 1300.f, 1.1f, 34.f, 0.12f, 0.35f, 0.00f, false },
-        { "beach",  0.35f, 1300.f, 1.1f, 34.f, 0.12f, 0.35f, 0.00f, false },
-        { "dirt",   0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.50f, true },
-        { "earth",  0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.50f, true },
-        { "soil",   0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.50f, true },
-        { "field",  0.22f,  650.f, 0.8f, 50.f, 0.08f, 0.45f, 0.80f, true },
-        { "forest", 0.18f,  800.f, 0.8f, 52.f, 0.06f, 0.40f, 0.80f, true },
-        { "grass",  0.16f,  900.f, 0.8f, 55.f, 0.05f, 0.40f, 1.00f, true },
-        { "gravel", 0.08f, 1500.f, 0.9f, 38.f, 0.04f, 0.30f, 0.50f, true },
+        { "mud",    0.45f,  320.f, 0.8f, 48.f, 0.32f, 0.50f, 0.35f, false },
+        { "swamp",  0.45f,  320.f, 0.8f, 48.f, 0.32f, 0.50f, 0.35f, false },
+        { "snow",   0.40f,  250.f, 1.4f, 62.f, 0.26f, 0.12f, 0.00f, false },
+        { "sand",   0.35f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, false },
+        { "beach",  0.35f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, false },
+        { "dirt",   0.22f,  650.f, 0.8f, 50.f, 0.18f, 0.45f, 0.50f, true },
+        { "earth",  0.22f,  650.f, 0.8f, 50.f, 0.18f, 0.45f, 0.50f, true },
+        { "soil",   0.22f,  650.f, 0.8f, 50.f, 0.18f, 0.45f, 0.50f, true },
+        { "field",  0.22f,  650.f, 0.8f, 50.f, 0.18f, 0.45f, 0.80f, true },
+        { "forest", 0.18f,  800.f, 0.8f, 52.f, 0.14f, 0.40f, 0.80f, true },
+        { "grass",  0.16f,  900.f, 0.8f, 55.f, 0.12f, 0.40f, 1.00f, true },
+        { "gravel", 0.08f, 1500.f, 0.9f, 38.f, 0.08f, 0.30f, 0.50f, true },
     };
 
     std::string lower_name = name;
@@ -83,7 +84,7 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
             is_known = true;
             if (kind.max_depth > 0.f)
             {
-                soil.max_depth = kind.max_depth;
+                soil.SetDepth(kind.max_depth);
                 soil.stiffness = kind.stiffness;
                 soil.exponent = kind.exponent;
                 soil.slope = kind.slope;
@@ -99,12 +100,19 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
     return soil;
 }
 
+void SoilProperties::SetDepth(float depth)
+{
+    max_depth = depth;
+    dig_depth = DIG_DEEPER * depth;
+}
+
 SoilProperties SoilProperties::WithWater(float wetness) const
 {
     SoilProperties soil = *this;
     if (is_wet_only)
     {
         soil.max_depth *= wetness;
+        soil.dig_depth *= wetness;
         soil.stiffness /= std::max(wetness, 0.05f);
         soil.digging *= wetness;
     }
@@ -116,12 +124,30 @@ SoilProperties SoilProperties::WithWater(float wetness) const
     {
         soil.max_depth = 0.f;
     }
+    if (soil.dig_depth < 0.01f)
+    {
+        soil.dig_depth = 0.f;
+    }
+    return soil;
+}
+
+SoilProperties SoilProperties::BelowSnow(float lying_snow) const
+{
+    const float DIG_FROZEN = 0.6f;
+    const float DIG_SLOWER = 0.5f;
+
+    const float frozen = is_snow ? 0.f : Ogre::Math::Clamp(2.f * lying_snow, 0.f, 1.f);
+    SoilProperties soil = *this;
+    soil.max_depth *= 1.f - frozen;
+    soil.dig_depth *= 1.f - (1.f - DIG_FROZEN) * frozen;
+    soil.digging *= 1.f - (1.f - DIG_SLOWER) * frozen;
+    soil.is_wet_only = is_wet_only && frozen < 0.5f; // The wheels melt the snow
     return soil;
 }
 
 float GroundDeformation::ComputeSinkage(SoilProperties const& soil, float pressure)
 {
-    if (soil.IsHard() || pressure <= 0.f)
+    if (soil.max_depth <= 0.f || pressure <= 0.f)
         return 0.f;
     return std::min(soil.max_depth, std::pow(pressure * 0.001f / soil.stiffness, 1.f / soil.exponent));
 }
@@ -414,8 +440,9 @@ void GroundDeformation::RollOver(Roller const& roller, SoilProperties const& soi
     const float half_width = 0.5f * roller.width + 0.6f * POINT;
     // The ground gives way in front of the wheel, too: the hollow is flatter than the wheel is round, so that it gets out again
     const float hollow_radius = HOLLOW * roller.radius;
-    const float half_length = std::max(0.5f * contact_length, std::sqrt(2.f * hollow_radius * sinkage)) + POINT;
-    const float slopes = soil.max_depth / std::tan(Ogre::Math::DegreesToRadians(soil.slope));
+    const float dug_depth = (digging > 0.f) ? std::min(this->GetDepth(roller.to.x, roller.to.z) + digging, soil.dig_depth) : 0.f;
+    const float half_length = std::max(0.5f * contact_length, std::sqrt(2.f * hollow_radius * std::max(sinkage, dug_depth))) + POINT;
+    const float slopes = soil.dig_depth / std::tan(Ogre::Math::DegreesToRadians(soil.slope));
     const float reach = std::sqrt(half_width * half_width + half_length * half_length) + std::max(slopes, SIDE) + 2.f * POINT;
     const Ogre::Vector2 margin(reach, reach);
     const Ogre::Vector2 end = start + way;
@@ -449,7 +476,7 @@ void GroundDeformation::RollOver(Roller const& roller, SoilProperties const& soi
             {
                 height -= std::min((height - target) * part, max_step) * coverage;
             }
-            const float lowest = -(soil.max_depth - round);
+            const float lowest = -(soil.dig_depth - round);
             if (lowest < height)
             {
                 height -= std::min(height - lowest, digging * coverage);
@@ -512,7 +539,7 @@ void GroundDeformation::Roll(Roller const& roller, SoilProperties const& soil, f
     // How long the wheel is above each point, if it moves on
     const float way = Ogre::Vector2(roller.to.x - roller.from.x, roller.to.z - roller.from.z).length();
     const float duration = dt * contact_length / (contact_length + way);
-    const float digging = std::min(MAX_SINK_SPEED * duration,
+    const float digging = (depth >= soil.dig_depth) ? 0.f : std::min(MAX_SINK_SPEED * duration,
         soil.digging * 1.0e-6f * roller.friction_energy / (roller.width * (contact_length + way)));
     if (!IsSettled(depth, sinkage, digging))
     {
@@ -588,7 +615,7 @@ void GroundDeformation::Imprint(Ogre::Vector3 const corners[3], float const heig
         return;
     }
 
-    const float slopes = soil.max_depth / std::tan(Ogre::Math::DegreesToRadians(soil.slope)) + 2.f * POINT;
+    const float slopes = soil.dig_depth / std::tan(Ogre::Math::DegreesToRadians(soil.slope)) + 2.f * POINT;
     if (!this->Load(Ogre::Vector2(std::min({ a.x, b.x, c.x }) - slopes, std::min({ a.y, b.y, c.y }) - slopes),
         Ogre::Vector2(std::max({ a.x, b.x, c.x }) + slopes, std::max({ a.y, b.y, c.y }) + slopes)))
     {

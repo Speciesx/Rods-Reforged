@@ -616,11 +616,7 @@ SoilProperties RoR::Terrain::GetSoilAt(Ogre::Vector3 const& position, bool is_un
     {
         const float water = 0.4f * SkyX_manager->GetGroundWetness() + 0.6f * SkyX_manager->GetPuddles();
         wetness = Ogre::Math::Clamp((water - SOAKED_FROM) / (1.f - SOAKED_FROM), 0.f, 1.f);
-
-        // Frozen below lying snow, which has tracks of its own
-        const float thawed = soil.is_snow ? 1.f : 1.f - Ogre::Math::Clamp(2.f * SkyX_manager->GetLyingSnow(), 0.f, 1.f);
-        wetness *= thawed;
-        soil.max_depth *= thawed;
+        soil = soil.BelowSnow(SkyX_manager->GetLyingSnow()); // Which has tracks of its own
     }
     return soil.WithWater(wetness);
 }

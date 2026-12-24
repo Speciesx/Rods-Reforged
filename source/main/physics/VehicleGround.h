@@ -51,7 +51,7 @@ private:
     struct NodeContact
     {
         float impulse = 0.f; //!< Ns
-        float slip = 0.f;    //!< J, but for the friction coefficient
+        Ogre::Vector2 slip = Ogre::Vector2::ZERO; //!< J, but for the friction coefficient. With its direction (X, Z)
     };
     struct Wheel
     {
