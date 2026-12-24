@@ -22,7 +22,7 @@
 // Dave Hoskins, "Hash without Sine"
 float RoR_Hash(in f32vec2 p)
 {
-    f32vec3 p3 = fract(f32vec3(p.x, p.y, p.x) * 0.1031);
+    f32vec3 p3 = fract(FULL_VEC4(p.x, p.y, p.x, 0.0).xyz * 0.1031); // With `f32vec3`, that would be no constructor on Vulkan
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
