@@ -604,7 +604,6 @@ endif ()
 # Configure plugins.cfg
 # -----------------------
 if (NOT WIN32)
-    set(CFG_COMMENT_RENDERSYSTEM_D3D9 "# ")
     set(CFG_COMMENT_RENDERSYSTEM_D3D11 "# ")
 endif ()
 

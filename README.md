@@ -20,7 +20,7 @@ To create and edit vehicles, see the new vehicle editor **[NodeBeamEditor](https
 
 **Engine and renderers**
 * OGRE 14.6 instead of OGRE 1.11
-* Direct3D 9, Direct3D 11, OpenGL, OpenGL 3+ and Vulkan
+* Direct3D 11, OpenGL 3+ and Vulkan
 * Cg shaders without the Cg plugin: compiled as HLSL on Direct3D, translated to GLSL on OpenGL and Vulkan, so old content keeps working
 
 **Terrain editor**
