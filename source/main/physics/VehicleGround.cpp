@@ -198,8 +198,11 @@ void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
 
 void VehicleGround::PressBody(Actor& actor, Terrain& terrain, float dt)
 {
-    // Between the nodes. Vehicles without collision triangles have their beams.
+    // Between the nodes. Many vehicles have collision triangles for a part of them only, or upright ones like those of a blade:
+    // the beams do the rest. The long ones often just stiffen the vehicle, they count if there is nothing else.
     const float BEAM_WIDTH = 0.2f;
+    const float MAX_LENGTH = (actor.ar_num_cabs > 0) ? 1.5f : std::numeric_limits<float>::max();
+    const float MAX_GAP = 0.02f; // Above the ground of the map
 
     m_node_heights.assign(actor.ar_num_nodes, std::numeric_limits<float>::max());
     auto get_height = [this, &actor, &terrain](int i)
@@ -237,21 +240,22 @@ void VehicleGround::PressBody(Actor& actor, Terrain& terrain, float dt)
             this->PressTriangle(terrain, corners, heights, get_speed(velocity / 3.f), has_contact, dt);
         }
     }
-    if (actor.ar_num_cabs > 0)
-        return;
 
     for (int i = 0; i < actor.ar_num_beams; i++)
     {
         beam_t const& beam = actor.ar_beams[i];
         if (beam.bm_disabled || beam.bm_inter_actor || beam.p1 == nullptr || beam.p2 == nullptr || IsPartOfWheel(*beam.p1) || IsPartOfWheel(*beam.p2)
-            || m_contacts[beam.p1->pos].impulse <= 0.f || m_contacts[beam.p2->pos].impulse <= 0.f)
+            || (m_contacts[beam.p1->pos].impulse <= 0.f && m_contacts[beam.p2->pos].impulse <= 0.f) || beam.L > MAX_LENGTH)
         {
             continue;
         }
-        const Ogre::Vector3 way = beam.p2->AbsPosition - beam.p1->AbsPosition;
-        const Ogre::Vector3 side = Ogre::Vector3(-way.z, 0.f, way.x).normalisedCopy() * (0.5f * BEAM_WIDTH);
         const float height1 = get_height(beam.p1->pos);
         const float height2 = get_height(beam.p2->pos);
+        if (!(std::max(height1, height2) < MAX_GAP))
+            continue;
+
+        const Ogre::Vector3 way = beam.p2->AbsPosition - beam.p1->AbsPosition;
+        const Ogre::Vector3 side = Ogre::Vector3(-way.z, 0.f, way.x).normalisedCopy() * (0.5f * BEAM_WIDTH);
         const Ogre::Vector3 corners1[3] = { beam.p1->AbsPosition - side, beam.p2->AbsPosition - side, beam.p2->AbsPosition + side };
         const Ogre::Vector3 corners2[3] = { beam.p1->AbsPosition - side, beam.p2->AbsPosition + side, beam.p1->AbsPosition + side };
         const float speed = get_speed((beam.p1->Velocity + beam.p2->Velocity) * 0.5f);

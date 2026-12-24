@@ -103,7 +103,8 @@ public:
     void Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float load, float friction_energy, SoilProperties const& soil, float dt);
     /// Something which isn't round moves on, `depth` below the ground of the map, and takes away what is in front of it
     void Cut(Ogre::Vector3 const& position, Ogre::Vector3 const& velocity, float size, float depth, SoilProperties const& soil, float dt);
-    /// Pushes the ground below a triangle down to it. `heights`: of the corners above the ground of the map. `speed`: level, m/s
+    /// Pushes the ground below a triangle down to it, but its corners only get deeper by `Press()`.
+    /// `heights`: of the corners above the ground of the map. `speed`: level, m/s
     void Imprint(Ogre::Vector3 const corners[3], float const heights[3], float speed, SoilProperties const& soil, float dt);
     /// Liquid ground: the wheel is `depth` below the surface already
     void Displace(Roller const& roller, float depth, SoilProperties const& soil);

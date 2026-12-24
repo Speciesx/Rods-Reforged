@@ -639,17 +639,24 @@ void GroundDeformation::Imprint(Ogre::Vector3 const corners[3], float const heig
     if (!(std::abs(area) > 1.0e-4f)) // Upright, or NaN
         return;
 
+    // The ground carries the corners. If it gave way to them here, they would get a bit deeper with every step
+    float levels[3];
+    for (int i = 0; i < 3; i++)
+    {
+        levels[i] = std::max(heights[i], -this->GetDepth(corners[i].x, corners[i].z));
+    }
+
     // A few samples tell if there is anything to do, that's rare
     const Ogre::Vector2 middle = (a + b + c) / 3.f;
-    if (this->GetDepth(middle.x, middle.y) > -(heights[0] + heights[1] + heights[2]) / 3.f - 0.004f
-        && this->GetDepth((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f) > -(heights[0] + heights[1]) * 0.5f - 0.004f
-        && this->GetDepth((b.x + c.x) * 0.5f, (b.y + c.y) * 0.5f) > -(heights[1] + heights[2]) * 0.5f - 0.004f
-        && this->GetDepth((c.x + a.x) * 0.5f, (c.y + a.y) * 0.5f) > -(heights[2] + heights[0]) * 0.5f - 0.004f)
+    if (this->GetDepth(middle.x, middle.y) > -(levels[0] + levels[1] + levels[2]) / 3.f - 0.004f
+        && this->GetDepth((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f) > -(levels[0] + levels[1]) * 0.5f - 0.004f
+        && this->GetDepth((b.x + c.x) * 0.5f, (b.y + c.y) * 0.5f) > -(levels[1] + levels[2]) * 0.5f - 0.004f
+        && this->GetDepth((c.x + a.x) * 0.5f, (c.y + a.y) * 0.5f) > -(levels[2] + levels[0]) * 0.5f - 0.004f)
     {
         return;
     }
 
-    const float deepest_change = std::min(-std::min({ heights[0], heights[1], heights[2] }), soil.max_depth);
+    const float deepest_change = std::min(-std::min({ levels[0], levels[1], levels[2] }), soil.max_depth);
     const float slopes = GetWidthOfWalls(soil, deepest_change) + 2.f * POINT;
     if (!this->Load(Ogre::Vector2(std::min({ a.x, b.x, c.x }) - slopes, std::min({ a.y, b.y, c.y }) - slopes),
         Ogre::Vector2(std::max({ a.x, b.x, c.x }) + slopes, std::max({ a.y, b.y, c.y }) + slopes)))
@@ -658,7 +665,6 @@ void GroundDeformation::Imprint(Ogre::Vector3 const corners[3], float const heig
     }
 
     const float EDGE = 1.3f * POINT; // Otherwise it would have steps
-    const float CARRIED = 0.03f; // By the corners, see `Press()`. Without it, the ground would give way below them forever
     const float max_step = (MAX_SINK_SPEED + CUT_STEEPNESS * speed) * dt;
     bool is_changed = false;
     for (int z = m_area.min_z; z < m_area.min_z + m_area.size_z; z++)
@@ -672,7 +678,7 @@ void GroundDeformation::Imprint(Ogre::Vector3 const corners[3], float const heig
             const float coverage = Ogre::Math::Clamp(1.f - GetDistanceOutside(point, a, b, c) / EDGE, 0.f, 1.f);
             if (coverage <= 0.f)
                 continue;
-            const float target = coverage * std::max(part_a * heights[0] + part_b * heights[1] + part_c * heights[2] + CARRIED, -soil.max_depth);
+            const float target = coverage * std::max(part_a * levels[0] + part_b * levels[1] + part_c * levels[2], -soil.max_depth);
             float& height = m_area.Height(x, z);
             if (height - target > 0.002f)
             {
