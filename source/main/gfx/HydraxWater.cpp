@@ -129,7 +129,7 @@ void HydraxWater::InitHydrax()
     {
         // OpenGL 3+ (core profile) / Vulkan: Hydrax' GLSL shaders use the fixed function state (ftransform(),
         // gl_ModelViewProjectionMatrix, gl_MultiTexCoord0) which does not exist there. Use the Cg shaders
-        // (same as HLSL) instead, they are translated to GLSL 330 / Vulkan GLSL (see Hydrax::MaterialManager::createGpuProgram()).
+        // (same as HLSL) instead, they are translated to GLSL / Vulkan GLSL (see Hydrax::MaterialManager::createGpuProgram()).
         mHydrax->setShaderMode(static_cast<Hydrax::MaterialManager::ShaderMode>(1));
     }
     else

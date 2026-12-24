@@ -307,7 +307,7 @@ namespace Hydrax
 			return Ogre::HighLevelGpuProgramManager::getSingleton().isLanguageSupported("glslang") ? RoR::CgToGlsl::VULKAN : 0;
 		if (name.find("OpenGL") == Ogre::String::npos || name.find("ES") != Ogre::String::npos)
 			return 0;
-		return (name.find("3+") != Ogre::String::npos) ? 330 : 120;
+		return (name.find("3+") != Ogre::String::npos) ? std::max<int>(330, rs->getNativeShadingLanguageVersion()) : 120;
 	}
 
 	bool MaterialManager::fillGpuProgramsToPass(Ogre::Pass* Pass,

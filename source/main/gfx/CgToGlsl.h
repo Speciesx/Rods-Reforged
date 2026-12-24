@@ -1132,10 +1132,12 @@ private:
         return "layout(location = " + std::to_string(loc) + ") ";
     }
 
-    /// Vulkan: varyings link by location - the same for every semantic in all shaders.
+    /// Varyings link by location - the same for every semantic in all shaders. Vulkan knows nothing else, and OpenGL 3+ gets both
+    /// stages separately: without locations their lists of varyings would have to be equal, or the result is undefined.
+    /// GLSL allows it since 4.10.
     std::string VaryingLocation(const std::string& sem) const
     {
-        if (!m_vulkan) return std::string();
+        if (m_version < 410) return std::string();
         int loc;
         if (sem.compare(0, 8, "TEXCOORD") == 0)
         {
@@ -1471,7 +1473,7 @@ void sincos(vec4 x, out vec4 s, out vec4 c) { s = sin(x); c = cos(x); }
 
 } // namespace detail
 
-/// Translates the Cg program `entry` in `cgSource` to GLSL `version` (120 for the OpenGL, 330 for the OpenGL 3+ render system).
+/// Translates the Cg program `entry` in `cgSource` to GLSL `version` (120 for the OpenGL render system, the newest one of the driver for OpenGL 3+).
 inline Result Translate(const std::string& cgSource, const std::string& entry, bool fragment, int version)
 {
     detail::Translator tr(cgSource, entry, fragment, version);
