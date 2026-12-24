@@ -53,6 +53,7 @@ private:
         float impulse = 0.f; //!< Ns
         Ogre::Vector2 slip = Ogre::Vector2::ZERO; //!< J, but for the friction coefficient. With its direction (X, Z)
         float load = 0.f;    //!< Smooth, N. For everything but wheels, which have their own
+        float length = 0.f;  //!< Of what lies on the ground next to it, in the direction it moves
     };
     struct Wheel
     {
@@ -63,6 +64,7 @@ private:
     };
 
     void PressWheels(Actor& actor, Terrain& terrain, float dt);
+    void MeasureContacts(Actor& actor, float dt);
     void PressNodes(Actor& actor, Terrain& terrain, float dt);
     void PressBody(Actor& actor, Terrain& terrain, float dt);
     void PressTriangle(Terrain& terrain, Ogre::Vector3 const corners[3], float const heights[3], float speed, bool has_contact, float dt);

@@ -592,27 +592,30 @@ void GroundDeformation::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to
     this->RollOver(roller, soil, size, sinkage, 1.f - std::exp(-duration / SINK_TIME), MAX_SINK_SPEED * duration, digging);
 }
 
-void GroundDeformation::Cut(Ogre::Vector3 const& position, Ogre::Vector3 const& velocity, float size, float depth, SoilProperties const& soil, float dt)
+void GroundDeformation::Cut(Cutter const& cutter, SoilProperties const& soil, float dt)
 {
     const float AHEAD = 0.25f; // Meters
     const float MIN_SPEED = 0.05f;
+    const float DIVE = 0.4f; // Meters deeper per meter of way
 
-    const Ogre::Vector3 level(velocity.x, 0.f, velocity.z);
+    const Ogre::Vector3 level(cutter.velocity.x, 0.f, cutter.velocity.z);
     const float speed = level.length();
-    if (soil.IsHard() || depth <= 0.f || dt <= 0.f || !(speed > MIN_SPEED))
+    if (soil.IsHard() || cutter.depth <= 0.f || dt <= 0.f || !(speed > MIN_SPEED))
         return;
 
     Roller blade;
-    blade.from = position;
-    blade.to = position + level * (AHEAD / speed);
+    blade.from = cutter.position;
+    blade.to = cutter.position + level * (AHEAD / speed);
     blade.axis = Ogre::Vector3(-level.z, 0.f, level.x);
-    blade.width = size;
+    blade.width = cutter.width;
     blade.radius = 0.f;
     // Not down to `position`, but to the ground which carries it. Otherwise it would get a bit deeper with every step
-    const float sinkage = std::min({ depth, this->GetDepth(position.x, position.z), soil.max_depth });
+    const float carried = this->GetDepth(cutter.position.x, cutter.position.z);
+    const float digging = std::min(carried + DIVE * AHEAD, ComputeSinkage(soil, cutter.load / (cutter.width * cutter.length)));
+    const float sinkage = std::min(std::max(std::min(cutter.depth, carried), digging), soil.max_depth);
     if (!IsSettled(this->GetDepth(blade.to.x, blade.to.z), sinkage, 0.f))
     {
-        this->RollOver(blade, soil, size, sinkage, 1.f, CUT_STEEPNESS * speed * dt, 0.f);
+        this->RollOver(blade, soil, cutter.width, sinkage, 1.f, CUT_STEEPNESS * speed * dt, 0.f);
     }
 }
 

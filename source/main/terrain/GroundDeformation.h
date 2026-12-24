@@ -101,8 +101,17 @@ public:
     void Roll(Roller const& roller, SoilProperties const& soil, float dt);
     /// Something which isn't round lies or slides there
     void Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float load, float friction_energy, SoilProperties const& soil, float dt);
-    /// Something which isn't round moves on, `depth` below the ground of the map, and takes away what is in front of it
-    void Cut(Ogre::Vector3 const& position, Ogre::Vector3 const& velocity, float size, float depth, SoilProperties const& soil, float dt);
+    /// Something which isn't round moves on and takes away what is in front of it
+    struct Cutter
+    {
+        Ogre::Vector3 position = Ogre::Vector3::ZERO;
+        Ogre::Vector3 velocity = Ogre::Vector3::ZERO;
+        float width = 0.3f;
+        float length = 0.3f;                         //!< Of what lies on the ground, in the direction it moves. A short one is an edge: it digs itself in
+        float depth = 0.f;                           //!< Below the ground of the map
+        float load = 0.f;                            //!< N
+    };
+    void Cut(Cutter const& cutter, SoilProperties const& soil, float dt);
     /// Pushes the ground below a triangle down to it, but its corners only get deeper by `Press()`.
     /// `heights`: of the corners above the ground of the map. `speed`: level, m/s
     void Imprint(Ogre::Vector3 const corners[3], float const heights[3], float speed, SoilProperties const& soil, float dt);

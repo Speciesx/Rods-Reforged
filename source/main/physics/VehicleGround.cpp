@@ -41,6 +41,14 @@ static bool IsPartOfWheel(node_t const& node)
     return node.nd_tyre_node || node.nd_rim_node;
 }
 
+/// Many vehicles have collision triangles for a part of them only, or upright ones like those of a blade: the beams do the rest
+static bool IsBeamOfBody(Actor const& actor, beam_t const& beam)
+{
+    const float MAX_LENGTH = 1.5f; // Meters. The long ones often just stiffen the vehicle, they count if there is nothing else
+    return !beam.bm_disabled && !beam.bm_inter_actor && beam.p1 != nullptr && beam.p2 != nullptr
+        && !IsPartOfWheel(*beam.p1) && !IsPartOfWheel(*beam.p2) && (actor.ar_num_cabs == 0 || beam.L <= MAX_LENGTH);
+}
+
 void VehicleGround::AddContact(NodeNum_t node, float load, Ogre::Vector3 const& velocity)
 {
     if (node >= m_contacts.size() || !(load > 0.f))
@@ -72,6 +80,7 @@ void VehicleGround::Update(Actor& actor, bool is_under_roof)
         return;
 
     this->PressWheels(actor, *terrain.GetRef(), dt);
+    this->MeasureContacts(actor, dt);
     this->PressNodes(actor, *terrain.GetRef(), dt);
     this->PressBody(actor, *terrain.GetRef(), dt);
     for (NodeContact& contact : m_contacts)
@@ -171,15 +180,57 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
     }
 }
 
+void VehicleGround::MeasureContacts(Actor& actor, float dt)
+{
+    for (NodeContact& contact : m_contacts)
+    {
+        contact.load += (contact.impulse / dt - contact.load) * std::min(1.f, LOAD_SMOOTHING * dt);
+        contact.length = 0.f;
+    }
+
+    // What is next to a node of a blade lies across the way, but the one of a roof or a crawler track along it
+    auto measure = [this](node_t const& node1, node_t const& node2)
+    {
+        const float MIN_LOAD = 10.f; // N
+        NodeContact& contact1 = m_contacts[node1.pos];
+        NodeContact& contact2 = m_contacts[node2.pos];
+        if (!(contact1.load > MIN_LOAD && contact2.load > MIN_LOAD))
+            return;
+
+        const Ogre::Vector2 between(node2.AbsPosition.x - node1.AbsPosition.x, node2.AbsPosition.z - node1.AbsPosition.z);
+        auto get_length = [&between](node_t const& node)
+        {
+            const Ogre::Vector2 way(node.Velocity.x, node.Velocity.z);
+            return std::abs(way.dotProduct(between)) / std::max(way.length(), 0.01f);
+        };
+        contact1.length = std::max(contact1.length, get_length(node1));
+        contact2.length = std::max(contact2.length, get_length(node2));
+    };
+    for (int i = 0; i < actor.ar_num_cabs; i++)
+    {
+        node_t const* nodes[3];
+        for (int j = 0; j < 3; j++) { nodes[j] = &actor.ar_nodes[actor.ar_cabs[i * 3 + j]]; }
+        measure(*nodes[0], *nodes[1]);
+        measure(*nodes[1], *nodes[2]);
+        measure(*nodes[2], *nodes[0]);
+    }
+    for (int i = 0; i < actor.ar_num_beams; i++)
+    {
+        if (IsBeamOfBody(actor, actor.ar_beams[i])) { measure(*actor.ar_beams[i].p1, *actor.ar_beams[i].p2); }
+    }
+}
+
 void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
 {
     const float SIZE = 0.3f; // Meters, which one node stands for
+    const float EDGE = 0.08f; // Meters, a blade isn't thicker
     const float MIN_SLIP = 0.5f; // Meters per second
+
+    const bool is_going_back = actor.getVelocity().dotProduct(actor.getDirection()) < -0.1f; // A blade only levels then
 
     for (NodeNum_t i = 0; i < actor.ar_num_nodes; i++)
     {
         node_t const& node = actor.ar_nodes[i];
-        m_contacts[i].load += (m_contacts[i].impulse / dt - m_contacts[i].load) * std::min(1.f, LOAD_SMOOTHING * dt);
         if (m_contacts[i].impulse <= 0.f || !IsFiniteFloat(m_contacts[i].load) || IsPartOfWheel(node) || !IsFiniteVector(node.AbsPosition) || !IsFiniteVector(node.Velocity))
             continue;
 
@@ -190,18 +241,23 @@ void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
             const Ogre::Vector3 way = Ogre::Vector3(node.Velocity.x, 0.f, node.Velocity.z) * std::min(dt, 0.05f);
             terrain.GetGroundDeformation()->Press(node.AbsPosition - way, node.AbsPosition, SIZE, m_contacts[i].load,
                 std::max(0.f, m_contacts[i].slip.length() - MIN_SLIP * m_contacts[i].impulse), soil, dt);
-            terrain.GetGroundDeformation()->Cut(node.AbsPosition, node.Velocity, SIZE,
-                terrain.getHeightAt(node.AbsPosition.x, node.AbsPosition.z) - node.AbsPosition.y, soil, dt);
+
+            GroundDeformation::Cutter cutter;
+            cutter.position = node.AbsPosition;
+            cutter.velocity = node.Velocity;
+            cutter.width = SIZE;
+            cutter.length = is_going_back ? SIZE : Ogre::Math::Clamp(m_contacts[i].length, EDGE, SIZE);
+            cutter.depth = terrain.getHeightAt(node.AbsPosition.x, node.AbsPosition.z) - node.AbsPosition.y;
+            cutter.load = m_contacts[i].load;
+            terrain.GetGroundDeformation()->Cut(cutter, soil, dt);
         }
     }
 }
 
 void VehicleGround::PressBody(Actor& actor, Terrain& terrain, float dt)
 {
-    // Between the nodes. Many vehicles have collision triangles for a part of them only, or upright ones like those of a blade:
-    // the beams do the rest. The long ones often just stiffen the vehicle, they count if there is nothing else.
+    // Between the nodes
     const float BEAM_WIDTH = 0.2f;
-    const float MAX_LENGTH = (actor.ar_num_cabs > 0) ? 1.5f : std::numeric_limits<float>::max();
     const float MAX_GAP = 0.02f; // Above the ground of the map
 
     m_node_heights.assign(actor.ar_num_nodes, std::numeric_limits<float>::max());
@@ -244,8 +300,7 @@ void VehicleGround::PressBody(Actor& actor, Terrain& terrain, float dt)
     for (int i = 0; i < actor.ar_num_beams; i++)
     {
         beam_t const& beam = actor.ar_beams[i];
-        if (beam.bm_disabled || beam.bm_inter_actor || beam.p1 == nullptr || beam.p2 == nullptr || IsPartOfWheel(*beam.p1) || IsPartOfWheel(*beam.p2)
-            || (m_contacts[beam.p1->pos].impulse <= 0.f && m_contacts[beam.p2->pos].impulse <= 0.f) || beam.L > MAX_LENGTH)
+        if (!IsBeamOfBody(actor, beam) || (m_contacts[beam.p1->pos].impulse <= 0.f && m_contacts[beam.p2->pos].impulse <= 0.f))
         {
             continue;
         }
