@@ -162,7 +162,10 @@ std::string TerrainObjectPlacer::EnsureContentGroup()
                 "They are loaded when the game starts or the editor is switched on, and show up in the object browser under 'Own'.\r\n\r\n"
                 "Objects whose .odef file is in the subfolder 'Buildings' are listed under 'Buildings', whatever their name is.\r\n\r\n"
                 "Objects in the subfolders 'Trees' and 'Bushes' are also species of the tree brush, named like the .odef file. Their meshes must stand upright along the Y axis;\r\n"
-                "for a mesh which stands along the Z axis, add an upright copy: 'Oak.mesh' -> 'OakPagedGeo.mesh' (same for collision meshes).\r\n\r\n"
+                "for a mesh which stands along the Z axis, add an upright copy: 'Oak.mesh' -> 'OakPagedGeo.mesh' (same for collision meshes).\r\n"
+                "Simpler meshes for the distance: 'Oak_clod_45.mesh' replaces 'Oak.mesh' from 45 meters on, 'Oak_clod_110.mesh' from 110 meters on.\r\n"
+                "A normal map goes into a texture_unit named 'normalMap', with 'rtshader_system { normal_map tangent_space }'.\r\n\r\n"
+                "All these subfolders may also be in a folder of your own: 'MyPack\\Trees'.\r\n\r\n"
                 "Pictures (.png, .dds, .tga) with a transparent background in the subfolder 'Grass' are kinds of grass for the grass brush. The bottom edge is the ground; no spaces in the file name.\r\n";
             std::ofstream(std::filesystem::u8path(PathCombine(folder, "README.txt")), std::ios::binary) << readme;
         }
@@ -228,7 +231,13 @@ std::vector<std::string> TerrainObjectPlacer::GetOwnFiles(std::string const& fol
         for (Ogre::FileInfo const& file : *files)
         {
             const std::filesystem::path location = std::filesystem::u8path(file.archive->getName()).lexically_relative(root);
-            if (!location.empty() && Ogre::StringUtil::match(location.begin()->string(), folder, /*caseSensitive:*/false))
+            // At any depth: 'Trees/Oak.odef', but also 'MyPack/Trees/Oak.odef'
+            const bool is_in_folder = std::any_of(location.begin(), location.end(), [&folder](std::filesystem::path const& part)
+                {
+                    const std::u8string name = part.u8string();
+                    return Ogre::StringUtil::match(std::string(name.begin(), name.end()), folder, /*caseSensitive:*/false);
+                });
+            if (is_in_folder)
             {
                 names.insert(file.basename);
             }
