@@ -73,6 +73,7 @@ private:
     void DrawRoadWindow();
     void DrawRailWindow();
     void DrawTreeWindow();
+    void DrawGrassWindow();
     void DrawSelectWindow();
     void DrawMapWindow();
     bool BeginDialog(const char* title, float width_em); //!< False if closed
@@ -122,6 +123,9 @@ private:
     bool                    m_has_turnout_failed = false;
     float                   m_view_distance = 1.f;      //!< On the slider, see `sim_editor_view_distance`
     bool                    m_is_view_distance_dragged = false;
+    float                   m_grass_height = 1.f;       //!< On the slider, for the selected kinds of grass
+    float                   m_grass_wind = 1.f;
+    bool                    m_is_grass_look_dragged = false;
     int                     m_gizmo_axis = -1;          //!< Ring being dragged: 0=X, 1=Y, 2=Z
     float                   m_gizmo_angle = 0.f;        //!< Mouse angle on the ring plane in the last frame
     float                   m_gizmo_total = 0.f;        //!< Turned since the drag began, radians

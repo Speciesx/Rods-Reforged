@@ -46,6 +46,7 @@ using Ogre::Vector3;
 const char* const TerrainObjectPlacer::BUILDINGS_FOLDER = "Buildings";
 const char* const TerrainObjectPlacer::TREES_FOLDER = "Trees";
 const char* const TerrainObjectPlacer::BUSHES_FOLDER = "Bushes";
+const char* const TerrainObjectPlacer::GRASS_FOLDER = "Grass";
 static const float SNAP_DISTANCE = 15.f;      //!< Of the next piece
 static const float FIRST_SNAP_DISTANCE = 3.f; //!< Of the first piece, same as for roads: a new track may begin beside another one
 static const float DELETE_DISTANCE = 15.f;
@@ -161,11 +162,12 @@ std::string TerrainObjectPlacer::EnsureContentGroup()
                 "They are loaded when the game starts or the editor is switched on, and show up in the object browser under 'Own'.\r\n\r\n"
                 "Objects whose .odef file is in the subfolder 'Buildings' are listed under 'Buildings', whatever their name is.\r\n\r\n"
                 "Objects in the subfolders 'Trees' and 'Bushes' are also species of the tree brush, named like the .odef file. Their meshes must stand upright along the Y axis;\r\n"
-                "for a mesh which stands along the Z axis, add an upright copy: 'Oak.mesh' -> 'OakPagedGeo.mesh' (same for collision meshes).\r\n";
+                "for a mesh which stands along the Z axis, add an upright copy: 'Oak.mesh' -> 'OakPagedGeo.mesh' (same for collision meshes).\r\n\r\n"
+                "Pictures (.png, .dds, .tga) with a transparent background in the subfolder 'Grass' are kinds of grass for the grass brush. The bottom edge is the ground; no spaces in the file name.\r\n";
             std::ofstream(std::filesystem::u8path(PathCombine(folder, "README.txt")), std::ios::binary) << readme;
         }
 
-        for (const char* name : {BUILDINGS_FOLDER, TREES_FOLDER, BUSHES_FOLDER})
+        for (const char* name : {BUILDINGS_FOLDER, TREES_FOLDER, BUSHES_FOLDER, GRASS_FOLDER})
         {
             const std::string subfolder = PathCombine(folder, name);
             if (!FolderExists(subfolder))
@@ -210,18 +212,25 @@ void TerrainObjectPlacer::LoadNewContent()
 
 std::vector<std::string> TerrainObjectPlacer::GetOwnObjectNames(std::string const& folder)
 {
+    std::vector<std::string> names = GetOwnFiles(folder, "*.odef");
+    for (std::string& name : names) { name.resize(name.size() - 5); }
+    return names;
+}
+
+std::vector<std::string> TerrainObjectPlacer::GetOwnFiles(std::string const& folder, std::string const& pattern)
+{
     std::set<std::string> names;
     const std::string group = EnsureContentGroup();
     if (!group.empty())
     {
         const std::filesystem::path root = std::filesystem::u8path(PathCombine(App::sys_user_dir->getStr(), "editor_content"));
-        Ogre::FileInfoListPtr files = Ogre::ResourceGroupManager::getSingleton().findResourceFileInfo(group, "*.odef");
+        Ogre::FileInfoListPtr files = Ogre::ResourceGroupManager::getSingleton().findResourceFileInfo(group, pattern);
         for (Ogre::FileInfo const& file : *files)
         {
             const std::filesystem::path location = std::filesystem::u8path(file.archive->getName()).lexically_relative(root);
             if (!location.empty() && Ogre::StringUtil::match(location.begin()->string(), folder, /*caseSensitive:*/false))
             {
-                names.insert(file.basename.substr(0, file.basename.size() - 5));
+                names.insert(file.basename);
             }
         }
     }

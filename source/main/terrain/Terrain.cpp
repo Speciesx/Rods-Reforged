@@ -566,6 +566,16 @@ bool RoR::Terrain::IsUnderWater(Ogre::Vector3 const& position)
     return river.is_water && position.y < river.height;
 }
 
+float RoR::Terrain::GetWaterDepthAt(float x, float z)
+{
+    float height = m_def->has_water ? this->getWaterHeight() : RiverCourse::NO_WATER;
+    for (RiverCourse const& river : m_rivers)
+    {
+        height = std::max(height, river.GetHeight(x, z));
+    }
+    return height - this->getHeightAt(x, z);
+}
+
 Ogre::Vector3 RoR::Terrain::GetCurrentAt(Ogre::Vector3 const& position) const
 {
     return m_river_water ? m_river_water->Find(position).current : Ogre::Vector3::ZERO;

@@ -29,12 +29,14 @@
 #include "ProceduralManager.h"
 #include "RoadFootprint.h"
 #include "SurveyMapEntity.h"
+#include "TerrainGrass.h"
 
 
 #include "PagedGeometry.h"
 #include "TObjFileFormat.h"
 
 
+#include <functional>
 #include <map>
 #include <string>
 #include <tuple>
@@ -99,6 +101,7 @@ public:
     void           RemovePaintedTree(int id);
     std::map<int, PaintedTree> const& GetPaintedTrees() const { return m_painted_trees; }
     Ogre::Entity*  GetTreeEntity(std::string const& mesh) const; //!< What all painted trees with this mesh are made from; null if they aren't shown
+    TerrainGrass&  GetGrass() { return m_painted_grass; }
     /// Trees and grass take their height from the ground when (re)built. `areas`: where it changed
     void           ReloadVegetation(std::vector<RoadFootprint::Area> const& areas);
     /// @}
@@ -122,13 +125,10 @@ public:
         int minDist, int maxDist, int mapsizex, int mapsizez,
         Ogre::SceneNode* pagedGroupingNode);
 
-    void ProcessGrass(
-        float SwaySpeed, float SwayLength, float SwayDistribution, float Density,
-        float minx, float miny, float minH, float maxx, float maxy, float maxH,
-        char* grassmat, char* colorMapFilename, char* densityMapFilename,
-        Forests::FadeTechnique fadetech, Forests::GrassTechnique techn,
-        int range, int mapsizex, int mapsizez,
-        Ogre::SceneNode* pagedGroupingNode);
+    /// Throws if it can't be made
+    /// @param density Used instead of the density map: 0 - 1 at x, z
+    Forests::PagedGeometry* CreateGrass(TObjGrass const& grass, Ogre::SceneNode* grouping_node, std::function<float(float x, float z)> density = nullptr);
+    void           DestroyGrass(Forests::PagedGeometry* grass);
 
     void ProcessPredefinedActor(int tobj_cache_id, const std::string& name, const Ogre::Vector3 position, const Ogre::Vector3 rotation, const TObjSpecialObject type);
 
@@ -268,6 +268,7 @@ protected:
     std::map<std::string, Ogre::Entity*> m_tree_entities; //!< By mesh
     std::map<int, PaintedTree>           m_painted_trees;
     int                              m_next_tree_id = 1;
+    TerrainGrass                         m_painted_grass;
     std::vector<std::pair<Ogre::SceneNode*, Ogre::SceneNode*>> m_paged_detached; //!< (node, parent) while detached
 
 };

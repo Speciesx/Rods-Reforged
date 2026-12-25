@@ -216,6 +216,27 @@ void TerrainTreePainter::Update(TerrainEditorInput const& input, float dt)
     }
 }
 
+RoadFootprint TerrainTreePainter::GetObjectFootprint(Vector3 const& center, float radius)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    RoadFootprint footprint;
+    for (TerrainEditorObjectPtr const& object : objects->GetEditorObjects())
+    {
+        if (object->special_object_type != TObjSpecialObject::NONE || !object->mesh_box.isFinite())
+            continue;
+
+        // Models of whole towns or landscapes have room for plants
+        const float reach = object->mesh_box.getSize().length();
+        const Vector3 distance = object->position - center;
+        const float max_distance = radius + reach + RoadFootprint::MAX_CLEARANCE;
+        if ((reach < MAX_BUILDING_SIZE || object->clears_vegetation) && Ogre::Vector2(distance.x, distance.z).squaredLength() < max_distance * max_distance)
+        {
+            objects->AddObjectFootprint(footprint, object);
+        }
+    }
+    return footprint;
+}
+
 void TerrainTreePainter::Plant(Vector3 const& center)
 {
     std::vector<TreeType const*> selected;
@@ -238,20 +259,7 @@ void TerrainTreePainter::Plant(Vector3 const& center)
             const std::vector<TerrainRoadBuilder::Segment> segments = TerrainRoadBuilder::GetSegments(manager->getObject(i));
             roads.insert(roads.end(), segments.begin(), segments.end());
         }
-        for (TerrainEditorObjectPtr const& object : objects->GetEditorObjects())
-        {
-            if (object->special_object_type != TObjSpecialObject::NONE || !object->mesh_box.isFinite())
-                continue;
-
-            // Models of whole towns or landscapes have room for trees
-            const float reach = object->mesh_box.getSize().length();
-            const Vector3 distance = object->position - center;
-            const float max_distance = m_brush.radius * 1.5f + reach + RoadFootprint::MAX_CLEARANCE; // Also in the corners of a square
-            if ((reach < MAX_BUILDING_SIZE || object->clears_vegetation) && Ogre::Vector2(distance.x, distance.z).squaredLength() < max_distance * max_distance)
-            {
-                objects->AddObjectFootprint(buildings, object);
-            }
-        }
+        buildings = GetObjectFootprint(center, m_brush.radius * 1.5f); // Also in the corners of a square
     }
     for (int i = 0; i < ATTEMPTS_PER_FRAME; i++)
     {
@@ -305,16 +313,6 @@ static bool IsOnRoad(float x, float z, std::vector<TerrainRoadBuilder::Segment> 
         [x, z](TerrainRoadBuilder::Segment const& segment) { return segment.GetDistance(x, z) < segment.GetTreeClearance(); });
 }
 
-static bool IsInWater(float x, float z, float ground)
-{
-    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
-    if (terrain->GetDef()->has_water && ground < terrain->getWaterHeight()) // Also if it's switched off in the settings
-        return true;
-
-    std::vector<RiverCourse> const& rivers = terrain->GetRivers();
-    return std::any_of(rivers.begin(), rivers.end(), [x, z, ground](RiverCourse const& river) { return ground < river.GetHeight(x, z); });
-}
-
 bool TerrainTreePainter::CanGrowAt(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& roads) const
 {
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
@@ -322,8 +320,7 @@ bool TerrainTreePainter::CanGrowAt(float x, float z, std::vector<TerrainRoadBuil
     if (x < 0.f || z < 0.f || x > size.x || z > size.z)
         return false;
 
-    const float height = terrain->getHeightAt(x, z);
-    if (!allow_in_water && IsInWater(x, z, height))
+    if (!allow_in_water && terrain->GetWaterDepthAt(x, z) > 0.f)
         return false;
 
     const float dx = terrain->getHeightAt(x + 1.f, z) - terrain->getHeightAt(x - 1.f, z);

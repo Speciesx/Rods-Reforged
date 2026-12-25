@@ -93,6 +93,11 @@ Ogre::TexturePtr TerrainEditorThumbnails::GetSwatch(std::string const& texture_n
     return this->Cached("swatch:" + texture_name, [this, &texture_name] { return this->LoadSwatch(texture_name); });
 }
 
+Ogre::TexturePtr TerrainEditorThumbnails::GetPicture(std::string const& texture_name)
+{
+    return this->Cached("picture:" + texture_name, [this, &texture_name] { return this->LoadPicture(texture_name); });
+}
+
 static std::string NextTextureName()
 {
     static int counter = 0;
@@ -191,6 +196,46 @@ Ogre::TexturePtr TerrainEditorThumbnails::LoadSwatch(std::string const& texture_
         texture.reset();
     }
     return texture;
+}
+
+Ogre::TexturePtr TerrainEditorThumbnails::LoadPicture(std::string const& texture_name)
+{
+    static const Ogre::ColourValue BACKGROUND(0.25f, 0.27f, 0.3f);
+    static const float MAX_WIDTH = SIZE * 2.f;
+
+    try
+    {
+        Ogre::Image image;
+        image.load(texture_name, Ogre::ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME);
+        if (Ogre::PixelUtil::isCompressed(image.getFormat()))
+            return this->LoadSwatch(texture_name);
+
+        const float scale = std::min({ 1.f, MAX_WIDTH / image.getWidth(), MAX_WIDTH / image.getHeight() });
+        const auto width = static_cast<Ogre::uint32>(std::max(1.f, image.getWidth() * scale));
+        const auto height = static_cast<Ogre::uint32>(std::max(1.f, image.getHeight() * scale));
+        std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 3);
+        for (Ogre::uint32 y = 0; y < height; y++)
+        {
+            for (Ogre::uint32 x = 0; x < width; x++)
+            {
+                const Ogre::ColourValue pixel = image.getColourAt(x * image.getWidth() / width, y * image.getHeight() / height, 0);
+                const Ogre::ColourValue blended = BACKGROUND * (1.f - pixel.a) + pixel * pixel.a;
+                uint8_t* out = &pixels[(static_cast<size_t>(y) * width + x) * 3];
+                out[0] = static_cast<uint8_t>(Ogre::Math::Clamp(blended.r, 0.f, 1.f) * 255.f + 0.5f);
+                out[1] = static_cast<uint8_t>(Ogre::Math::Clamp(blended.g, 0.f, 1.f) * 255.f + 0.5f);
+                out[2] = static_cast<uint8_t>(Ogre::Math::Clamp(blended.b, 0.f, 1.f) * 255.f + 0.5f);
+            }
+        }
+        Ogre::TexturePtr texture = Ogre::TextureManager::getSingleton().createManual(NextTextureName(),
+            Ogre::ResourceGroupManager::INTERNAL_RESOURCE_GROUP_NAME, Ogre::TEX_TYPE_2D, width, height, 0, Ogre::PF_R8G8B8);
+        texture->getBuffer()->blitFromMemory(Ogre::PixelBox(width, height, 1, Ogre::PF_BYTE_RGB, pixels.data()));
+        return texture;
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException(fmt::format("Preview of picture '{}'", texture_name));
+        return Ogre::TexturePtr();
+    }
 }
 
 Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& mesh_name, std::string const& resource_group,

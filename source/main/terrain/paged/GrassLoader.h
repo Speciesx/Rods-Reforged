@@ -180,6 +180,13 @@ public:
 	After its answers have changed, call PagedGeometry::reloadGeometryPages() for that area. */
 	void setExclusionFunction(std::function<bool(float x, float z, float radius)> function) { exclusionFunction = std::move(function); }
 
+	/** \brief Gives this loader an arrangement of its own
+	\param seed 0 = the same arrangement on all pages and in all loaders (default)
+
+	The random numbers are the same in all loaders. Without a seed, grass of several loaders in one place
+	would stand in the same spots. */
+	void setRandomSeed(unsigned int seed) { randomSeed = seed; }
+
 	/** INTERNAL FUNCTION - DO NOT USE */
 	void loadPage(PageInfo &page);
 	void preparePage(const PageInfo &page) override;
@@ -222,6 +229,8 @@ private:
 	void *heightFunctionUserData;
 
 	std::function<bool(float, float, float)> exclusionFunction;
+	unsigned int randomSeed = 0;
+	unsigned long getRandomStart(const PageInfo &page) const;
 	unsigned int removeExcludedGrass(GrassLayer *layer, float *grassPositions, unsigned int grassCount) const;
 
 	//Misc.
@@ -343,6 +352,13 @@ public:
 	\note The texture data you provide is copied into the GrassLayer's own memory space, so you
 	can delete the texture after calling this function without risk of crashing. */
 	void setDensityMap(Ogre::TexturePtr map, MapChannel channel = CHANNEL_COLOR);
+
+	/** \brief Sets a function to be used instead of a density map
+	\param function Returns the density at x, z: 0 = no grass, 1 = as much as set with setDensity()
+
+	After its answers have changed, call PagedGeometry::reloadGeometryPages() for that area. It's also called by
+	another thread, but only while the scene is rendered. */
+	void setDensityFunction(std::function<float(float x, float z)> function) { densityFunction = std::move(function); }
 
 	/** \brief Sets the filtering mode used for density maps
 
@@ -532,6 +548,9 @@ private:
 	//Returns the final number of grasses, which will always be <= grassCount
 	unsigned int _populateGrassList_BilinearDM(PageInfo page, float *posBuff, unsigned int grassCount);
 
+	//Same with the density function
+	unsigned int _populateGrassList_Function(const PageInfo &page, float *posBuff, unsigned int grassCount);
+
 
 	GrassLoader *parent;
 
@@ -552,6 +571,7 @@ private:
 
 	DensityMap *densityMap;
 	MapFilter densityMapFilter;
+	std::function<float(float, float)> densityFunction;
 
 	ColorMap *colorMap;
 	MapFilter colorMapFilter;

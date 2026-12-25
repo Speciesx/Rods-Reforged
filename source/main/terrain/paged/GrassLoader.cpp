@@ -44,6 +44,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "RandomTable.h"
 
 #include <algorithm> //for copy
+#include <cmath>
 #include <limits> //for numeric_limits
 #include <memory>  //for unique_ptr
 #include <cstring> //for memcpy
@@ -228,7 +229,7 @@ std::vector<GrassLoader::PreparedGrass> GrassLoader::calculateGrass(const PageIn
 		GrassLayer *layer = *it;
 
 		if (first)  // once for all layers
-			layer->parent->rTable->resetRandomIndex();
+			layer->parent->rTable->setRandomIndex(getRandomStart(page));
 		first = false;
 
 		// Continue to the next layer if the current page is outside of the layers map boundaries.
@@ -249,7 +250,9 @@ std::vector<GrassLoader::PreparedGrass> GrassLoader::calculateGrass(const PageIn
 		//there's no need to use a dynamic sized array since a maximum size is known.
 		std::unique_ptr<float[]> positionStorage(new float[grassCount*4]);
 		float *position = positionStorage.get();
-		if (layer->densityMap){
+		if (layer->densityFunction){
+			grassCount = layer->_populateGrassList_Function(page, position, grassCount);
+		} else if (layer->densityMap){
 			if (layer->densityMap->getFilter() == MAPFILTER_NONE)
 				grassCount = layer->_populateGrassList_UnfilteredDM(page, position, grassCount);
 			else if (layer->densityMap->getFilter() == MAPFILTER_BILINEAR)
@@ -282,6 +285,18 @@ std::vector<GrassLoader::PreparedGrass> GrassLoader::calculateGrass(const PageIn
 		//The position list is released automatically (positionStorage)
 	}
 	return layers;
+}
+
+unsigned long GrassLoader::getRandomStart(const PageInfo &page) const
+{
+	if (randomSeed == 0)
+		return 0;
+
+	const auto x = static_cast<uint32>(static_cast<int32>(std::floor(page.centerPoint.x)));
+	const auto z = static_cast<uint32>(static_cast<int32>(std::floor(page.centerPoint.z)));
+	uint32 hash = randomSeed ^ (x * 73856093u) ^ (z * 19349663u);
+	hash = (hash ^ (hash >> 13)) * 1274126177u;
+	return hash ^ (hash >> 16);
 }
 
 /// The rest keeps its place
@@ -1013,6 +1028,36 @@ unsigned int GrassLayer::_populateGrassList_BilinearDM(PageInfo page, float *pos
 
 	grassCount = (posPtr - posBuff) / 4;
 	return grassCount;
+}
+
+unsigned int GrassLayer::_populateGrassList_Function(const PageInfo &page, float *posBuff, unsigned int grassCount)
+{
+	const Real min = minY ? minY : Math::NEG_INFINITY;
+	const Real max = maxY ? maxY : Math::POS_INFINITY;
+	float *posPtr = posBuff;
+	for (unsigned int i = 0; i < grassCount; ++i)
+	{
+		//Always take five random numbers, so the rest stays where it is when the density changes
+		const float x = parent->rTable->getRangeRandom((float)page.bounds.left, (float)page.bounds.right);
+		const float z = parent->rTable->getRangeRandom((float)page.bounds.top, (float)page.bounds.bottom);
+		const float threshold = parent->rTable->getUnitRandom();
+		const float size = parent->rTable->getUnitRandom();
+		const float rotation = parent->rTable->getRangeRandom(0, (float)Math::TWO_PI);
+		if (threshold >= densityFunction(x, z))
+			continue;
+
+		if (minY || maxY)
+		{
+			const Real y = parent->heightFunction(x, z, parent->heightFunctionUserData);
+			if (y < min || y > max)
+				continue;
+		}
+		*posPtr++ = x;
+		*posPtr++ = z;
+		*posPtr++ = size;
+		*posPtr++ = rotation;
+	}
+	return static_cast<unsigned int>((posPtr - posBuff) / 4);
 }
 
 void GrassLayer::setColorMap(const String &mapFile, MapChannel channel)

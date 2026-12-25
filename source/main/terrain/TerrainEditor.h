@@ -34,6 +34,7 @@ namespace RoR {
 
 // The tools aren't included: their headers declare `Ogre::Terrain`, ambiguous with `RoR::Terrain` in many files
 class TerrainEditHistory;
+class TerrainGrassPainter;
 class TerrainObjectPlacer;
 class TerrainPainter;
 class TerrainRiverBuilder;
@@ -48,7 +49,7 @@ struct TerrainPackage;
 struct TObjTreeInstance;
 
 /// Rails: single pieces. Railway: laid like a road, with the same tool
-enum class TerrainEditorMode { SELECT, SHAPE, RIVER, PAINT, OBJECTS, VEHICLES, RAILS, TREES, ROADS, RAILWAY };
+enum class TerrainEditorMode { SELECT, SHAPE, RIVER, PAINT, OBJECTS, VEHICLES, RAILS, TREES, GRASS, ROADS, RAILWAY };
 
 /// For `TerrainEditor::CreateFlatMap()`
 struct NewMapRequest
@@ -111,7 +112,7 @@ public:
 };
 
 /// Minimalist editor mode; orig. code by Ulteq/2016
-/// * Tools for terrain shape, textures, objects, vehicles, rails, trees and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
+/// * Tools for terrain shape, textures, objects, vehicles, rails, trees, grass and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
 /// * Enter/Exit from/to simulation by Ctrl+Y (see EV_COMMON_TOGGLE_TERRAIN_EDITOR)
 /// * Select object, vehicle, tree, road or river by left mouse button, or an object by Enter key (closest to avatar)
 /// * Rotate/move selected object with keys
@@ -173,6 +174,7 @@ public:
     TerrainPainter& GetPainter() { return *m_painter; }
     TerrainObjectPlacer& GetPlacer() { return *m_placer; }
     TerrainTreePainter& GetTreePainter() { return *m_tree_painter; }
+    TerrainGrassPainter& GetGrassPainter() { return *m_grass_painter; }
     TerrainRoadBuilder& GetRoadBuilder() { return *m_road_builder; }
     TerrainRiverBuilder& GetRiverBuilder() { return *m_river_builder; }
     bool GetCursor(Ogre::Vector3& out_position) const; //!< Terrain point under the mouse
@@ -224,6 +226,7 @@ private:
     std::unique_ptr<TerrainPainter>      m_painter;
     std::unique_ptr<TerrainObjectPlacer> m_placer;
     std::unique_ptr<TerrainTreePainter>  m_tree_painter;
+    std::unique_ptr<TerrainGrassPainter> m_grass_painter;
     std::unique_ptr<TerrainRoadBuilder>  m_road_builder;
     std::unique_ptr<TerrainRiverBuilder> m_river_builder;
 

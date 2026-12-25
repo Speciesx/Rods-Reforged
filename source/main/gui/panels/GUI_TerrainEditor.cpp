@@ -39,6 +39,7 @@
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
+#include "TerrainGrassPainter.h"
 #include "Terrn2FileFormat.h"
 #include "Wavefield.h"
 
@@ -249,6 +250,7 @@ void TerrainEditorPanel::Draw()
     case TerrainEditorMode::RAILS:   this->DrawRailWindow(); break;
     case TerrainEditorMode::RAILWAY: this->DrawRailwayWindow(); this->DrawRoadProfile(); break;
     case TerrainEditorMode::TREES:   this->DrawTreeWindow(); break;
+    case TerrainEditorMode::GRASS:   this->DrawGrassWindow(); break;
     default:                         this->DrawSelectWindow(); break;
     }
 
@@ -329,6 +331,8 @@ void TerrainEditorPanel::DrawToolbar()
         editor->SetMode(m_prefers_railway ? TerrainEditorMode::RAILWAY : TerrainEditorMode::RAILS);
     if (Toggle(_LC("TerrainEditor", "Trees"), mode == TerrainEditorMode::TREES, size))
         editor->SetMode(TerrainEditorMode::TREES);
+    if (Toggle(_LC("TerrainEditor", "Grass"), mode == TerrainEditorMode::GRASS, size))
+        editor->SetMode(TerrainEditorMode::GRASS);
     if (Toggle(_LC("TerrainEditor", "Select"), mode == TerrainEditorMode::SELECT, size))
         editor->SetMode(TerrainEditorMode::SELECT);
 
@@ -1621,6 +1625,85 @@ void TerrainEditorPanel::DrawTreeWindow()
     this->EndWindow();
 }
 
+void TerrainEditorPanel::DrawGrassWindow()
+{
+    TerrainGrassPainter& painter = GetEditor()->GetGrassPainter();
+    const float em = ImGui::GetFontSize();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Brush: grass"), 1.f, 20.f, /*from_right:*/true))
+    {
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        if (Toggle(_LC("TerrainEditor", "Sow"), !painter.erase, half))
+            painter.erase = false;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Mow"), painter.erase, half))
+            painter.erase = true;
+
+        if (App::gfx_vegetation_mode->getEnum<GfxVegetation>() == GfxVegetation::NONE)
+        {
+            ImGui::TextWrapped("%s", _LC("TerrainEditor", "Vegetation is switched off in the settings, grass is invisible."));
+        }
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Species (several possible)"));
+        std::vector<TerrainGrassPainter::GrassType>& types = painter.GetTypes();
+        const float row_height = em * 4.6f + ImGui::GetStyle().ItemSpacing.y; // See `Card()`
+        ImGui::BeginChild("##grass", ImVec2(0.f, row_height * 4.f));
+        const float width = ColumnWidth(3);
+        TerrainGrassPainter::GrassType const* first = nullptr;
+        for (size_t i = 0; i < types.size(); i++)
+        {
+            TerrainGrassPainter::GrassType& type = types[i];
+            if (i % 3 != 0)
+                ImGui::SameLine();
+            Ogre::TexturePtr preview;
+            if (!type.preview.empty() && ImGui::IsRectVisible(ImVec2(width, em * 4.6f)))
+                preview = m_thumbnails.GetPicture(type.preview);
+            if (this->Card(type.def.material_name, type.label, preview, type.selected, width, em * 3.2f))
+                type.selected = !type.selected;
+            if (type.selected && first == nullptr)
+                first = &type;
+        }
+        ImGui::EndChild();
+
+        this->DrawBrushSettings(nullptr);
+        PercentSlider(_LC("TerrainEditor", "Density"), "##density", painter.density, 5.f);
+
+        // The grass is built again, so not on each step of the slider
+        if (!m_is_grass_look_dragged && first != nullptr)
+        {
+            m_grass_height = first->height;
+            m_grass_wind = first->wind;
+        }
+        float height = m_grass_height * 100.f, wind = m_grass_wind * 100.f;
+        bool is_finished = Slider(_LC("TerrainEditor", "Height, on the whole map"), "##height", height,
+            TerrainGrassPainter::FACTOR_MIN * 100.f, TerrainGrassPainter::FACTOR_MAX * 100.f, "%.0f %%");
+        m_is_grass_look_dragged = ImGui::IsItemActive();
+        is_finished |= Slider(_LC("TerrainEditor", "Wind, on the whole map"), "##wind", wind, 0.f, TerrainGrassPainter::WIND_MAX * 100.f, "%.0f %%");
+        m_is_grass_look_dragged |= ImGui::IsItemActive();
+        m_grass_height = Ogre::Math::Clamp(height / 100.f, TerrainGrassPainter::FACTOR_MIN, TerrainGrassPainter::FACTOR_MAX);
+        m_grass_wind = Ogre::Math::Clamp(wind / 100.f, 0.f, TerrainGrassPainter::WIND_MAX);
+        if (is_finished) { painter.SetLook(m_grass_height, m_grass_wind); }
+
+        if (painter.erase)
+        {
+            ImGui::Checkbox(_LC("TerrainEditor", "Mow only the selected species"), &painter.only_selected);
+        }
+        else
+        {
+            ImGui::Checkbox(_LC("TerrainEditor", "Not under buildings and objects"), &painter.avoid_objects);
+            ImGui::Checkbox(_LC("TerrainEditor", "Only on suitable ground"), &painter.only_suitable);
+        }
+        if (painter.HasNothingGrown())
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, COLOR_UNSAVED);
+            ImGui::TextWrapped("%s", painter.only_suitable
+                ? _LC("TerrainEditor", "Nothing grew there: this species needs another ground. Reed grows only near water.")
+                : _LC("TerrainEditor", "Nothing grew there: the place is too steep, under water or built over."));
+            ImGui::PopStyleColor();
+        }
+        ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Roads and railways always stay free"));
+    }
+    this->EndWindow();
+}
+
 void TerrainEditorPanel::DrawSelectWindow()
 {
     TerrainEditor* editor = GetEditor();
@@ -1860,7 +1943,7 @@ void TerrainEditorPanel::DrawSaveDialog()
     ImGui::NextColumn();
     ImGui::TextDisabled("%s", !editor->GetPainter().GetUnsavedMaps().empty() ? changed.c_str() : unchanged.c_str());
     ImGui::NextColumn();
-    ImGui::BulletText("%s", _LC("TerrainEditor", "Objects, vehicles, rails, trees and roads (.tobj)"));
+    ImGui::BulletText("%s", _LC("TerrainEditor", "Objects, vehicles, rails, trees, grass and roads (.tobj)"));
     ImGui::NextColumn();
     ImGui::TextDisabled("%d %s", editor->GetHistory().GetUnsavedCount(), _LC("TerrainEditor", "steps in total"));
     ImGui::Columns(1);
@@ -2151,6 +2234,11 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Shift", _LC("TerrainEditor", "remove"));
         Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
         break;
+    case TerrainEditorMode::GRASS:
+        Hint(lmb.c_str(), _LC("TerrainEditor", "sow"), true);
+        Hint("Shift", _LC("TerrainEditor", "mow"));
+        Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
+        break;
     default:
         Hint(lmb.c_str(), _LC("TerrainEditor", "select"), true);
         Hint(_LC("TerrainEditor", "Drag arrow"), _LC("TerrainEditor", "move"));
@@ -2435,7 +2523,7 @@ void TerrainEditorPanel::DrawCursorOutline()
         return;
     if (mode == TerrainEditorMode::RIVER && editor->GetRiverBuilder().IsMouseOnPoint())
         return;
-    const bool uses_brush = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::TREES;
+    const bool uses_brush = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::TREES || mode == TerrainEditorMode::GRASS;
     const float radius = uses_brush ? editor->GetBrush().radius : 2.f;
     const bool square = uses_brush && editor->GetBrush().shape == TerrainBrushShape::SQUARE;
 

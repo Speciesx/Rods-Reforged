@@ -35,6 +35,7 @@ public:
 	~RandomTable();
 
 	void resetRandomIndex();
+	void setRandomIndex(unsigned long index); //!< Where to go on, wraps around
 	float getUnitRandom();
 	float getRangeRandom(float start, float end);
 
@@ -95,6 +96,11 @@ inline RandomTable::~RandomTable()
 inline void RandomTable::resetRandomIndex()
 {
 	customRandomIndex = 0;
+}
+
+inline void RandomTable::setRandomIndex(unsigned long index)
+{
+	customRandomIndex = index % tableSize;
 }
 
 inline float RandomTable::getUnitRandom()

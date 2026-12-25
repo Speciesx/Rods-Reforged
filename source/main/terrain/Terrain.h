@@ -98,6 +98,7 @@ public:
     float                   GetWaterHeightAt(Ogre::Vector3 const& position); //!< With the waves. `RiverCourse::NO_WATER`, far below everything, if there is none
     float                   GetStillWaterHeightAt(Ogre::Vector3 const& position); //!< Same without the waves
     bool                    IsUnderWater(Ogre::Vector3 const& position);
+    float                   GetWaterDepthAt(float x, float z); //!< Above the ground, negative if it's dry. As the map has it, also if the water is switched off in the settings
     Ogre::Vector3           GetCurrentAt(Ogre::Vector3 const& position) const; //!< Of a river, meters per second
     Ogre::Vector3           GetWaterVelocityAt(Ogre::Vector3 const& position); //!< The current, or how the waves move the water
     /// @}

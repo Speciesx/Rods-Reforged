@@ -170,3 +170,195 @@ material seaweed
 		}
 	}
 }
+
+// Grass brush of the terrain editor
+
+material reforged_grass_lawn
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_lawn.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_meadow
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_meadow.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_flowers
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_flowers.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_steppe
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_steppe.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_reed
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_reed.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_wheat
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_wheat.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_marram
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_marram.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_sedge
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_sedge.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_pampas
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_pampas.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}
+
+material reforged_grass_frost
+{
+	receive_shadows off
+	technique
+	{
+		pass
+		{
+			cull_hardware none
+
+			alpha_rejection greater 128
+			texture_unit
+			{
+				texture reforged_grass_frost.dds
+				sampler_ref GrassSampler
+			}
+		}
+	}
+}

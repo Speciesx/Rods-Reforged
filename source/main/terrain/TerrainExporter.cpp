@@ -593,7 +593,10 @@ void PackageCollector::CollectObjects()
         for (TObjGrass const& grass : tobj->grass)
         {
             m_context = { PACKAGE_OBJECTS, grass.material_name, "" };
-            this->AddMaterial(grass.material_name);
+            if (TerrainGrass::IsPicture(grass.material_name))
+                this->AddFile(grass.material_name);
+            else
+                this->AddMaterial(grass.material_name);
         }
     }
 

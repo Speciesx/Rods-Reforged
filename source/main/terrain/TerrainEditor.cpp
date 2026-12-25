@@ -47,6 +47,7 @@
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
 #include "TerrainTreePainter.h"
+#include "TerrainGrassPainter.h"
 #include "Terrn2FileFormat.h"
 #include "TObjFileFormat.h"
 #include "PlatformUtils.h"
@@ -68,6 +69,7 @@ TerrainEditor::TerrainEditor():
     m_sculptor = std::make_unique<TerrainSculptor>(*m_history, *m_brush);
     m_painter = std::make_unique<TerrainPainter>(*m_history, *m_brush);
     m_tree_painter = std::make_unique<TerrainTreePainter>(*m_history, *m_brush);
+    m_grass_painter = std::make_unique<TerrainGrassPainter>(*m_history, *m_brush, *m_painter);
     m_placer = std::make_unique<TerrainObjectPlacer>(*m_history, *m_brush, *m_tree_painter);
     m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
     m_river_builder = std::make_unique<TerrainRiverBuilder>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_tree_painter);
@@ -259,6 +261,7 @@ static void RememberRecentTerrain(CacheEntryPtr const& entry)
 void TerrainEditor::Enter()
 {
     m_placer->LoadNewContent();
+    m_grass_painter->RefreshTypes();
     m_placer->GetObjectNames(); // Takes a moment, better now than on the first use
     m_river_builder->Load(App::GetGameContext()->GetTerrain()->getTerrainFileResourceGroup());
     m_is_camera_switched = App::GetCameraManager()->StartFreeCamera();
@@ -328,6 +331,7 @@ TerrainTool* TerrainEditor::GetActiveTool() const
     case TerrainEditorMode::VEHICLES:
     case TerrainEditorMode::RAILS:   return m_placer.get();
     case TerrainEditorMode::TREES:   return m_tree_painter.get();
+    case TerrainEditorMode::GRASS:   return m_grass_painter.get();
     case TerrainEditorMode::ROADS:
     case TerrainEditorMode::RAILWAY: return m_road_builder.get();
     default:                         return nullptr;
@@ -941,14 +945,14 @@ bool TerrainEditor::SaveIntoResourceGroup(std::string const& resource_group, std
         m_is_water_unsaved = false;
     }
 
-    if (!this->WriteEditsToTobjFiles(resource_group) || !m_river_builder->Save(resource_group, terrn2_filename))
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    if (!objects->GetGrass().Save(resource_group) || !this->WriteEditsToTobjFiles(resource_group) || !m_river_builder->Save(resource_group, terrn2_filename))
         return false;
 
     // The .tobj file for new content must be listed in the .terrn2
-    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     TObjDocumentPtr editor_tobj = objects->GetTobjCache()[objects->GetEditorTobjIndex()];
     if ((!editor_tobj->objects.empty() || !editor_tobj->tree_instances.empty() || !editor_tobj->proc_objects.empty()
-            || !editor_tobj->vehicles.empty())
+            || !editor_tobj->vehicles.empty() || !editor_tobj->grass.empty())
         && !RegisterTObjFile(resource_group, terrn2_filename, editor_tobj->document_name))
     {
         return false;
@@ -1052,6 +1056,9 @@ bool TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
     for (TObjDocumentPtr const& tobj : objects->GetTobjCache())
     {
         tobj->tree_instances.clear();
+        tobj->grass.erase(std::remove_if(tobj->grass.begin(), tobj->grass.end(),
+            [objects](TObjGrass const& grass) { return TerrainGrass::IsPainted(grass) && objects->GetGrass().GetFields().count(grass.material_name) != 0; }),
+            tobj->grass.end());
         tobj->proc_objects.erase(std::remove_if(tobj->proc_objects.begin(), tobj->proc_objects.end(),
             [&is_on_terrain](ProceduralObjectPtr const& road) { return road->getNumPoints() < 2 && !is_on_terrain(road); }),
             tobj->proc_objects.end());
@@ -1071,6 +1078,10 @@ bool TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
     for (auto const& tree : objects->GetPaintedTrees())
     {
         editor_tobj->tree_instances.push_back(tree.second.def);
+    }
+    for (TObjGrass const& grass : objects->GetGrass().GetLines())
+    {
+        editor_tobj->grass.push_back(grass);
     }
 
     bool saved = true;

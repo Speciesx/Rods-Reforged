@@ -62,6 +62,8 @@ public:
     /// Texture names of the terrain, empty if the terrain has a custom material
     std::vector<std::string> GetLayerNames() const;
 
+    int GetLayerAt(float x, float z) const; //!< The one which is seen there, -1 outside of the terrain
+
     /// Grounds of the game which the map doesn't have yet, empty if there is no room for more
     std::vector<GameGround> GetMissingGrounds() const;
     bool IsFull() const; //!< Physically based, but without room for more

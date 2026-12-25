@@ -40,6 +40,7 @@ public:
     Ogre::TexturePtr GetMesh(std::string const& mesh_name);        //!< An upright mesh, like the trees
     Ogre::TexturePtr GetPreview(std::string const& preview_filename); //!< The preview image from the mod cache
     Ogre::TexturePtr GetSwatch(std::string const& texture_name);   //!< Small copy without alpha, for the texture layers
+    Ogre::TexturePtr GetPicture(std::string const& texture_name);  //!< Small copy of an image, with the background of a card where it's transparent
     void NewFrame() { m_can_render = true; }
     void Clear();
 
@@ -48,6 +49,7 @@ private:
     Ogre::TexturePtr Cached(std::string const& key, Maker const& make);
     Ogre::TexturePtr Render(std::string const& mesh_name, std::string const& resource_group, Ogre::Vector3 const& scale, float pitch);
     Ogre::TexturePtr LoadSwatch(std::string const& texture_name);
+    Ogre::TexturePtr LoadPicture(std::string const& texture_name);
 
     std::map<std::string, Ogre::TexturePtr> m_textures;
     bool m_can_render = true;

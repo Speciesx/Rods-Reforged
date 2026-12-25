@@ -80,7 +80,8 @@ inline float getTerrainHeight(Real x, Real z, void* unused = 0)
 }
 
 TerrainObjectManager::TerrainObjectManager(Terrain* terrainManager) :
-    terrainManager(terrainManager)
+    terrainManager(terrainManager),
+    m_painted_grass(*this)
 {
     m_terrn2_grouping_node = App::GetGfxScene()->GetSceneManager()->getRootSceneNode()->createChildSceneNode(fmt::format("Terrain: {}", terrainManager->GetDef()->name));
 
@@ -230,24 +231,25 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
         }
     }
 
-    // Section 'grass' / 'grass2'
+    // Section 'grass' / 'grass2': first those sown with the terrain editor
+    for (TObjGrass const& grass : tobj->grass)
+    {
+        if (TerrainGrass::IsPainted(grass)) { m_painted_grass.Load(grass); }
+    }
     if (App::gfx_vegetation_mode->getEnum<GfxVegetation>() != GfxVegetation::NONE)
     {
-        for (TObjGrass grass : tobj->grass)
+        for (TObjGrass const& grass : tobj->grass)
         {
+            if (TerrainGrass::IsPainted(grass))
+                continue;
+
             try
             {
                 // NOTE: OGRE scenenodes must be globally unique, that's why the repetitive TOBJ name.
                 Ogre::SceneNode* grass_grouping_node = this->getGroupingSceneNode()->createChildSceneNode(
                     fmt::format("Paged Grass ({}, line {})", tobj->document_name, grass.origin_tobj_line_number));
 
-                this->ProcessGrass(
-                    grass.sway_speed, grass.sway_length, grass.sway_distrib, grass.density,
-                    grass.min_x, grass.min_y, grass.min_h,
-                    grass.max_x, grass.max_y, grass.max_h,
-                    grass.material_name, grass.color_map_filename, grass.density_map_filename,
-                    grass.fadetech, grass.technique, grass.range, mapsizex, mapsizez,
-                    grass_grouping_node);
+                this->CreateGrass(grass, grass_grouping_node);
             }
             catch (...)
             {
@@ -485,72 +487,94 @@ void TerrainObjectManager::AddMapTreeCollision(MapTree& tree)
         Quaternion(tree.yaw, Vector3::UNIT_Y), Vector3(tree.scale, tree.scale, tree.scale), nullptr, &tree.collision_tris);
 }
 
-void TerrainObjectManager::ProcessGrass(
-        float SwaySpeed, float SwayLength, float SwayDistribution, float Density,
-        float minx, float miny, float minH, float maxx, float maxy, float maxH,
-        char* grassmat, char* colorMapFilename, char* densityMapFilename,
-        Forests::FadeTechnique fadetech, Forests::GrassTechnique techn,
-        int range, int mapsizex, int mapsizez,
-        Ogre::SceneNode* pagedGroupingNode)
+/// A grass material which is just the name of an image; clipped at its transparent parts
+static void EnsurePictureMaterial(std::string const& filename)
 {
+    Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();
+    if (!TerrainGrass::IsPicture(filename) || !resources.resourceExistsInAnyGroup(filename)
+        || MaterialManager::getSingleton().getByName(filename, ResourceGroupManager::AUTODETECT_RESOURCE_GROUP_NAME))
+        return;
 
-    //Initialize the PagedGeometry engine
-    try
+    MaterialPtr material = MaterialManager::getSingleton().create(filename, resources.findGroupContainingResource(filename)); // Unloaded together
+    Pass* pass = material->getTechnique(0)->getPass(0);
+    pass->setCullingMode(CULL_NONE);
+    pass->setAlphaRejectSettings(CMPF_GREATER, 128);
+    pass->createTextureUnitState(filename);
+}
+
+PagedGeometry* TerrainObjectManager::CreateGrass(TObjGrass const& grass, Ogre::SceneNode* grouping_node, std::function<float(float x, float z)> density)
+{
+    static const Real PAGE_SIZE = 30.f;
+
+    EnsurePictureMaterial(grass.material_name);
+    std::unique_ptr<PagedGeometry> geometry(new PagedGeometry(App::GetCameraManager()->GetCamera(), PAGE_SIZE, grouping_node));
+    //Set up LODs
+    geometry->addDetailLevel<GrassPage>(grass.range * terrainManager->getPagedDetailFactor()
+        * Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f)); // original value: 80; gfx_lod_range
+
+    //Set up a GrassLoader for easy use
+    std::unique_ptr<GrassLoader> loader(new GrassLoader(geometry.get()));
+    loader->setHeightFunction(&getTerrainHeight);
+    loader->setExclusionFunction([this](float x, float z, float radius) { return m_road_footprint.Covers(x, z, radius); });
+
+    // render grass at first
+    loader->setRenderQueueGroup(RENDER_QUEUE_MAIN-1);
+
+    GrassLayer* layer = loader->addLayer(grass.material_name);
+    layer->setHeightRange(grass.min_h, grass.max_h);
+    layer->setLightingEnabled(true);
+
+    layer->setAnimationEnabled(grass.sway_speed > 0);
+    layer->setSwaySpeed(grass.sway_speed);
+    layer->setSwayLength(grass.sway_length);
+    layer->setSwayDistribution(grass.sway_distrib);
+
+    layer->setDensity(grass.density * terrainManager->getPagedDetailFactor());
+    layer->setRenderTechnique(grass.technique);
+
+    const Vector3 map_size = terrainManager->getMaxTerrainSize();
+    layer->setMapBounds(TBounds(0, 0, static_cast<int>(map_size.x), static_cast<int>(map_size.z)));
+
+    if (strcmp(grass.color_map_filename, "none") != 0)
     {
-        PagedGeometry *grass = new PagedGeometry(App::GetCameraManager()->GetCamera(), 30, pagedGroupingNode);
-        //Set up LODs
-
-        grass->addDetailLevel<GrassPage>(range * terrainManager->getPagedDetailFactor()
-            * Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f)); // original value: 80; gfx_lod_range
-
-        //Set up a GrassLoader for easy use
-        GrassLoader *grassLoader = new GrassLoader(grass);
-        grass->setPageLoader(grassLoader);
-        grassLoader->setHeightFunction(&getTerrainHeight);
-        grassLoader->setExclusionFunction([this](float x, float z, float radius) { return m_road_footprint.Covers(x, z, radius); });
-
-        // render grass at first
-        grassLoader->setRenderQueueGroup(RENDER_QUEUE_MAIN-1);
-
-        GrassLayer* grassLayer = grassLoader->addLayer(grassmat);
-        grassLayer->setHeightRange(minH, maxH);
-        grassLayer->setLightingEnabled(true);
-
-        grassLayer->setAnimationEnabled((SwaySpeed>0));
-        grassLayer->setSwaySpeed(SwaySpeed);
-        grassLayer->setSwayLength(SwayLength);
-        grassLayer->setSwayDistribution(SwayDistribution);
-
-        grassLayer->setDensity(Density * terrainManager->getPagedDetailFactor());
-        grassLayer->setRenderTechnique(techn);
-
-        grassLayer->setMapBounds(TBounds(0, 0, mapsizex, mapsizez));
-
-        if (strcmp(colorMapFilename,"none") != 0)
-        {
-            grassLayer->setColorMap(colorMapFilename);
-            grassLayer->setColorMapFilter(MAPFILTER_BILINEAR);
-        }
-
-        if (strcmp(densityMapFilename,"none") != 0)
-        {
-            grassLayer->setDensityMap(densityMapFilename);
-            grassLayer->setDensityMapFilter(MAPFILTER_BILINEAR);
-        }
-
-        grassLayer->setMinimumSize(minx, miny);
-        grassLayer->setMaximumSize(maxx, maxy);
-
-        grassLayer->setFadeTechnique(fadetech);
-
-        m_paged_geometry.push_back(grass);
-        m_map_vegetation.push_back(grass);
-    } 
-    catch(...)
-    {
-        LOG("error loading grass!");
+        layer->setColorMap(grass.color_map_filename);
+        layer->setColorMapFilter(MAPFILTER_BILINEAR);
     }
 
+    if (density)
+    {
+        layer->setDensityFunction(density);
+        loader->setRandomSeed(static_cast<unsigned int>(std::hash<std::string>()(grass.material_name)) | 1u);
+    }
+    else if (strcmp(grass.density_map_filename, "none") != 0)
+    {
+        layer->setDensityMap(grass.density_map_filename);
+        layer->setDensityMapFilter(MAPFILTER_BILINEAR);
+    }
+
+    layer->setMinimumSize(grass.min_x, grass.min_y);
+    layer->setMaximumSize(grass.max_x, grass.max_y);
+
+    layer->setFadeTechnique(grass.fadetech);
+
+    geometry->setPageLoader(loader.release());
+    m_paged_geometry.push_back(geometry.get());
+    m_map_vegetation.push_back(geometry.get());
+    return geometry.release();
+}
+
+void TerrainObjectManager::DestroyGrass(PagedGeometry* grass)
+{
+    for (std::vector<PagedGeometry*>* list : { &m_paged_geometry, &m_map_vegetation })
+    {
+        list->erase(std::remove(list->begin(), list->end(), grass), list->end());
+    }
+    Ogre::SceneNode* node = grass->getSceneNode();
+    PageLoader* loader = grass->getPageLoader();
+    grass->reloadGeometry(); // Unloads the pages with their meshes; also waits for the thread which may be preparing one
+    delete grass;
+    delete loader;
+    App::GetGfxScene()->GetSceneManager()->destroySceneNode(node);
 }
 
 void TerrainObjectManager::ProcessPredefinedActor(int tobj_cache_id, const std::string& name, const Ogre::Vector3 position, const Ogre::Vector3 rotation, const TObjSpecialObject type)
@@ -1556,6 +1580,7 @@ bool TerrainObjectManager::UpdateTerrainObjects(float dt)
 
     this->UpdateRailTracks(dt);
     this->UpdateRoads(dt);
+    m_painted_grass.Update(dt);
 
     for (auto geom : m_paged_geometry)
     {

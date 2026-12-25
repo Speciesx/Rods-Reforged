@@ -378,6 +378,12 @@ void TerrainPainter::WriteMaps(std::vector<MapEdit> const& edits, std::vector<fl
 
 void TerrainPainter::PickLayer(Ogre::Vector3 const& position)
 {
+    const int found = this->GetLayerAt(position.x, position.z);
+    if (found != -1) { layer = found; }
+}
+
+int TerrainPainter::GetLayerAt(float x, float z) const
+{
     Ogre::TerrainGroup* group = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
     Ogre::TerrainGroup::TerrainIterator itor = group->getTerrainIterator();
     while (itor.hasMoreElements())
@@ -387,22 +393,21 @@ void TerrainPainter::PickLayer(Ogre::Vector3 const& position)
             continue;
 
         const float half = page->getWorldSize() * 0.5f;
-        const float u = (position.x - page->getPosition().x + half) / page->getWorldSize();
-        const float v = (position.z - page->getPosition().z + half) / page->getWorldSize();
+        const float u = (x - page->getPosition().x + half) / page->getWorldSize();
+        const float v = (z - page->getPosition().z + half) / page->getWorldSize();
         if (u < 0.f || v < 0.f || u >= 1.f || v >= 1.f)
             continue;
 
         const int size = page->getLayerBlendMapSize();
-        layer = 0;
         for (int i = page->getLayerCount() - 1; i > 0; i--)
         {
             if (page->getLayerBlendMap(static_cast<Ogre::uint8>(i))->getBlendValue(
                     static_cast<Ogre::uint32>(u * size), static_cast<Ogre::uint32>(v * size)) > 0.5f)
             {
-                layer = i;
-                break;
+                return i;
             }
         }
-        return;
+        return 0;
     }
+    return -1;
 }

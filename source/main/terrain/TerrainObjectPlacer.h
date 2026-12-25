@@ -83,7 +83,10 @@ public:
     static const char* const BUILDINGS_FOLDER; //!< In 'editor_content'; the names of buildings often don't tell what they are
     static const char* const TREES_FOLDER;  //!< In 'editor_content'; species of the tree brush
     static const char* const BUSHES_FOLDER; //!< Same, listed separately
-    /// The .odef files in a subfolder of 'editor_content' (also in its subfolders and .zip files), without extension, sorted
+    static const char* const GRASS_FOLDER;  //!< In 'editor_content'; pictures for the grass brush
+    /// Files in a subfolder of 'editor_content' (also in its subfolders and .zip files), sorted
+    static std::vector<std::string> GetOwnFiles(std::string const& folder, std::string const& pattern);
+    /// The .odef files there, without extension
     static std::vector<std::string> GetOwnObjectNames(std::string const& folder);
 
     void Delete(TerrainEditorObjectID_t id); //!< Undoable

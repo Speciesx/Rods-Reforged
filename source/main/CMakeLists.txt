@@ -257,6 +257,8 @@ set(SOURCE_FILES
         terrain/TerrainExporter.{h,cpp}
         terrain/TerrainPicker.{h,cpp}
         terrain/TerrainTreePainter.{h,cpp}
+        terrain/TerrainGrass.{h,cpp}
+        terrain/TerrainGrassPainter.{h,cpp}
         terrain/TerrainPageGrid.h
         terrain/TerrainRiverBuilder.{h,cpp}
         terrain/TerrainRoadBuilder.{h,cpp}

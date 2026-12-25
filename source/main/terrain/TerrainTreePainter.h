@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "RoadFootprint.h"
 #include "TerrainEditorTool.h"
 #include "TerrainRoadBuilder.h"
 #include "TObjFileFormat.h"
@@ -72,6 +73,9 @@ public:
     void DeleteTreesWhere(std::function<bool(float x, float z)> const& is_wanted); //!< Undoable
     std::string GetTreeName(std::string const& mesh); //!< As in the species list
     /// @}
+
+    /// Houses and other objects near a place, where no plants belong. Without models of whole towns or landscapes
+    static RoadFootprint GetObjectFootprint(Ogre::Vector3 const& center, float radius);
 
     /// Tree meshes used by the terrain, those in 'editor_content' (folders 'Trees' and 'Bushes') and those shipped with the game; trees first, sorted by name
     std::vector<TreeType>& GetTreeTypes();
