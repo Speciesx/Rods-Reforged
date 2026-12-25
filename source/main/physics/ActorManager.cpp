@@ -1345,7 +1345,11 @@ void ActorManager::UpdateActors(ActorPtr player_actor)
             }
             if (actor->ar_state == ActorState::LOCAL_SLEEPING)
             {
-                actor->ar_engine->UpdateEngine(dt, 1);
+                // Same steps as with physics: the RPM would jump up and down with a step as long as the frame
+                for (int i = 0; i < m_physics_steps; i++)
+                {
+                    actor->ar_engine->UpdateEngine(PHYSICS_DT, i == 0);
+                }
             }
             actor->ar_engine->UpdateEngineAudio();
         }
