@@ -221,6 +221,20 @@ float TerrainGeometryManager::getHeightAtTerrainPosition(Real x, Real y)
     return (-normal.x * x - normal.y * y - d) / normal.z;
 }
 
+TerrainHeightGrid TerrainGeometryManager::GetHeightGrid() const
+{
+    TerrainHeightGrid grid;
+    if (!m_spec->is_flat && !mIsFlat)
+    {
+        grid.heights = mHeightData;
+        grid.size = mSize;
+        grid.spacing = mScale;
+        grid.first_x = mPos.x + mBase;
+        grid.first_z = mPos.z - mBase;
+    }
+    return grid;
+}
+
 float TerrainGeometryManager::getHeightAt(float x, float z)
 {
     if (m_spec->is_flat)

@@ -27,6 +27,10 @@ http://www.gnu.org/copyleft/lesser.txt.
 #include "RttManager.h"
 
 #include "Hydrax.h"
+#include "CameraCulling.h"
+
+#include <algorithm>
+#include <cmath>
 
 #define _def_Hydrax_Reflection_Rtt_Name        "HydraxReflectionMap"
 #define _def_Hydrax_Refraction_Rtt_Name        "HydraxRefractionMap"
@@ -38,7 +42,7 @@ http://www.gnu.org/copyleft/lesser.txt.
 namespace Hydrax
 {
 	/// RoR: without the clip plane, everything on the shore would be drawn, too. This leaves out what lies completely above it.
-	class RttManager::BelowWaterCulling : public Ogre::Frustum
+	class RttManager::BelowWaterCulling : public RoR::CameraCulling
 	{
 	public:
 		void begin(Hydrax* h)
@@ -46,32 +50,72 @@ namespace Hydrax
 			if (h->_isCurrentFrameUnderwater())
 				return;
 
-			mCamera = h->getCamera();
 			mMaxHeight = h->getPosition().y + h->getPlanesError();
-			mCamera->setCullingFrustum(this);
-		}
-		void end()
-		{
-			if (mCamera != nullptr)
-			{
-				mCamera->setCullingFrustum(nullptr);
-				mCamera = nullptr;
-			}
+			this->Begin(h->getCamera());
 		}
 
-		bool isVisible(const Ogre::AxisAlignedBox& bound, Ogre::FrustumPlane* culledBy) const override
-		{
-			return (!bound.isFinite() || bound.getMinimum().y < mMaxHeight) && mCamera->Frustum::isVisible(bound, culledBy);
-		}
-		bool isVisible(const Ogre::Sphere& bound, Ogre::FrustumPlane* culledBy) const override { return mCamera->Frustum::isVisible(bound, culledBy); }
-		bool isVisible(const Ogre::Vector3& vert, Ogre::FrustumPlane* culledBy) const override { return mCamera->Frustum::isVisible(vert, culledBy); }
-		const Ogre::Affine3& getViewMatrix() const override { return mCamera->Frustum::getViewMatrix(); }
-		float getNearClipDistance() const override { return mCamera->Frustum::getNearClipDistance(); }
-		float getFarClipDistance() const override { return mCamera->Frustum::getFarClipDistance(); }
+	protected:
+		bool IsWanted(const Ogre::AxisAlignedBox& bound) const override { return bound.getMinimum().y < mMaxHeight; }
 
 	private:
-		Ogre::Camera* mCamera = nullptr;
 		Ogre::Real mMaxHeight = 0;
+	};
+
+	/// RoR: leaves out what can't be seen in the water, because there is land where it would be mirrored. That's most of an island.
+	class RttManager::ReflectionCulling : public RoR::CameraCulling
+	{
+	public:
+		/// Before the camera is mirrored
+		void begin(Hydrax* h)
+		{
+			mHydrax = h;
+			mPosition = h->getCamera()->getDerivedPosition();
+			mHeight = mPosition.y - h->getPosition().y;
+			const Ogre::Real MIN_HEIGHT = 1.0f; // The waves are too close to the camera
+			if (h->_isCurrentFrameUnderwater() || !h->getWaterAreaFunction() || mHeight < MIN_HEIGHT)
+				return;
+
+			// The waves shift the picture. Relative to its size, which is about one meter in a distance of one meter.
+			const Ogre::Real STEEP_WAVE = 0.5f;
+			mShift = h->getNormalDistortion() * STEEP_WAVE;
+			this->Begin(h->getCamera());
+		}
+
+	protected:
+		bool IsWanted(const Ogre::AxisAlignedBox& bound) const override
+		{
+			const Ogre::Real Water = mHydrax->getPosition().y;
+			if (bound.getMaximum().y < Water - mHydrax->getPlanesError())
+				return false;
+
+			// The way from the camera to the mirrored corner goes through the surface at this place. In between, straight lines stay straight.
+			const Ogre::Real FAR_AWAY = 1.0e6f;
+			Ogre::Vector2 AreaMin(FAR_AWAY, FAR_AWAY), AreaMax(-FAR_AWAY, -FAR_AWAY);
+			for (const Ogre::Vector3& Corner : bound.getAllCorners())
+			{
+				const Ogre::Real Above = std::max<Ogre::Real>(Corner.y - Water, 0);
+				const Ogre::Vector2 Way = Ogre::Vector2(Corner.x - mPosition.x, Corner.z - mPosition.z) * (mHeight / (mHeight + Above));
+				const Ogre::Real Distance = std::max<Ogre::Real>(Way.length(), 0.01f);
+				const Ogre::Real Shift = mShift * std::sqrt(Distance * Distance + mHeight * mHeight); // Sideways
+				const Ogre::Real Rest = mHeight - mShift * Distance;
+				const Ogre::Real Farthest = (Rest > 0.001f * mHeight) ? mHeight / Rest * (Distance + mShift * mHeight) : FAR_AWAY; // Up in the picture
+				const Ogre::Real Nearest = std::max<Ogre::Real>(mHeight * (Distance - mShift * mHeight) / (mHeight + mShift * Distance), 0); // Down
+				for (Ogre::Real Length : { Nearest, Farthest })
+				{
+					const Ogre::Vector2 Place = Ogre::Vector2(mPosition.x, mPosition.z) + Way * (Length / Distance);
+					const Ogre::Real Sideways = Shift * std::max<Ogre::Real>(Length / Distance, 1);
+					AreaMin.makeFloor(Place - Sideways);
+					AreaMax.makeCeil(Place + Sideways);
+				}
+			}
+			return mHydrax->getWaterAreaFunction()(AreaMin.x, AreaMin.y, AreaMax.x, AreaMax.y);
+		}
+
+	private:
+		Hydrax* mHydrax = nullptr;
+		Ogre::Vector3 mPosition = Ogre::Vector3::ZERO;
+		Ogre::Real mHeight = 0; ///< Above the water
+		Ogre::Real mShift = 0;
 	};
 
 	/// RoR: draws entities with the depth material. Only those in the picture get it: going through all entities of the map twice
@@ -134,6 +178,7 @@ namespace Hydrax
 		, mPlanesSceneNode(0)
 		, mReflectionDisplacementError(0.5f)
 		, mBelowWaterCulling(new BelowWaterCulling())
+		, mReflectionCulling(new ReflectionCulling())
 		, mDepthMaterials(new DepthMaterials())
 	{
 		Ogre::String RttNames[6] = 
@@ -556,6 +601,7 @@ namespace Hydrax
 		Hydrax *mHydrax = mRttManager->mHydrax;
 
 		_skipSmallEntities(evt.source);
+		mRttManager->mReflectionCulling->begin(mHydrax);
 
 		mCReflectionQueueListener.mActive = true;
 
@@ -634,6 +680,7 @@ namespace Hydrax
         mHydrax->getCamera()->disableReflection();
         mHydrax->getCamera()->disableCustomNearClipPlane();
 		mHydrax->getCamera()->setUseMinPixelSize(false);
+		mRttManager->mReflectionCulling->End();
 
 		if (mHydrax->isComponent(HYDRAX_COMPONENT_UNDERWATER))
 		{
@@ -735,7 +782,7 @@ namespace Hydrax
     {
 		Hydrax *mHydrax = mRttManager->mHydrax;
 
-		mRttManager->mBelowWaterCulling->end();
+		mRttManager->mBelowWaterCulling->End();
 
         mHydrax->getMesh()->getEntity()->setVisible(true);
 
@@ -802,7 +849,7 @@ namespace Hydrax
     {
 		Hydrax *mHydrax = mRttManager->mHydrax;
 
-		mRttManager->mBelowWaterCulling->end();
+		mRttManager->mBelowWaterCulling->End();
 
 		mRttManager->mDepthMaterials->end();
 

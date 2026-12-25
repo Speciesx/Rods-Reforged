@@ -30,6 +30,7 @@ set(SOURCE_FILES
         gfx/AdvancedScreen.h
         gfx/CaelumSkyXConverter.{h,cpp}
         gfx/CgSceneFog.h
+        gfx/CameraCulling.h
         gfx/D3D11ShaderFix.h
         gfx/FfpFragmentFix.h
         gfx/DrawCallBreakdown.{h,cpp}
@@ -248,6 +249,7 @@ set(SOURCE_FILES
         terrain/RoadFootprint.{h,cpp}
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}
+        terrain/TerrainHeightBlocks.{h,cpp}
         terrain/TerrainHeightWriter.{h,cpp}
         terrain/GroundDeformation.{h,cpp}
         terrain/TerrainSculptor.{h,cpp}

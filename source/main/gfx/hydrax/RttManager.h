@@ -246,6 +246,7 @@ namespace Hydrax
 
 	private:
 		class BelowWaterCulling;
+		class ReflectionCulling;
 		class DepthMaterials;
 
 		/** RttManager::CRefractionListener class
@@ -384,6 +385,7 @@ namespace Hydrax
 		CRefractionListener      mRefractionListener;
 		CDepthListener           mDepthListener;
 		std::unique_ptr<BelowWaterCulling> mBelowWaterCulling; ///< RoR: for the refraction and the depth
+		std::unique_ptr<ReflectionCulling> mReflectionCulling;
 		std::unique_ptr<DepthMaterials> mDepthMaterials;
 		CDepthReflectionListener mDepthReflectionListener;
 		CGPUNormalMapListener    mGPUNormalMapListener;

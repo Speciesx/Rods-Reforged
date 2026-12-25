@@ -447,6 +447,20 @@ namespace Hydrax
             return mWaveScaleFunction;
         }
 
+        typedef std::function<bool(Ogre::Real, Ogre::Real, Ogre::Real, Ogre::Real)> WaterAreaFunction;
+
+        /** Optional: is there any water in an area (smallest x and z, largest x and z)? What could only be mirrored beside
+            the water is left out of the reflection then. */
+        inline void setWaterAreaFunction(const WaterAreaFunction& Function)
+        {
+            mWaterAreaFunction = Function;
+        }
+
+        inline const WaterAreaFunction& getWaterAreaFunction() const
+        {
+            return mWaterAreaFunction;
+        }
+
 		/** Set the visibility mask of the refraction map
 		 */
 		inline void setRefractionVisibilityMask(const Ogre::uint32& Mask)
@@ -727,6 +741,7 @@ namespace Hydrax
 		/// Terrain height lookup used to flatten the waves at the shore
 		TerrainHeightFunction mTerrainHeightFunction;
 		TerrainHeightFunction mWaveScaleFunction;
+		WaterAreaFunction mWaterAreaFunction;
 
 		/// Device listener
 		DeviceListener mDeviceListener;

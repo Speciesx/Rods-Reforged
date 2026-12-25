@@ -31,6 +31,7 @@
 #include "PlatformUtils.h"
 #include "SkyXManager.h"
 #include "Terrain.h"
+#include "TerrainGeometryManager.h"
 #include "ThreadPool.h"
 
 #include "CfgFileManager.h"
@@ -103,6 +104,11 @@ void HydraxWater::InitHydrax()
     {
         RiverWater const* rivers = App::GetGameContext()->GetTerrain() ? App::GetGameContext()->GetTerrain()->GetRiverWater() : nullptr;
         return (rivers != nullptr) ? rivers->GetWaveScale(x, z) : 1.f;
+    });
+
+    mHydrax->setWaterAreaFunction([this](Ogre::Real min_x, Ogre::Real min_z, Ogre::Real max_x, Ogre::Real max_z)
+    {
+        return mHeightBlocks.ReachesBelow(min_x, min_z, max_x, max_z);
     });
 
     // Bow and stern waves: drawn on top of the Hydrax waves, the physics does not see them
@@ -615,6 +621,30 @@ void HydraxWater::NotifyHeightsEdited()
 {
     App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics fills the caches, too
     this->ClearHeightCaches();
+    const unsigned long REBUILD_DELAY = 500; // Not while the ground is being shaped
+    mHeightBlocks.Clear();
+    mHeightBlocksTime = Root::getSingleton().getTimer()->getMilliseconds() + REBUILD_DELAY;
+}
+
+void HydraxWater::UpdateHeightBlocks()
+{
+    const float level = waterHeight + mDeepMargin; // The highest waves
+    if (mHeightBlocks.IsEmpty() && Root::getSingleton().getTimer()->getMilliseconds() >= mHeightBlocksTime)
+    {
+        const TerrainHeightGrid grid = App::GetGameContext()->GetTerrain()->getGeometryManager()->GetHeightGrid();
+        if (grid.heights == nullptr)
+            return; // Flat, there is nothing to gain
+
+        App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics looks into them, too
+        mHeightBlocks.Build(grid);
+        mHeightBlocks.SetLevel(level);
+        mHeightBlocksLevel = level;
+    }
+    else if (level != mHeightBlocksLevel)
+    {
+        mHeightBlocks.SetLevel(level);
+        mHeightBlocksLevel = level;
+    }
 }
 
 float HydraxWater::CachedTerrainHeight(Terrain* terrain, int ix, int iz)
@@ -687,6 +717,14 @@ float HydraxWater::SampleTerrainHeight(float x, float z)
         return -1.0e9f; // no terrain: treat as deep water (full waves)
     }
     Terrain* const terrain_ptr = terrain.GetRef();
+    // On land, the waves don't depend on how high it is. An airplane is over other places with each frame, so the caches don't help there.
+    if (TerrainHeightBlocks::Range const* range = mHeightBlocks.Find(x, z))
+    {
+        if (range->max <= waterHeight - mDeepMargin)
+            return range->max;
+        if (range->min >= waterHeight)
+            return range->min;
+    }
     // Open water: if the terrain is far below the surface, the waves are not flattened and any upper bound of its height gives
     // the same result as the exact height, so skip the bilinear lookup
     {
@@ -751,6 +789,7 @@ void HydraxWater::FrameStepWater(float dt)
             // Same fade distance as ProjectedGrid::_getWaveHeight(), plus a little reserve
             mDeepMargin = std::max(std::abs(mModule->getOptions().Strength) * 0.5f, 0.5f) + 0.5f;
         }
+        this->UpdateHeightBlocks();
         this->UpdateWakes(dt);
         mHydrax->update(dt);
         mProbe->Update();

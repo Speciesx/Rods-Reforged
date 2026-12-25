@@ -26,6 +26,7 @@
 #include "IGfxWater.h"
 #include "Perlin.h"
 #include "ProjectedGrid.h"
+#include "TerrainHeightBlocks.h"
 #include "WaterProbe.h"
 
 #include <Ogre.h>
@@ -87,6 +88,10 @@ protected:
     std::unique_ptr<std::atomic<uint64_t>[]> mCellMaxCache;
     size_t mCellMaxCacheSize = 0;
     void ClearHeightCaches();
+    void UpdateHeightBlocks();
+    TerrainHeightBlocks mHeightBlocks;   //!< Whole pieces of land or deep water, and where the water could be seen at all
+    float mHeightBlocksLevel = 0.f;
+    unsigned long mHeightBlocksTime = 0; //!< Don't build them earlier. Milliseconds
     float mDeepMargin = 6.f; //!< Terrain this far below the water does not influence the waves (the fade distance of the wave height)
 
     /// Bow and stern waves of everything that moves through the water (visual only)

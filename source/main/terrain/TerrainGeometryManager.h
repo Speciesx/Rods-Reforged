@@ -27,6 +27,8 @@
 #include "OTCFileFormat.h"
 
 #include <Ogre.h>
+#include "TerrainHeightBlocks.h"
+
 #include <Terrain/OgreTerrain.h>
 #include <Terrain/OgreTerrainGroup.h>
 
@@ -56,6 +58,8 @@ public:
     void GetSoilOfLayers(Ogre::Vector3 const& position, SoilProperties& soil);
 
     Ogre::Vector3 getMaxTerrainSize();
+
+    TerrainHeightGrid GetHeightGrid() const; //!< Empty if the terrain is flat
 
     bool isFlat() { return mIsFlat; };
     RoR::OTCDocumentPtr getSpec() { return m_spec; }
