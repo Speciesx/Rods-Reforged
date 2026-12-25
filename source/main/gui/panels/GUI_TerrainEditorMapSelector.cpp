@@ -728,11 +728,14 @@ void TerrainEditorMapSelector::DrawGroundCards()
         { "grass", _LC("TerrainEditor", "Grass") }, { "sand", _LC("TerrainEditor", "Sand") }, { "rock", _LC("TerrainEditor", "Rock") },
         { "dirt", _LC("TerrainEditor", "Dirt") }, { "drygrass", _LC("TerrainEditor", "Dry grass") }, { "forest", _LC("TerrainEditor", "Leaves") },
         { "gravel", _LC("TerrainEditor", "Gravel") }, { "mud", _LC("TerrainEditor", "Mud") }, { "snow", _LC("TerrainEditor", "Snow") },
-        { "ice", _LC("TerrainEditor", "Ice") } };
+        { "ice", _LC("TerrainEditor", "Ice") }, { "asphalt", _LC("TerrainEditor", "Asphalt") }, { "concrete", _LC("TerrainEditor", "Concrete") },
+        { "field", _LC("TerrainEditor", "Field") }, { "scree", _LC("TerrainEditor", "Scree") }, { "pebbles", _LC("TerrainEditor", "Pebbles") },
+        { "wetsand", _LC("TerrainEditor", "Wet sand") }, { "moss", _LC("TerrainEditor", "Moss") }, { "clay", _LC("TerrainEditor", "Clay") } };
     const float em = ImGui::GetFontSize();
-    const int columns = static_cast<int>(std::size(grounds));
+    const int count = static_cast<int>(std::size(grounds));
+    const int columns = (count + 1) / 2; // In two rows
     const ImVec2 size(ColumnWidth(columns), em * 4.6f);
-    for (int i = 0; i < columns; i++)
+    for (int i = 0; i < count; i++)
     {
         const ImVec2 pos = ImGui::GetCursorScreenPos();
         if (Frame(fmt::format("##ground{}", i).c_str(), size, m_new_map.ground == grounds[i].first))
@@ -747,7 +750,7 @@ void TerrainEditorMapSelector::DrawGroundCards()
         drawlist->PushClipRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), true);
         DrawCenteredText(drawlist, pos.x + size.x * 0.5f, pos.y + em * 3.3f, ImGui::GetColorU32(ImGuiCol_Text), grounds[i].second);
         drawlist->PopClipRect();
-        if (i < columns - 1)
+        if (i % columns < columns - 1 && i < count - 1)
         {
             ImGui::SameLine();
         }

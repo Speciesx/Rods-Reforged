@@ -41,10 +41,11 @@ struct GameGround
 {
     std::string name;
     float       size; //!< Meters per repetition
+    bool        is_usual = true; //!< Every new map can be painted with it. The others are added when they are wanted, each one takes memory
 
     OTCLayer GetLayer() const;
 };
-std::vector<GameGround> const& GetGameGrounds(); //!< In the order of a new map
+std::vector<GameGround> const& GetGameGrounds(); //!< Those of a new map first, in their order
 
 class TerrainPainter: public TerrainTool
 {

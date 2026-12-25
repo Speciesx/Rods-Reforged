@@ -1626,10 +1626,14 @@ std::string TerrainEditor::CreateFlatMap(NewMapRequest const& request)
     // The physically based ones have two more textures each, see `TerrainPbrMaterial`.
     static const size_t MAX_USUAL_GROUNDS = 9;
     const bool is_pbr = request.is_pbr;
-    std::vector<GameGround> grounds = GetGameGrounds();
+    std::vector<GameGround> grounds;
+    for (GameGround const& ground : GetGameGrounds())
+    {
+        if (ground.is_usual || ground.name == request.ground) { grounds.push_back(ground); }
+    }
     const float usual_size = 8.f;
     std::stable_partition(grounds.begin(), grounds.end(), [&request](GameGround const& g) { return request.ground == g.name; }); // The first one is everywhere
-    if (!is_pbr) { grounds.erase(grounds.begin() + MAX_USUAL_GROUNDS, grounds.end()); }
+    if (!is_pbr && grounds.size() > MAX_USUAL_GROUNDS) { grounds.erase(grounds.begin() + MAX_USUAL_GROUNDS, grounds.end()); }
 
     bool ok = true;
     try

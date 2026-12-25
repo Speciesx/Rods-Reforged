@@ -39,8 +39,9 @@ void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, 
         // Hides the repetition: patches show the textures at different offsets. After Inigo Quilez, "Texture repetition"
         float patchValue = (0.6 * RoR_ValueNoise(pos * 0.83) + 0.4 * RoR_ValueNoise(pos * 2.1 + 7.3)) * 8.0;
         float index = floor(patchValue);
-        f32vec3 uv1 = f32vec3(pos + sin(vec2(3.0, 7.0) * (index + layer)), layer);
-        f32vec3 uv2 = f32vec3(pos + sin(vec2(3.0, 7.0) * (index + 1.0 + layer)), layer);
+        // In steps of a quarter, so that slabs and furrows go on from one patch to the next
+        f32vec3 uv1 = f32vec3(pos + floor(sin(vec2(3.0, 7.0) * (index + layer)) * 4.0 + 0.5) * 0.25, layer);
+        f32vec3 uv2 = f32vec3(pos + floor(sin(vec2(3.0, 7.0) * (index + 1.0 + layer)) * 4.0 + 0.5) * 0.25, layer);
         vec3 colour1 = TERRAIN_SAMPLE(colourTex, uv1, dx, dy).rgb;
         vec3 colour2 = TERRAIN_SAMPLE(colourTex, uv2, dx, dy).rgb;
         float blend = smoothstep(0.25, 0.75, patchValue - index - 0.25 * dot(colour1 - colour2, vec3_splat(1.0))); // Along the pattern

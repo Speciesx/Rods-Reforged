@@ -82,7 +82,9 @@ OTCLayer GameGround::GetLayer() const
 std::vector<GameGround> const& RoR::GetGameGrounds()
 {
     static const std::vector<GameGround> GROUNDS = { { "grass", 4.f }, { "sand", 4.f }, { "rock", 4.f }, { "dirt", 4.f }, { "drygrass", 4.f },
-        { "forest", 6.f }, { "gravel", 6.f }, { "snow", 4.f }, { "mud", 4.f }, { "ice", 6.f } };
+        { "forest", 6.f }, { "gravel", 6.f }, { "snow", 4.f }, { "mud", 4.f }, { "ice", 6.f },
+        { "asphalt", 4.f, false }, { "concrete", 6.f, false }, { "field", 4.f, false }, { "scree", 6.f, false }, { "pebbles", 4.f, false },
+        { "wetsand", 4.f, false }, { "moss", 4.f, false }, { "clay", 4.f, false } };
     return GROUNDS;
 }
 
