@@ -76,6 +76,7 @@ public:
     RiverShape const* GetShape() const { return m_river ? m_river->state.shape.get() : nullptr; }
     RiverSection const* GetSelectedSection() const;
     float GetSelectedWaterHeight() const; //!< Of the river at the selected section, below any height if it has none
+    bool EndsInWater() const; //!< The current river flows into another one or into the sea, so it can't have a delta
     bool IsTooLow() const; //!< The heights of a terrain end at 0
     RiverShape const& GetPreview() const { return m_preview; } //!< While dragging or with the next point. Has no heights
 
@@ -149,6 +150,8 @@ private:
     Edits TakeOut(State const& state, PaintBuffer& paint); //!< Leaves the ground as it was before the river
     void Dig(RiverPtr const& river, State& state, Edits& edits, PaintBuffer& paint);
     float GetNaturalGround(float x, float z) const;
+    RiverShape::Surroundings GetSurroundings(RiverPtr const& river); //!< Of a river which is about to be dug
+    static void FollowRiver(PointList& points, RiverShape const& before, RiverShape const& after); //!< Moves the ends which are in it
     void CarvePage(Ogre::Terrain* page, State const& state, std::vector<RiverShape const*> const& main_rivers, Edits& edits, CarvedGround& ground) const; //!< Removes the edits which it uses
     void PaintPage(Ogre::Terrain* page, State const& state, std::vector<RiverShape const*> const& main_rivers, Edits const& edits, CarvedGround& ground, PaintBuffer& paint) const;
 

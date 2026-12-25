@@ -189,15 +189,18 @@ static std::vector<float> SmoothBelow(std::vector<RiverSection> const& sections,
     return SmoothAlong(sections, lowest);
 }
 
+/// `side`: 0 = left, 1 = right
 static Vector2 GetPlaceBeside(RiverSection const& section, int side, float distance)
 {
     const Vector2 outwards = Vector2(section.direction.y, -section.direction.x) * (side == 0 ? 1.f : -1.f);
     return Vector2(section.position.x, section.position.z) + outwards * distance;
 }
 
-RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const* surroundings)
+RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const& surroundings)
 {
-    this->ComputeCourse(points);
+    std::vector<float> fixed_widths, fixed_shares;
+    this->ComputeCourse(points, { FindJunction(points, /*is_last:*/false, settings, surroundings), FindJunction(points, /*is_last:*/true, settings, surroundings) },
+        fixed_widths, fixed_shares);
     for (size_t i = 1; i < m_point_sections.size(); i++)
     {
         const float start = m_sections[m_point_sections[i - 1]].along;
@@ -207,40 +210,112 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
             m_sections[k].mark = Math::lerp(marks[i - 1], marks[i], (m_sections[k].along - start) / length);
         }
     }
+    for (int k = 0; k < static_cast<int>(m_sections.size()); k++) // Along the bank of another river
+    {
+        const int end = Math::Clamp(k, m_point_sections.front(), m_point_sections.back());
+        if (k != end) { m_sections[k].mark = m_sections[end].mark + m_sections[k].along - m_sections[end].along; }
+    }
 
     // Wide rivers change more slowly
     const float spacing = Math::Clamp(settings.width.to * 3.f, 40.f, 150.f);
-    for (RiverSection& section : m_sections)
+    for (size_t i = 0; i < m_sections.size(); i++)
     {
-        auto get_value = [&](RiverRange const& range, RiverPattern pattern, float spacing_factor)
+        RiverSection& section = m_sections[i];
+        auto get_half_width = [&](RiverPattern pattern, float spacing_factor)
         {
-            return Math::lerp(range.from, range.to, GetPattern(section.mark, spacing * spacing_factor, pattern, seed));
+            const float width = Math::lerp(settings.width.from, settings.width.to, GetPattern(section.mark, spacing * spacing_factor, pattern, seed));
+            return Math::lerp(width * 0.5f, fixed_widths[i], fixed_shares[i]);
         };
-        section.half_width = { get_value(settings.width, PATTERN_WIDTH_LEFT, 1.f) * 0.5f, get_value(settings.width, PATTERN_WIDTH_RIGHT, 1.15f) * 0.5f };
+        section.half_width = { get_half_width(PATTERN_WIDTH_LEFT, 1.f), get_half_width(PATTERN_WIDTH_RIGHT, 1.15f) };
         section.edge = section.half_width;
     }
     this->ComputeBanks(settings, spacing, seed);
 
-    if (!surroundings)
+    if (!surroundings.get_ground)
         return;
 
-    this->ComputeHeights(settings, surroundings->get_natural_ground);
-    for (RiverShape const* main : surroundings->main_rivers)
+    this->ComputeHeights(settings, surroundings.get_natural_ground);
+    for (RiverShape const* main : surroundings.main_rivers)
     {
         this->JoinRiver(*main);
     }
-    for (RiverShape const* other : surroundings->other_rivers)
+    for (RiverShape const* other : surroundings.other_rivers)
     {
-        m_open_ends[0] |= other->Locate(points.front()).hit.beside < 0.f;
-        m_open_ends[1] |= other->Locate(points.back()).hit.beside < 0.f;
+        for (int end = 0; end < 2; end++)
+        {
+            Vector3 const& place = (end == 0 ? m_sections.front() : m_sections.back()).position;
+            m_open_ends[end] = m_open_ends[end] || other->Locate(Vector2(place.x, place.z)).hit.beside < 0.f;
+        }
     }
-    this->ComputeEdges(settings, surroundings->get_ground);
+    this->ComputeEdges(settings, surroundings.get_ground);
     this->ComputeWater(settings);
-    this->KeepWaterBetweenBanks(settings, surroundings->get_ground);
-    for (RiverShape const* main : surroundings->main_rivers)
+    this->KeepWaterBetweenBanks(settings, surroundings);
+    for (RiverShape const* main : surroundings.main_rivers)
     {
         this->JoinWater(*main);
     }
+    if (settings.has_delta && !this->EndsInRiver() && this->GetMouth().ground > surroundings.sea_height)
+    {
+        this->MakeDelta(settings, seed, surroundings.get_ground);
+    }
+}
+
+RiverShape::Junction RiverShape::FindJunction(std::vector<Vector2> const& points, bool is_last, RiverSettings const& settings, Surroundings const& surroundings)
+{
+    static const float STEP = 8.f;               // Meters
+    static const float MIN_LENGTH = 10.f;        // Of the other river, from there on
+    static const float CLEARLY_LOWER = 0.5f;
+    static const float WIDENING = 0.9f;          // Part of the own half width
+    static const float MARGIN = 0.3f;
+
+    Junction junction;
+    Vector2 const& end = is_last ? points.back() : points.front();
+    Vector2 const& before = is_last ? points[points.size() - 2] : points[1];
+    for (RiverShape const* main : surroundings.main_rivers)
+    {
+        const Place place = main->Locate(end);
+        if (place.hit.beside >= 0.f || main->Locate(before).hit.beside < 0.f)
+            continue;
+
+        // Water from the other river flows out here if the far end is lower. On flat ground, only if that one also is in a river
+        Vector2 const& far_end = is_last ? points.front() : points.back();
+        const float rise = surroundings.get_natural_ground(far_end.x, far_end.y) - surroundings.get_natural_ground(end.x, end.y);
+        const bool is_between_rivers = std::any_of(surroundings.main_rivers.begin(), surroundings.main_rivers.end(),
+            [&far_end](RiverShape const* other) { return other->Locate(far_end).hit.beside < 0.f; });
+        const bool is_leaving = (std::abs(rise) > CLEARLY_LOWER) ? rise < 0.f : (is_between_rivers && !is_last);
+        const float way = (main->FlowsToFirst() != is_leaving) ? -1.f : 1.f;
+
+        const float available = (way > 0.f) ? main->GetLength() - place.along : place.along;
+        if (available < MIN_LENGTH)
+            continue;
+
+        std::vector<RiverSection> const& sections = main->m_sections;
+        auto get_section = [&sections](float along) -> RiverSection const&
+        {
+            const auto found = std::lower_bound(sections.begin(), sections.end(), along, [](RiverSection const& section, float value) { return section.along < value; });
+            return (found != sections.end()) ? *found : sections.back();
+        };
+        RiverSection const& here = get_section(place.along);
+        const int side = here.direction.crossProduct(before - place.middle) > 0.f ? 1 : 0;
+        const float half_width = std::min((settings.width.from + settings.width.to) * 0.25f, here.half_width[side]);
+        const float start = std::min(here.half_width[side] + half_width * 2.f, available * 0.4f);
+        const float length = std::min(Math::Clamp(half_width * 10.f, 25.f, 90.f), available * 0.95f - start);
+        const int steps = std::max(1, static_cast<int>(std::ceil(length / STEP)));
+        for (int step = 0; step <= steps; step++)
+        {
+            const float part = static_cast<float>(step) / steps;
+            RiverSection const& section = get_section(place.along + way * (start + length * part));
+            const float own = half_width * (1.f - 0.5f * part);
+            const float outer = section.half_width[side] + half_width * WIDENING * (1.f - part) - MARGIN * part;
+            junction.points.push_back(GetPlaceBeside(section, side, std::min(outer - own, section.half_width[side] - MARGIN)));
+            junction.half_widths.push_back(own);
+        }
+        if (junction.points.front().distance(before) > STEP * 0.5f)
+            return junction;
+
+        junction = Junction(); // No room to turn
+    }
+    return junction;
 }
 
 template <class T>
@@ -268,20 +343,29 @@ void RiverShape::Write(std::ostream& stream) const
     WriteList(stream, m_sections);
     WriteList(stream, m_point_sections);
     WriteList(stream, m_water_heights);
-    const std::array<int32_t, 3> rest = { m_open_ends[0], m_open_ends[1], m_flow };
+    const std::array<int32_t, 4> rest = { m_open_ends[0], m_open_ends[1], m_flow, static_cast<int32_t>(m_arms.size()) };
     stream.write(reinterpret_cast<const char*>(rest.data()), sizeof(rest));
+    for (RiverShape const& arm : m_arms) { arm.Write(stream); }
 }
 
-bool RiverShape::Read(std::istream& stream, bool has_water)
+bool RiverShape::Read(std::istream& stream, bool has_water, bool has_arms)
 {
-    std::array<int32_t, 3> rest = {};
+    static const int MAX_ARMS = 100;
+
+    std::array<int32_t, 4> rest = {};
     if (!ReadList(stream, m_sections) || !ReadList(stream, m_point_sections)
         || (has_water && (!ReadList(stream, m_water_heights) || m_water_heights.size() != m_sections.size()))
-        || !stream.read(reinterpret_cast<char*>(rest.data()), sizeof(rest)))
+        || !stream.read(reinterpret_cast<char*>(rest.data()), sizeof(int32_t) * (has_arms ? 4 : 3)) || rest[3] < 0 || rest[3] > MAX_ARMS)
         return false;
 
     m_open_ends = { rest[0] != 0, rest[1] != 0 };
     m_flow = rest[2];
+    m_arms.resize(rest[3]);
+    for (RiverShape& arm : m_arms)
+    {
+        if (!arm.Read(stream, has_water, has_arms) || !arm.m_arms.empty())
+            return false;
+    }
     const int count = static_cast<int>(m_sections.size());
     return count > 1 && std::all_of(m_point_sections.begin(), m_point_sections.end(), [count](int section) { return section >= 0 && section < count; });
 }
@@ -321,10 +405,22 @@ void RiverShape::ComputeBanks(RiverSettings const& settings, float spacing, uint
     }
 }
 
-void RiverShape::ComputeCourse(std::vector<Vector2> const& points)
+void RiverShape::ComputeCourse(std::vector<Vector2> const& points, std::array<Junction, 2> const& junctions, std::vector<float>& fixed_widths, std::vector<float>& fixed_shares)
 {
-    const int last = static_cast<int>(points.size()) - 1;
-    auto add_section = [this](Vector2 const& place)
+    static const float WIDTH_LENGTH = 10.f; // In which the width goes over into that of a junction
+
+    // The ends of the points are replaced
+    std::vector<Vector2> course(junctions[0].points.rbegin(), junctions[0].points.rend());
+    std::vector<float> widths(junctions[0].half_widths.rbegin(), junctions[0].half_widths.rend());
+    const int first = std::max(static_cast<int>(course.size()) - 1, 0); // In `course`, of the points
+    const int start = junctions[0].points.empty() ? 0 : 1;
+    const int end = static_cast<int>(points.size()) - (junctions[1].points.empty() ? 0 : 1);
+    course.insert(course.end(), points.begin() + start, points.begin() + end);
+    widths.resize(course.size(), 0.f);
+    course.insert(course.end(), junctions[1].points.begin(), junctions[1].points.end());
+    widths.insert(widths.end(), junctions[1].half_widths.begin(), junctions[1].half_widths.end());
+
+    auto add_section = [&](Vector2 const& place, float width, float share)
     {
         RiverSection section;
         section.position = Vector3(place.x, 0.f, place.y);
@@ -334,21 +430,37 @@ void RiverShape::ComputeCourse(std::vector<Vector2> const& points)
             section.along = m_sections.back().along + place.distance(Vector2(previous.x, previous.z));
         }
         m_sections.push_back(section);
+        fixed_widths.push_back(width);
+        fixed_shares.push_back(share);
+    };
+    auto add_point = [&](int index)
+    {
+        if (index >= first && index < first + static_cast<int>(points.size())) { m_point_sections.push_back(static_cast<int>(m_sections.size()) - 1); }
     };
 
-    add_section(points[0]);
-    m_point_sections.push_back(0);
+    const int last = static_cast<int>(course.size()) - 1;
+    add_section(course[0], widths[0], widths[0] > 0.f ? 1.f : 0.f);
+    add_point(0);
     for (int i = 1; i <= last; i++)
     {
-        Vector2 const& a = points[i - 1];
-        Vector2 const& b = points[i];
-        const std::array<Vector2, 4> corners = { (i > 1) ? points[i - 2] : a * 2.f - b, a, b, (i < last) ? points[i + 1] : b * 2.f - a };
-        const int steps = std::max(1, static_cast<int>(std::ceil(a.distance(b) / SECTION_LENGTH)));
+        Vector2 const& a = course[i - 1];
+        Vector2 const& b = course[i];
+        const std::array<Vector2, 4> corners = { (i > 1) ? course[i - 2] : a * 2.f - b, a, b, (i < last) ? course[i + 1] : b * 2.f - a };
+        const float length = a.distance(b);
+        const int steps = std::max(1, static_cast<int>(std::ceil(length / SECTION_LENGTH)));
         for (int step = 1; step <= steps; step++)
         {
-            add_section(GetCurvePoint(corners, static_cast<float>(step) / steps));
+            const float part = static_cast<float>(step) / steps;
+            const float share_a = (widths[i - 1] > 0.f) ? 1.f : 0.f, share_b = (widths[i] > 0.f) ? 1.f : 0.f;
+            float width = Math::lerp(widths[i - 1], widths[i], part), share = share_a;
+            if (share_a != share_b)
+            {
+                width = std::max(widths[i - 1], widths[i]);
+                share = Smooth(1.f - length * (share_b > 0.f ? 1.f - part : part) / WIDTH_LENGTH);
+            }
+            add_section(GetCurvePoint(corners, part), width, share);
         }
-        m_point_sections.push_back(static_cast<int>(m_sections.size()) - 1);
+        add_point(i);
     }
 
     const int last_section = static_cast<int>(m_sections.size()) - 1;
@@ -410,7 +522,7 @@ void RiverShape::ComputeWater(RiverSettings const& settings)
     }
 }
 
-void RiverShape::KeepWaterBetweenBanks(RiverSettings const& settings, GetHeight const& get_ground)
+void RiverShape::KeepWaterBetweenBanks(RiverSettings const& settings, Surroundings const& surroundings)
 {
     static const float STEP = 1.f, MIN_DEPTH = 0.15f;
 
@@ -427,9 +539,15 @@ void RiverShape::KeepWaterBetweenBanks(RiverSettings const& settings, GetHeight 
             {
                 const Vector2 place = GetPlaceBeside(section, side, section.half_width[side] + beside);
                 const RiverHit hit = { beside, section.position.y, section.slope[side] };
-                top = std::max(top, hit.Carve(get_ground(place.x, place.y), settings.soft_edge));
+                top = std::max(top, hit.Carve(surroundings.get_ground(place.x, place.y), settings.soft_edge));
             }
-            depth = std::min(depth, top - GetFreeboard(this->GetDepth(settings, i)) - section.position.y);
+            const float max_depth = top - GetFreeboard(this->GetDepth(settings, i)) - section.position.y;
+            const Vector2 edge = GetPlaceBeside(section, side, section.edge[side]);
+            if (max_depth < depth && std::none_of(surroundings.other_rivers.begin(), surroundings.other_rivers.end(),
+                [&edge](RiverShape const* other) { return other->Locate(edge).is_inside; })) // Else the water of that one is there, and not a bank
+            {
+                depth = max_depth;
+            }
         }
         depths.push_back(depth);
     }
@@ -470,8 +588,178 @@ RiverShape::Place RiverShape::Locate(Vector2 const& position) const
             Math::lerp(a.slope[side], b.slope[side], part) };
         nearest.hit.water = m_water_heights.empty() ? nearest.hit.bed : Math::lerp(m_water_heights[i - 1], m_water_heights[i], part);
         nearest.is_inside = distance < Math::lerp(a.edge[side], b.edge[side], part);
+        nearest.along = Math::lerp(a.along, b.along, part);
+        nearest.mark = Math::lerp(a.mark, b.mark, part);
     }
     return nearest;
+}
+
+RiverShape::Place RiverShape::LocateWithArms(Vector2 const& position) const
+{
+    Place nearest = this->Locate(position);
+    for (RiverShape const& arm : m_arms)
+    {
+        const Place place = arm.Locate(position);
+        if (place.is_inside && (!nearest.is_inside || place.hit.beside < nearest.hit.beside)) { nearest = place; }
+    }
+    return nearest;
+}
+
+Vector2 RiverShape::GetPlaceAtMark(float mark) const
+{
+    size_t i = 1; // The marks go up from section to section
+    while (i + 1 < m_sections.size() && m_sections[i].mark < mark) { i++; }
+    RiverSection const& a = m_sections[i - 1];
+    RiverSection const& b = m_sections[i];
+    const Vector3 place = Math::lerp(a.position, b.position, Math::Clamp((mark - a.mark) / std::max(b.mark - a.mark, 0.0001f), 0.f, 1.f));
+    return Vector2(place.x, place.z);
+}
+
+float RiverShape::GetWaterHeightNear(Vector2 const& position) const
+{
+    float height = this->Locate(position).hit.water;
+    float nearest = std::numeric_limits<float>::max();
+    for (RiverShape const& arm : m_arms)
+    {
+        const RiverHit hit = arm.Locate(position).hit;
+        if (hit.beside < 0.f && hit.beside < nearest)
+        {
+            nearest = hit.beside;
+            height = hit.water;
+        }
+    }
+    return height;
+}
+
+/// The river divides itself into flat arms, which get narrower and seep away. Up to four begin at its end, the others branch off from them
+void RiverShape::MakeDelta(RiverSettings const& settings, uint32_t seed, GetHeight const& get_ground)
+{
+    static const std::array<float, 7> DISTANCES = { 0.f, 0.18f, 0.35f, 0.5f, 0.66f, 0.83f, 1.f }; // Parts of the length
+    static const int   FORK = 2;          // In `DISTANCES`
+    static const float JITTER = 0.05f, WINDING = 0.045f; // Parts of the length
+    static const float DEPTH = 0.5f;      // Meters
+    static const float SHOAL_DEPTH = 0.8f;
+    static const float OVERLAP = 8.f;     // The water of the river fades away at its end, that of the arms must be there before
+
+    const bool is_first = this->FlowsToFirst();
+    const RiverSection mouth = this->GetMouth();
+    const float half_width = (mouth.half_width[0] + mouth.half_width[1]) * 0.5f;
+    const Vector2 forward = mouth.direction * (is_first ? -1.f : 1.f);
+    const Vector2 right(-forward.y, forward.x);
+    const Vector2 middle(mouth.position.x, mouth.position.z);
+
+    const int num_arms = Math::Clamp(settings.delta_arms, RiverSettings::MIN_DELTA_ARMS, RiverSettings::MAX_DELTA_ARMS);
+    const int num_stems = std::max(std::min(num_arms, 3), (num_arms + 1) / 2);
+    const float length = Math::Clamp(half_width * (5.5f + 0.5f * num_arms), 20.f, 120.f);
+    const float spread = Math::DegreesToRadians(std::min(16.f + 8.f * num_arms, 60.f)); // To both sides
+    const float stem_width = half_width * std::min(1.8f / num_stems, 0.8f);
+
+    // The river gets flat on the way there
+    for (size_t i = 0; i < m_sections.size(); i++)
+    {
+        const float distance = std::abs(m_sections[i].along - mouth.along);
+        const float shoal = m_water_heights[i] - SHOAL_DEPTH;
+        if (m_sections[i].position.y < shoal) { m_sections[i].position.y = Math::lerp(m_sections[i].position.y, shoal, Smooth(1.f - distance / (half_width * 4.f))); }
+    }
+
+    auto get_random = [seed](int arm, int point, int what) { return GetRandom(arm * 20 + point, PATTERN_COUNT * 3 + what, seed) - 0.5f; };
+    auto get_angle = [&](int arm) { return Math::lerp(-spread, spread, static_cast<float>(arm) / (num_arms - 1)); }; // Where it ends, from left to right
+    auto get_width = [&](float distance) { return stem_width * (1.f - 0.85f * distance); };
+    auto add_arm = [&](std::vector<Vector2> const& points, std::vector<float> const& widths)
+    {
+        RiverShape arm;
+        if (arm.MakeArm(points, widths, this->GetWaterHeightNear(points.front()), DEPTH, settings, get_ground)) { m_arms.push_back(arm); }
+    };
+    auto get_point = [&](int arm, int point, float angle)
+    {
+        const float end = 1.f - 0.2f * std::abs(get_angle(arm)) / spread;
+        const float distance = DISTANCES[point] * end + get_random(arm, point, 0) * JITTER;
+        const float winding = ((arm + point) % 2 == 0 ? 1.f : -1.f) * WINDING + get_random(arm, point, 1) * JITTER;
+        const Vector2 direction = forward * std::cos(angle) + right * std::sin(angle);
+        return middle + (direction * distance + Vector2(-direction.y, direction.x) * winding) * length;
+    };
+
+    struct Fork { int arm; Vector2 begin, next; float angle; };
+    std::vector<Fork> forks;
+    for (int stem = 0; stem < num_stems; stem++)
+    {
+        const int first = stem * num_arms / num_stems, end = (stem + 1) * num_arms / num_stems; // One or two arms
+        const int main = (end - first > 1 && get_random(first, 0, 2) > 0.f) ? end - 1 : first;
+        const float angle = get_angle(main);
+        std::vector<Vector2> points = { middle + right * (std::sin(angle) * half_width * 0.3f) - forward * OVERLAP };
+        std::vector<float> widths = { get_width(0.f) };
+        for (int i = 1; i < static_cast<int>(DISTANCES.size()); i++)
+        {
+            points.push_back(get_point(main, i, angle));
+            widths.push_back(get_width(DISTANCES[i]));
+        }
+        add_arm(points, widths);
+        for (int arm = first; arm < end; arm++)
+        {
+            if (arm != main) { forks.push_back({ arm, points[FORK - 1], points[FORK], angle }); }
+        }
+    }
+    for (Fork const& fork : forks)
+    {
+        std::vector<Vector2> points = { Math::lerp(fork.begin, fork.next, 0.6f) };
+        std::vector<float> widths = { get_width(DISTANCES[FORK]) * 0.7f };
+        for (int i = FORK + 1; i < static_cast<int>(DISTANCES.size()); i++)
+        {
+            const float share = Smooth(static_cast<float>(i - FORK) / 2.5f);
+            points.push_back(get_point(fork.arm, i, Math::lerp(fork.angle, get_angle(fork.arm), share)));
+            widths.push_back(get_width(DISTANCES[i]) * 0.8f);
+        }
+        add_arm(points, widths);
+    }
+}
+
+bool RiverShape::MakeArm(std::vector<Vector2> const& points, std::vector<float> const& half_widths, float water_height, float depth, RiverSettings const& settings, GetHeight const& get_ground)
+{
+    static const float BANK_SLOPE = 0.2f;
+    static const float FREEBOARD = 0.2f, END_DEPTH = 0.1f;
+    static const float MAX_CUT = 3.f;     // Doesn't go into a hill
+    static const int   MIN_SECTIONS = 6;
+
+    std::vector<float> widths, shares;
+    this->ComputeCourse(points, {}, widths, shares);
+    std::vector<float> ground;
+    for (RiverSection& section : m_sections)
+    {
+        section.ground = get_ground(section.position.x, section.position.z);
+        ground.push_back(section.ground);
+    }
+    ground = SmoothAlong(m_sections, ground);
+
+    const float length = this->GetLength();
+    size_t count = 0;
+    for (; count < m_sections.size(); count++)
+    {
+        water_height = std::min(water_height, ground[count] - FREEBOARD);
+        if (ground[count] - water_height > MAX_CUT)
+            break;
+
+        m_water_heights.push_back(water_height);
+    }
+    if (count < MIN_SECTIONS)
+        return false;
+
+    m_sections.resize(count);
+    int point = 0;
+    for (int i = 0; i < static_cast<int>(count); i++)
+    {
+        while (point + 2 < static_cast<int>(m_point_sections.size()) && m_point_sections[point + 1] < i) { point++; }
+        RiverSection& section = m_sections[i];
+        const float part = Math::Clamp(static_cast<float>(i - m_point_sections[point]) / (m_point_sections[point + 1] - m_point_sections[point]), 0.f, 1.f);
+        const float half_width = Math::lerp(half_widths[point], half_widths[point + 1], part);
+        section.half_width = { half_width, half_width };
+        section.slope = { BANK_SLOPE, BANK_SLOPE };
+        section.mark = section.along;
+        section.position.y = m_water_heights[i] - Math::lerp(depth, END_DEPTH, Smooth(section.along / length));
+    }
+    m_point_sections = { 0, static_cast<int>(count) - 1 };
+    m_flow = 1;
+    this->ComputeEdges(settings, get_ground);
+    return true;
 }
 
 std::vector<RiverShape::Place> RiverShape::LocateSections(RiverShape const& main) const
@@ -580,6 +868,13 @@ void RiverShape::GetArea(Vector2& min, Vector2& max) const
         min.makeFloor(place - reach);
         max.makeCeil(place + reach);
     }
+    for (RiverShape const& arm : m_arms)
+    {
+        Vector2 arm_min, arm_max;
+        arm.GetArea(arm_min, arm_max);
+        min.makeFloor(arm_min);
+        max.makeCeil(arm_max);
+    }
 }
 
 std::vector<RiverHit> RiverShape::Measure(RiverGrid const& grid, std::vector<RiverShape const*> const& main_rivers) const
@@ -676,6 +971,17 @@ std::vector<RiverHit> RiverShape::Measure(RiverGrid const& grid, std::vector<Riv
                 hits[i].bed = Math::lerp(hits[i].bed, other.bed, share);
                 hits[i].water = Math::lerp(hits[i].water, other.water, share);
             }
+        }
+    }
+    for (RiverShape const& arm : m_arms)
+    {
+        const std::vector<RiverHit> arm_hits = arm.Measure(grid, {});
+        for (size_t i = 0; i < hits.size(); i++)
+        {
+            if (!arm_hits[i].IsNear() || (hits[i].IsNear() && hits[i].GetBankHeight() <= arm_hits[i].GetBankHeight()))
+                continue;
+            hits[i] = arm_hits[i];
+            hits[i].is_delta = true;
         }
     }
     return hits;

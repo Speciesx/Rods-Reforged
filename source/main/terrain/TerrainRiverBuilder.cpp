@@ -83,6 +83,12 @@ static float GetGround(float x, float z)
     return App::GetGameContext()->GetTerrain()->getHeightAt(x, z);
 }
 
+static float GetSeaHeight()
+{
+    Wavefield* sea = App::GetGameContext()->GetTerrain()->getWater();
+    return sea ? sea->GetStaticWaterHeight() : std::numeric_limits<float>::lowest();
+}
+
 void TerrainRiverBuilder::Update(TerrainEditorInput const& input, float dt)
 {
     if (m_drag_point >= 0)
@@ -151,7 +157,7 @@ TerrainRiverBuilder::PointRef TerrainRiverBuilder::FindRiver(Vector3 const& posi
         if (!river->state.shape)
             continue; // Finished too early or removed
 
-        const RiverShape::Place located = river->state.shape->Locate(place);
+        const RiverShape::Place located = river->state.shape->LocateWithArms(place);
         if (located.is_inside && located.hit.beside < nearest)
         {
             nearest = located.hit.beside;
@@ -323,7 +329,9 @@ void TerrainRiverBuilder::UpdatePreview(TerrainEditorInput const& input)
     }
     if (points.size() > 1)
     {
-        m_preview = RiverShape(points, state.settings, state.seed, marks, nullptr);
+        RiverShape::Surroundings surroundings = this->GetSurroundings(m_river);
+        surroundings.get_ground = nullptr;
+        m_preview = RiverShape(points, state.settings, state.seed, marks, surroundings);
     }
 }
 
@@ -331,7 +339,8 @@ void TerrainRiverBuilder::UpdatePreview(TerrainEditorInput const& input)
 // File
 
 static const char* const RIVER_FILE = "editor_rivers.dat";
-static const uint32_t RIVER_FILE_MAGIC = 0x52565232; // Last digit: version
+static const uint32_t RIVER_FILE_MAGIC = 0x52565233; // Last digit: version
+static const uint32_t RIVER_FILE_MAGIC_NO_DELTA = 0x52565232;
 static const uint32_t RIVER_FILE_MAGIC_DRY = 0x52565231; // Before there was water
 
 template <class T>
@@ -481,6 +490,7 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group, std::string co
             WriteValue(stream, std::array<int32_t, 3>{ s.only_downhill, s.bed_layer, s.bank_layer });
             WriteValue(stream, static_cast<int32_t>(s.water.exists));
             WriteValue(stream, std::array<float, 4>{ s.water.level, s.water.speed, s.water.clarity, s.water.foam });
+            WriteValue(stream, std::array<int32_t, 2>{ s.has_delta, s.delta_arms });
             WriteValue(stream, state.seed);
             WriteValue(stream, static_cast<uint32_t>(state.points.size()));
             for (size_t i = 0; i < state.points.size(); i++) { WriteValue(stream, std::array<float, 3>{ state.points[i].x, state.points[i].y, state.marks[i] }); }
@@ -532,22 +542,27 @@ std::vector<RiverCourse> TerrainRiverBuilder::GetCourses() const
         if (!state.shape || !water.exists)
             continue;
 
-        RiverCourse course;
-        course.speed = water.speed;
-        course.clarity = water.clarity;
-        course.foam = water.foam;
-        std::vector<RiverSection> const& sections = state.shape->GetSections();
-        for (int i = 0; i < static_cast<int>(sections.size()); i++)
+        auto add_course = [&courses, &water](RiverShape const& shape)
         {
-            Vector3 const& bed = sections[i].position;
-            course.sections.push_back({ Vector3(bed.x, state.shape->GetWaterHeight(i), bed.z), sections[i].edge });
-        }
-        if (state.shape->FlowsToFirst())
-        {
-            std::reverse(course.sections.begin(), course.sections.end());
-            for (RiverCourse::Section& section : course.sections) { std::swap(section.reach[0], section.reach[1]); }
-        }
-        courses.push_back(course);
+            RiverCourse course;
+            course.speed = water.speed;
+            course.clarity = water.clarity;
+            course.foam = water.foam;
+            std::vector<RiverSection> const& sections = shape.GetSections();
+            for (int i = 0; i < static_cast<int>(sections.size()); i++)
+            {
+                Vector3 const& bed = sections[i].position;
+                course.sections.push_back({ Vector3(bed.x, shape.GetWaterHeight(i), bed.z), sections[i].edge });
+            }
+            if (shape.FlowsToFirst())
+            {
+                std::reverse(course.sections.begin(), course.sections.end());
+                for (RiverCourse::Section& section : course.sections) { std::swap(section.reach[0], section.reach[1]); }
+            }
+            courses.push_back(course);
+        };
+        add_course(*state.shape);
+        for (RiverShape const& arm : state.shape->GetArms()) { add_course(arm); }
     }
     return courses;
 }
@@ -576,11 +591,12 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
     {
         std::istringstream stream(resources.openResource(RIVER_FILE, resource_group)->getAsString(), std::ios::binary);
         uint32_t magic = 0, count = 0;
-        if (!ReadValue(stream, magic) || (magic != RIVER_FILE_MAGIC && magic != RIVER_FILE_MAGIC_DRY)
+        if (!ReadValue(stream, magic) || (magic != RIVER_FILE_MAGIC && magic != RIVER_FILE_MAGIC_NO_DELTA && magic != RIVER_FILE_MAGIC_DRY)
             || !ReadValue(stream, next_seed) || !ReadValue(stream, count))
             return false;
 
         const bool has_water = magic != RIVER_FILE_MAGIC_DRY;
+        const bool has_arms = magic == RIVER_FILE_MAGIC;
         for (uint32_t r = 0; r < count; r++)
         {
             RiverPtr river = std::make_shared<River>();
@@ -588,11 +604,13 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
             std::array<float, 7> values = {};
             std::array<int32_t, 3> choices = {};
             int32_t is_filled = 0; // Maps from before stay as they are
+            std::array<int32_t, 2> delta = { 0, state.settings.delta_arms };
             RiverWaterSettings& water = state.settings.water;
             std::array<float, 4> look = { water.level, water.speed, water.clarity, water.foam };
             uint32_t num_points = 0;
             if (!ReadValue(stream, values) || !ReadValue(stream, choices)
                 || (has_water && (!ReadValue(stream, is_filled) || !ReadValue(stream, look)))
+                || (has_arms && !ReadValue(stream, delta))
                 || !ReadValue(stream, state.seed) || !ReadValue(stream, num_points)
                 || num_points < 2 || num_points > MAX_POINTS)
                 return false;
@@ -605,6 +623,8 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
             state.settings.bed_layer = choices[1];
             state.settings.bank_layer = choices[2];
             water = { is_filled != 0, look[0], look[1], look[2], look[3] };
+            state.settings.has_delta = delta[0] != 0;
+            state.settings.delta_arms = delta[1];
             for (uint32_t i = 0; i < num_points; i++)
             {
                 std::array<float, 3> point = {};
@@ -615,7 +635,7 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
             }
             auto shape = std::make_shared<RiverShape>();
             auto ground = std::make_shared<CarvedGround>();
-            if (!shape->Read(stream, has_water) || shape->GetNumPoints() != static_cast<int>(num_points) || !ReadGround(stream, *ground))
+            if (!shape->Read(stream, has_water, has_arms) || shape->GetNumPoints() != static_cast<int>(num_points) || !ReadGround(stream, *ground))
                 return false;
             if (!has_water) { shape->ComputeWater(state.settings); }
             state.shape = shape;
@@ -732,6 +752,12 @@ float TerrainRiverBuilder::GetSelectedWaterHeight() const
         : std::numeric_limits<float>::lowest();
 }
 
+bool TerrainRiverBuilder::EndsInWater() const
+{
+    RiverShape const* shape = this->GetShape();
+    return shape && (shape->EndsInRiver() || shape->GetMouth().ground <= GetSeaHeight());
+}
+
 bool TerrainRiverBuilder::IsTooLow() const
 {
     RiverShape const* shape = this->GetShape();
@@ -792,7 +818,7 @@ private:
 
 std::vector<TerrainRiverBuilder::RiverPtr> TerrainRiverBuilder::GetAffectedRivers(RiverShape const& new_course) const
 {
-    static const float MARGIN = 40.f; // The course doesn't know its banks yet
+    static const float MARGIN = 40.f; // The course doesn't know its banks and its delta yet
 
     struct Area { Vector2 min, max; };
     std::vector<Area> areas;
@@ -835,7 +861,13 @@ void TerrainRiverBuilder::Commit(PointList const& points, std::vector<float> con
     changed.marks = marks;
 
     std::vector<RiverPtr> rivers = { m_river };
-    const RiverShape course = (points.size() > 1) ? RiverShape(points, new_settings, changed.seed, marks, nullptr) : RiverShape();
+    RiverShape course;
+    if (points.size() > 1)
+    {
+        RiverShape::Surroundings surroundings = this->GetSurroundings(m_river);
+        surroundings.get_ground = nullptr;
+        course = RiverShape(points, new_settings, changed.seed, marks, surroundings);
+    }
     const std::vector<RiverPtr> affected = this->GetAffectedRivers(course);
     rivers.insert(rivers.end(), affected.begin(), affected.end());
 
@@ -852,6 +884,10 @@ void TerrainRiverBuilder::Commit(PointList const& points, std::vector<float> con
     for (size_t i = 0; i < rivers.size(); i++)
     {
         State state = (i == 0) ? changed : old_states[i];
+        for (size_t k = 0; k < i; k++) // A river which flows into one of these stays there
+        {
+            if (old_states[k].shape && rivers[k]->state.shape) { FollowRiver(state.points, *old_states[k].shape, *rivers[k]->state.shape); }
+        }
         this->Dig(rivers[i], state, edits[i], paint);
         rivers[i]->state = state;
         m_history.Push(std::make_unique<RiverCommand>(rivers[i], old_states[i], state));
@@ -913,6 +949,41 @@ TerrainRiverBuilder::Edits TerrainRiverBuilder::TakeOut(State const& state, Pain
     return edits;
 }
 
+RiverShape::Surroundings TerrainRiverBuilder::GetSurroundings(RiverPtr const& river)
+{
+    RiverShape::Surroundings surroundings;
+    surroundings.get_ground = GetGround;
+    surroundings.get_natural_ground = [this](float x, float z) { return this->GetNaturalGround(x, z); };
+    surroundings.sea_height = GetSeaHeight();
+    bool is_dug_before = true;
+    for (RiverPtr const& other : m_rivers)
+    {
+        if (other == river)
+        {
+            is_dug_before = false;
+        }
+        else if (other->state.shape)
+        {
+            surroundings.other_rivers.push_back(other->state.shape.get());
+            if (is_dug_before) { surroundings.main_rivers.push_back(other->state.shape.get()); }
+        }
+    }
+    m_dug_river = river;
+    return surroundings;
+}
+
+void TerrainRiverBuilder::FollowRiver(PointList& points, RiverShape const& before, RiverShape const& after)
+{
+    if (points.empty())
+        return;
+
+    for (Vector2* end : { &points.front(), &points.back() })
+    {
+        const RiverShape::Place place = before.Locate(*end);
+        if (place.hit.beside < 0.f) { *end += after.GetPlaceAtMark(place.mark) - before.GetPlaceAtMark(place.mark); }
+    }
+}
+
 void TerrainRiverBuilder::Dig(RiverPtr const& river, State& state, Edits& edits, PaintBuffer& paint)
 {
     state.shape = nullptr;
@@ -945,24 +1016,8 @@ void TerrainRiverBuilder::Dig(RiverPtr const& river, State& state, Edits& edits,
         return;
     }
 
-    RiverShape::Surroundings surroundings;
-    surroundings.get_ground = GetGround;
-    surroundings.get_natural_ground = [this](float x, float z) { return this->GetNaturalGround(x, z); };
-    bool is_dug_before = true;
-    for (RiverPtr const& other : m_rivers)
-    {
-        if (other == river)
-        {
-            is_dug_before = false;
-        }
-        else if (other->state.shape)
-        {
-            surroundings.other_rivers.push_back(other->state.shape.get());
-            if (is_dug_before) { surroundings.main_rivers.push_back(other->state.shape.get()); }
-        }
-    }
-    m_dug_river = river;
-    state.shape = std::make_shared<RiverShape>(state.points, state.settings, state.seed, state.marks, &surroundings);
+    const RiverShape::Surroundings surroundings = this->GetSurroundings(river);
+    state.shape = std::make_shared<RiverShape>(state.points, state.settings, state.seed, state.marks, surroundings);
 
     // The textures depend on the ground before and after, so they are first
     auto ground = std::make_shared<CarvedGround>();
@@ -980,21 +1035,26 @@ void TerrainRiverBuilder::Dig(RiverPtr const& river, State& state, Edits& edits,
     state.ground = ground;
 
     std::vector<TerrainRoadBuilder::Segment> bed;
-    std::vector<RiverSection> const& sections = state.shape->GetSections();
-    for (size_t i = 1; i < sections.size(); i++)
+    auto add_bed = [&bed, &state](RiverShape const& shape)
     {
-        RiverSection const& a = sections[i - 1];
-        RiverSection const& b = sections[i];
-        float half_width = std::max(b.half_width[0], b.half_width[1]);
-        if (state.settings.water.exists) // No trees in it
+        std::vector<RiverSection> const& sections = shape.GetSections();
+        for (size_t i = 1; i < sections.size(); i++)
         {
-            const float depth = state.shape->GetWaterHeight(static_cast<int>(i)) - b.position.y;
-            half_width = std::max(b.half_width[0] + depth / b.slope[0], b.half_width[1] + depth / b.slope[1]);
+            RiverSection const& a = sections[i - 1];
+            RiverSection const& b = sections[i];
+            float half_width = std::max(b.half_width[0], b.half_width[1]);
+            if (state.settings.water.exists) // No trees in it
+            {
+                const float depth = shape.GetWaterHeight(static_cast<int>(i)) - b.position.y;
+                half_width = std::max(b.half_width[0] + depth / b.slope[0], b.half_width[1] + depth / b.slope[1]);
+            }
+            const Vector3 a_side = Vector3(-a.direction.y, 0.f, a.direction.x) * half_width;
+            const Vector3 b_side = Vector3(-b.direction.y, 0.f, b.direction.x) * half_width;
+            bed.push_back({ a.position, b.position, half_width, /*is_on_ground:*/true, 0, a_side, b_side });
         }
-        const Vector3 a_side = Vector3(-a.direction.y, 0.f, a.direction.x) * half_width;
-        const Vector3 b_side = Vector3(-b.direction.y, 0.f, b.direction.x) * half_width;
-        bed.push_back({ a.position, b.position, half_width, /*is_on_ground:*/true, 0, a_side, b_side });
-    }
+    };
+    add_bed(*state.shape);
+    for (RiverShape const& arm : state.shape->GetArms()) { add_bed(arm); }
     m_tree_painter.DeleteTreesOnRoad(bed);
 }
 
@@ -1084,11 +1144,7 @@ static float GetBankCover(RiverHit const& hit, bool has_water, float ground, flo
     const float noise = GetGroundNoise(x, z, 7.f);
     const float bare_part = Math::lerp(0.3f, 1.1f, Math::Clamp((hit.slope - FLAT) / (STEEP - FLAT), 0.f, 1.f));
     float cover = Fade(hit.GetBankPart(ground), bare_part - 0.15f + noise * 0.2f, 0.3f);
-    float water_height = has_water ? hit.water : std::numeric_limits<float>::lowest();
-    if (Wavefield* sea = App::GetGameContext()->GetTerrain()->getWater())
-    {
-        water_height = std::max(water_height, sea->GetStaticWaterHeight());
-    }
+    const float water_height = std::max(has_water ? hit.water : std::numeric_limits<float>::lowest(), GetSeaHeight());
     if (water_height != std::numeric_limits<float>::lowest())
     {
         const float height = hit.Carve(ground, 0.f);
@@ -1131,8 +1187,10 @@ void TerrainRiverBuilder::PaintPage(Ogre::Terrain* page, State const& state, std
         const int index = (grid.first_row + row) * size + grid.first_column + column;
         const float height = GetGround(grid.WorldX(column), grid.WorldZ(row));
         const float depth = height - std::min(height, std::max(hits[i].bed, hits[i].GetBankHeight()));
-        const float bank = std::min(1.f, depth / BANK_BLEND_DEPTH) * GetBankCover(hits[i], state.settings.water.exists, height, grid.WorldX(column), grid.WorldZ(row));
-        const float bed = std::min(bank, Math::Clamp(0.5f - hits[i].beside / BED_BLEND_LENGTH, 0.f, 1.f));
+        // Between the arms of a delta there is the same as on their bed
+        const float sand = hits[i].is_delta ? Fade(hits[i].beside, 2.5f + GetGroundNoise(grid.WorldX(column), grid.WorldZ(row), 9.f) * 2.f, 1.f) : 0.f;
+        const float bank = std::max(sand, std::min(1.f, depth / BANK_BLEND_DEPTH) * GetBankCover(hits[i], state.settings.water.exists, height, grid.WorldX(column), grid.WorldZ(row)));
+        const float bed = std::max(sand, std::min(bank, Math::Clamp(0.5f - hits[i].beside / BED_BLEND_LENGTH, 0.f, 1.f)));
         if (bank <= 0.f || page_edits.count(index) > 0)
             continue;
 

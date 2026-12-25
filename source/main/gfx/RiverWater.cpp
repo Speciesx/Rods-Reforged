@@ -37,7 +37,10 @@ static const int   CHUNK_SECTIONS = 40;
 static const float COLUMN_WIDTH = 1.5f;      //!< Meters, across the river
 static const float SHORE_STEP = 0.5f;        //!< The shore is looked for in such steps
 static const float FADE_LENGTH = 4.f;        //!< At the source and the end
-static const float JOIN_LENGTH = 3.f;        //!< In which a river goes over into another one
+static const float JOIN_LENGTH = 3.f;        //!< In which a river goes over into another one, across
+static const float MIN_MIX_LENGTH = 15.f, MAX_MIX_LENGTH = 60.f; //!< Same along the river, the wider the longer
+static const float SEAM_FOAM = 0.35f;        //!< Where both currents meet it's like on this slope
+static const float SEAM_WIDTH = 3.f;         //!< To both sides
 static const float SEA_FADE_DEPTH = 0.7f;    //!< Part of the depth. A river turns into the sea where that much of it is above it
 static const float MIN_SEA_FADE = 0.35f;     //!< Meters
 static const float SEA_CALM_HEIGHT = 1.2f;   //!< Lower rivers would have the waves of the sea above their surface
@@ -59,12 +62,13 @@ struct RiverWater::Surface
         std::array<bool, 2>  is_open = {}; //!< The water would run out there, the bank is too low
         float                slope = 0.f;  //!< Down, height per length
         float                fade = 1.f;
+        float                mix = 1.f;    //!< How much of it is still there in another river
     };
     struct Vertex
     {
         Vector3f position;
         float    flow[4]; //!< X, Z in meters per second. Depth, below zero in the bank. How much of the water there is, 0 - 1
-        float    look[4]; //!< Slope, foam, clarity
+        float    look[4]; //!< Slope, foam, clarity, how rough the water is: like on this slope
     };
 
     std::vector<Row>    rows;
@@ -77,8 +81,16 @@ struct RiverWater::Surface
 
     Surface(RiverCourse const& course, std::function<float(float, float)> const& get_ground);
     void  FadeOut(float sea_height);
-    void  MakeVertices(RiverCourse const& course, std::function<float(float, float)> const& get_ground, Surface const* main_rivers, size_t num_main_rivers);
-    float GetShareInside(Vector2 const& place) const; //!< 0 at the shore, 1 some meters into the water
+    void  MixInto(Surface const* main_rivers, size_t num_main_rivers); //!< Before `MakeVertices()`, for all of them
+    void  MakeVertices(RiverCourse const& course, std::function<float(float, float)> const& get_ground, std::vector<Surface> const& surfaces, size_t own_index);
+    struct Inside
+    {
+        float share = 0.f; //!< 0 at the shore, 1 some meters into the water
+        float mix = 0.f;   //!< Of the row there
+        float seam = 0.f;  //!< 1 at the edge of this river, 0 some meters beside it
+    };
+    Inside Find(Vector2 const& place) const;
+    static float GetSeam(float beside) { return Smooth(SEAM_WIDTH - std::abs(beside - JOIN_LENGTH * 0.5f), 0.f, SEAM_WIDTH); }
     float GetWidth(Row const& row) const { return row.shore[0] + row.shore[1]; }
 };
 
@@ -162,7 +174,7 @@ void RiverWater::Surface::FadeOut(float sea_height)
     }
 }
 
-float RiverWater::Surface::GetShareInside(Vector2 const& place) const
+RiverWater::Surface::Inside RiverWater::Surface::Find(Vector2 const& place) const
 {
     const int x = static_cast<int>(std::floor(place.x / CELL)), z = static_cast<int>(std::floor(place.y / CELL));
     float nearest = std::numeric_limits<float>::max();
@@ -183,16 +195,36 @@ float RiverWater::Surface::GetShareInside(Vector2 const& place) const
         }
     }
     if (found == nullptr)
-        return 0.f;
+        return Inside();
 
     const Vector2 offset = place - found->middle;
     const float across = found->flow.crossProduct(offset); // To the right
     const float beside = (across > 0.f) ? found->shore[1] - across : found->shore[0] + across;
     const float beyond = std::abs(found->flow.dotProduct(offset)) - 2.f; // The end of the river
-    return found->fade * Smooth(beside, 0.f, JOIN_LENGTH) * Smooth(-beyond, 0.f, 1.f);
+    const float strength = found->fade * Smooth(-beyond, 0.f, 1.f);
+    return { strength * Smooth(beside, 0.f, JOIN_LENGTH), found->mix, strength * GetSeam(beside) };
 }
 
-void RiverWater::Surface::MakeVertices(RiverCourse const& course, std::function<float(float, float)> const& get_ground, Surface const* main_rivers, size_t num_main_rivers)
+void RiverWater::Surface::MixInto(Surface const* main_rivers, size_t num_main_rivers)
+{
+    const int count = static_cast<int>(rows.size());
+    std::vector<float> ways(count, 0.f); // In the other river, to where this one comes in or goes out
+    for (int i = 0; i < count; i++)
+    {
+        for (size_t k = 0; k < num_main_rivers; k++)
+        {
+            if (main_rivers[k].Find(rows[i].middle).share > 0.1f) { ways[i] = std::numeric_limits<float>::max(); }
+        }
+    }
+    for (int i = 1; i < count; i++) { ways[i] = std::min(ways[i], ways[i - 1] + rows[i].middle.distance(rows[i - 1].middle)); }
+    for (int i = count - 2; i >= 0; i--) { ways[i] = std::min(ways[i], ways[i + 1] + rows[i].middle.distance(rows[i + 1].middle)); }
+    for (int i = 0; i < count; i++)
+    {
+        rows[i].mix = 1.f - Smooth(ways[i], 0.f, Math::Clamp(this->GetWidth(rows[i]) * 4.f, MIN_MIX_LENGTH, MAX_MIX_LENGTH));
+    }
+}
+
+void RiverWater::Surface::MakeVertices(RiverCourse const& course, std::function<float(float, float)> const& get_ground, std::vector<Surface> const& surfaces, size_t own_index)
 {
     static const float SPEED_PER_SLOPE = 4.f; // Like in Manning's formula, with the root of the slope
     static const float MIN_SPEED = 0.15f;     // Part of it, where it's shallow
@@ -215,13 +247,24 @@ void RiverWater::Surface::MakeVertices(RiverCourse const& course, std::function<
             {
                 if (row.is_open[side] && column == (side == 0 ? 0 : columns)) { fade = 0.f; }
             }
-            for (size_t i = 0; i < num_main_rivers && fade > 0.f; i++)
+            // Where rivers are at the same place, each one covers those before it, so their shares add up to one. Along the edge between them there is foam
+            const float beside = std::min(row.shore[0] + across, row.shore[1] - across);
+            const float own_share = Smooth(beside, 0.f, JOIN_LENGTH);
+            float main_share = 0.f; // Of the rivers up to here
+            float seam = 0.f;
+            for (size_t i = 0; i < surfaces.size() && fade > 0.f; i++)
             {
-                fade *= 1.f - main_rivers[i].GetShareInside(place);
+                const Inside here = (i == own_index) ? Inside{ own_share * row.fade, row.mix, row.fade * GetSeam(beside) } : surfaces[i].Find(place);
+                seam = std::max(seam, here.seam * here.mix * main_share);
+                if (i == own_index)
+                    fade *= 1.f - main_share * (1.f - here.mix * own_share);
+                else if (i > own_index)
+                    fade *= 1.f - here.share * (1.f - main_share * (1.f - here.mix));
+                main_share = std::max(main_share, here.share);
             }
 
             const Vector2 flow = row.flow * speed * std::max(std::sqrt(Math::Clamp(depth / row.depth, 0.f, 1.f)), MIN_SPEED);
-            vertices.push_back({ Vector3f(place.x, row.height, place.y), { flow.x, flow.y, depth, fade }, { row.slope, course.foam, course.clarity, 0.f } });
+            vertices.push_back({ Vector3f(place.x, row.height, place.y), { flow.x, flow.y, depth, fade }, { row.slope, course.foam, course.clarity, std::max(row.slope, seam * SEAM_FOAM) } });
         }
     }
 }
@@ -355,7 +398,11 @@ void RiverWater::Rebuild(Scene const& scene)
     for (size_t i = 0; i < surfaces.size(); i++)
     {
         surfaces[i].FadeOut(scene.sea_height);
-        surfaces[i].MakeVertices(m_courses[i], scene.get_ground, surfaces.data(), i); // Those which flow into another one come after it
+        surfaces[i].MixInto(surfaces.data(), i); // Those which flow into another one come after it
+    }
+    for (size_t i = 0; i < surfaces.size(); i++)
+    {
+        surfaces[i].MakeVertices(m_courses[i], scene.get_ground, surfaces, i);
         this->AddChunks(surfaces[i]);
     }
 }

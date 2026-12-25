@@ -477,6 +477,27 @@ void TerrainEditorPanel::DrawRiverSettings()
         is_changed |= Slider(_LC("TerrainEditor", "Clear down to"), "##water_clarity", water.clarity, 0.2f, 10.f, "%.1f m", 2.f);
         is_changed |= PercentSlider(_LC("TerrainEditor", "Foam"), "##water_foam", water.foam, 0.f);
     }
+    if (builder.EndsInWater())
+    {
+        bool is_off = false; // Can't be changed
+        ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
+        ImGui::Checkbox(_LC("TerrainEditor", "Delta at the end (flows into water)"), &is_off);
+        ImGui::PopStyleVar();
+        ImGui::PopItemFlag();
+    }
+    else
+    {
+        is_changed |= ImGui::Checkbox(_LC("TerrainEditor", "Delta at the end"), &settings.has_delta);
+        if (settings.has_delta)
+        {
+            ImGui::TextUnformatted(_LC("TerrainEditor", "Arms of the delta"));
+            ImGui::PushItemWidth(-1.f);
+            ImGui::SliderInt("##delta_arms", &settings.delta_arms, RiverSettings::MIN_DELTA_ARMS, RiverSettings::MAX_DELTA_ARMS);
+            ImGui::PopItemWidth();
+            is_changed |= ImGui::IsItemDeactivatedAfterEdit();
+        }
+    }
     if (is_changed)
     {
         builder.ApplySettings();
@@ -1121,6 +1142,7 @@ void TerrainEditorPanel::DrawRiverHandles()
         draw_line(shape, IM_COL32(255, 255, 255, 160), 1.5f, true, [](RiverSection const& s) { return -s.half_width[0]; });
         draw_line(shape, IM_COL32(255, 255, 255, 160), 1.5f, true, [](RiverSection const& s) { return s.half_width[1]; });
         draw_line(shape, yellow, 2.5f, false, [](RiverSection const&) { return 0.f; });
+        for (RiverShape const& arm : shape.GetArms()) { draw_line(arm, yellow, 1.5f, true, [](RiverSection const&) { return 0.f; }); }
     };
     RiverShape const& preview = builder.GetPreview();
     if (!preview.GetSections().empty())
