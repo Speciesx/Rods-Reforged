@@ -59,8 +59,6 @@ HydraxWater::HydraxWater(float water_height, Ogre::String conf_file):
     , waveHeight(water_height)
     , CurrentConfigFile(conf_file)
 {
-    App::GetCameraManager()->GetCamera()->setNearClipDistance(0.1f);
-
     InitHydrax();
 }
 
