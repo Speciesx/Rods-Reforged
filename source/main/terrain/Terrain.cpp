@@ -537,6 +537,16 @@ void RoR::Terrain::UpdateRivers()
     m_river_water->Update(scene);
 }
 
+float RoR::Terrain::GetWaterHeightAt(Ogre::Vector3 const& position)
+{
+    float height = m_wavefield ? m_wavefield->CalcWavesHeight(position) : RiverCourse::NO_WATER;
+    if (m_river_water != nullptr)
+    {
+        for (RiverCourse const& river : m_rivers) { height = std::max(height, river.GetHeight(position.x, position.z)); }
+    }
+    return height;
+}
+
 void RoR::Terrain::removeWater()
 {
     App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the waves

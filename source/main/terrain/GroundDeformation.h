@@ -44,6 +44,8 @@ struct SoilProperties
     float digging = 0.f;        //!< Cubic meters a spinning wheel removes per megajoule of friction
     float bulge = 0.f;          //!< Part of the pressed volume which comes up again next to the track
     float dirt = 0.f;           //!< 0 = looks the same below the surface, 1 = bare earth, as under grass
+    float stickiness = 0.f;     //!< 0 - 1, the part of a tyre it covers, see `WheelMud`
+    Ogre::Vector3 colour = Ogre::Vector3::ZERO; //!< When it's wet, RGB
     bool  is_wet_only = false;  //!< Hard unless soaked
     bool  is_snow = false;      //!< Everything else is frozen below lying snow
 

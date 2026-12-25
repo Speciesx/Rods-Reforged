@@ -46,6 +46,7 @@ public:
     ~FlexMeshWheel();
 
     Ogre::Entity* GetTireEntity() { return m_tire_entity; }
+    Ogre::Entity* GetRimEntity() { return m_rim_entity; }
 
     Ogre::Vector3 updateVertices();
 

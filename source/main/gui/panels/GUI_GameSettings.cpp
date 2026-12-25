@@ -497,6 +497,7 @@ void GameSettings::DrawGraphicsSettings()
         App::gfx_heathaze->setVal(false); // Heat haze is a particle effect
     }
     DrawGIntCheck(App::gfx_skidmarks_mode,   _LC("GameSettings", "Enable skidmarks"));
+    DrawGCheckbox(App::gfx_wheel_mud,        _LC("GameSettings", "Mud on wheels"));
 
     DrawGCheckbox(App::gfx_auto_lod,      _LC("GameSettings", "Enable automatic mesh LOD generator (Increases loading times)"));
 

@@ -108,6 +108,7 @@ public:
     void                    SetRivers(std::vector<RiverCourse> const& courses); //!< Their water
     std::vector<RiverCourse> const& GetRivers() const     { return m_rivers; }
     void                    UpdateRivers();
+    float                   GetWaterHeightAt(Ogre::Vector3 const& position); //!< Of the sea with its waves, or a river. Far below everything if there is none.
     void                    SetWater(bool has_water, float height); //!< Adds, removes or moves the water; it may still be switched off in the settings
     bool                    AddGround(OTCLayer const& layer); //!< See `TerrainGeometryManager::AddGround()`
     void                    RemoveLastGround();

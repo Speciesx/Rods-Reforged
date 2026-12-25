@@ -63,7 +63,8 @@ using namespace RoR;
 RoR::GfxActor::GfxActor(ActorPtr actor, ActorSpawner* spawner, std::string ogre_resource_group):
     m_actor(actor),
     m_custom_resource_group(ogre_resource_group),
-    m_snow_cover(spawner->ComposeName("snow"))
+    m_snow_cover(spawner->ComposeName("snow")),
+    m_wheel_mud(spawner->ComposeName("wheel mud"), [this](size_t wheel_index) { return this->GetVisibleTyre(wheel_index); })
 {
     // Setup particles
     m_particles_drip   = new DustPool(App::GetGfxScene()->GetSceneManager(), "tracks/Drip",   50, spawner->ComposeName("Drip"));
@@ -2211,6 +2212,7 @@ void RoR::GfxActor::UpdateSmallMeshes()
             {
                 m_cab_mesh->ComputeFlexObj();
             }
+            m_wheel_mud.Compute(m_simbuf.simbuf_nodes);
         });
 }
 
@@ -2238,6 +2240,89 @@ void RoR::GfxActor::FinishSmallMeshes()
     {
         m_cab_scene_node->setPosition(m_cab_mesh->FinishFlexObj());
     }
+    m_wheel_mud.Finish();
+}
+
+void RoR::GfxActor::SetupWheelMud()
+{
+    for (int i = 0; i < m_actor->ar_num_wheels; i++)
+    {
+        wheel_t const& wheel = m_actor->ar_wheels[i];
+        WheelMud::WheelDef def;
+        for (int j = 0; j < wheel.wh_num_nodes; j++) { def.nodes.push_back(wheel.wh_nodes[j]->pos); }
+        def.axis_nodes[0] = wheel.wh_axis_node_0->pos;
+        def.axis_nodes[1] = wheel.wh_axis_node_1->pos;
+        def.radius = wheel.wh_radius;
+        def.rim_radius = wheel.wh_rim_radius;
+        m_wheel_mud.AddWheel(def);
+    }
+}
+
+void RoR::GfxActor::UpdateWheelMud(float dt, Ogre::Vector3 const& camera_position)
+{
+    if (!App::gfx_wheel_mud->getBool()) { m_wheel_mud.Clean(); }
+    m_wheel_mud.Update(App::gfx_wheel_mud->getBool() ? dt : 0.f, m_simbuf.simbuf_nodes, m_actor->m_weather.IsUnderRoof(), camera_position);
+}
+
+std::vector<Ogre::Vector3> RoR::GfxActor::GetVisibleTyre(size_t wheel_index)
+{
+    std::vector<Ogre::Vector3> points;
+    wheel_t const& wheel = m_actor->ar_wheels[wheel_index];
+
+    // The tyre which is made of the nodes. If it's modelled, this one is invisible.
+    if (wheel_index < m_wheels.size() && m_wheels[wheel_index].wx_scenenode != nullptr && m_wheels[wheel_index].wx_scenenode->numAttachedObjects() > 0)
+    {
+        Ogre::Entity* entity = static_cast<Ogre::Entity*>(m_wheels[wheel_index].wx_scenenode->getAttachedObject(0));
+        Ogre::MaterialPtr material = entity->getSubEntity(0)->getMaterial();
+        bool writes[4] = { true, true, true, true };
+        if (material && material->getNumTechniques() > 0 && material->getTechnique(0)->getNumPasses() > 0)
+        {
+            material->getTechnique(0)->getPass(0)->getColourWriteEnabled(writes[0], writes[1], writes[2], writes[3]);
+        }
+        if (writes[0])
+        {
+            for (int i = 0; i < wheel.wh_num_nodes; i++) { points.push_back(m_simbuf.simbuf_nodes[wheel.wh_nodes[i]->pos].AbsPosition); }
+        }
+    }
+
+    // The rim, sometimes with the tyre
+    Ogre::Entity* rim = (wheel_index < m_wheels.size()) ? m_wheels[wheel_index].wx_rim_entity : nullptr;
+    if (rim != nullptr)
+    {
+        const Ogre::Vector3 center = 0.5f * (m_simbuf.simbuf_nodes[wheel.wh_axis_node_0->pos].AbsPosition + m_simbuf.simbuf_nodes[wheel.wh_axis_node_1->pos].AbsPosition);
+        const Ogre::Quaternion orientation = rim->getParentSceneNode()->getOrientation();
+        for (Ogre::SubMesh* submesh: rim->getMesh()->getSubMeshes())
+        {
+            Ogre::VertexData const* vertex_data = submesh->useSharedVertices ? rim->getMesh()->sharedVertexData : submesh->vertexData;
+            Ogre::VertexElement const* element = (vertex_data != nullptr) ? vertex_data->vertexDeclaration->findElementBySemantic(Ogre::VES_POSITION) : nullptr;
+            if (element == nullptr || element->getType() != Ogre::VET_FLOAT3)
+                continue;
+
+            // `readData()`, because mesh buffers are write-only and some renderers can't lock them for reading
+            Ogre::HardwareVertexBufferPtr buffer = vertex_data->vertexBufferBinding->getBuffer(element->getSource());
+            std::vector<Ogre::uchar> vertices(buffer->getSizeInBytes());
+            buffer->readData(0, vertices.size(), vertices.data());
+            for (size_t i = 0; i < vertex_data->vertexCount; i++)
+            {
+                float* data = nullptr;
+                element->baseVertexPointerToElement(&vertices[(vertex_data->vertexStart + i) * buffer->getVertexSize()], &data);
+                points.push_back(center + orientation * Ogre::Vector3(data[0], data[1], data[2]));
+            }
+        }
+    }
+
+    // Flexbodies on the nodes of the tyre
+    std::vector<bool> is_tyre_node(m_simbuf.simbuf_nodes.size(), false);
+    for (int i = 0; i < wheel.wh_num_nodes; i++) { is_tyre_node[wheel.wh_nodes[i]->pos] = true; }
+    for (FlexBody* flexbody: m_flexbodies)
+    {
+        for (int i = 0; i < flexbody->getVertexCount(); i++)
+        {
+            Locator_t const& locator = flexbody->getVertexLocator(i);
+            if (is_tyre_node[locator.ref] || is_tyre_node[locator.nx] || is_tyre_node[locator.ny]) { points.push_back(flexbody->getVertexPos(i)); }
+        }
+    }
+    return points;
 }
 
 void RoR::GfxActor::SetWheelsVisible(bool value)
@@ -2253,6 +2338,7 @@ void RoR::GfxActor::SetWheelsVisible(bool value)
             w.wx_flex_mesh->setVisible(value);
         }
     }
+    m_wheel_mud.SetVisible(value);
 }
 
 

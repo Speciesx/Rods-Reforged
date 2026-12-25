@@ -308,6 +308,7 @@ struct WheelGfx
     WheelID_t          wx_wheel_id         = WHEELID_INVALID;
     Flexable*          wx_flex_mesh        = nullptr;
     Ogre::SceneNode*   wx_scenenode        = nullptr;
+    Ogre::Entity*      wx_rim_entity       = nullptr;             //!< Belongs to `wx_flex_mesh`. Only for 'meshwheels[2]' and 'flexbodywheels'
     WheelSide          wx_side             = WheelSide::INVALID;
     std::string        wx_rim_mesh_name;                         //!< Redundant, for Tuning UI. Only for 'meshwheels[2]' and 'flexbodywheels'
 };

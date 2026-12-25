@@ -33,6 +33,7 @@
 #include "RigDef_Prerequisites.h"
 #include "SimBuffers.h"
 #include "SnowCover.h"
+#include "WheelMud.h"
 #include "SurveyMapEntity.h"
 #include "ThreadPool.h" // class Task
 
@@ -65,6 +66,7 @@ public:
     void                 RegisterCabMaterial(Ogre::MaterialPtr mat, Ogre::MaterialPtr mat_trans);
     void                 RegisterCabMesh(Ogre::Entity* ent, Ogre::SceneNode* snode, FlexObj* flexobj);
     void                 SortFlexbodies();
+    void                 SetupWheelMud(); //!< Once all wheels exist
 
     // Retrieving elements
 
@@ -124,6 +126,8 @@ public:
         m_snow_cover.Update(dt, m_simbuf.simbuf_snow, m_simbuf.simbuf_pos, m_simbuf.simbuf_orientation, m_simbuf.simbuf_aabb, camera_position, needs_map);
     }
 
+    void                 UpdateWheelMud(float dt, Ogre::Vector3 const& camera_position); //!< Before `UpdateSmallMeshes()`
+
     // SimBuffers
 
     void                 UpdateSimDataBuffer(); //!< Copies sim. data from `Actor` to `GfxActor` for later update
@@ -160,11 +164,14 @@ private:
 
     float UpdateSmoothShift(PropAnim& anim, float dt, float new_target_cstate); // Helper for `CalcPropAnimation()`
 
+    std::vector<Ogre::Vector3> GetVisibleTyre(size_t wheel_index); // Helper for `WheelMud`
+
     // Static info
     ActorPtr                    m_actor;
     std::string                 m_custom_resource_group;
     int                         m_driverseat_prop_index = -1;
     SnowCover                   m_snow_cover;
+    WheelMud                    m_wheel_mud;
     Ogre::SceneNode*            m_gfx_beams_parent_scenenode = nullptr;
 
     /// All visible beams with the same material are drawn as one mesh (rebuilt on CPU every frame)

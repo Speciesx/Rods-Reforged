@@ -48,6 +48,9 @@ struct RiverCourse
     float foam = 0.f;
     std::vector<Section> sections;
 
+    float GetHeight(float x, float z) const; //!< Of the water, or `NO_WATER`. It can be below the ground.
+    static constexpr float NO_WATER = -1.0e6f;
+
     static std::string Write(std::vector<RiverCourse> const& courses);
     static bool Read(std::string const& text, std::vector<RiverCourse>& courses); //!< False if there is something else in it
 };

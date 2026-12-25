@@ -54,7 +54,8 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
     struct Kind
     {
         const char* word;
-        float max_depth, stiffness, exponent, slope, digging, bulge, dirt;
+        float max_depth, stiffness, exponent, slope, digging, bulge, dirt, stickiness;
+        float colour[3];
         bool is_wet_only;
     };
     // The first match counts. Depths are those for the usual setting, see `Terrain::GetSoilAt()`.
@@ -62,18 +63,18 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
     // The others have the size of those measured for real ground, see Wong, "Theory of Ground Vehicles".
     static const Kind KINDS[] = {
         { "asphalt" }, { "tarmac" }, { "concrete" }, { "cobble" }, { "pave" }, { "rock" }, { "stone" }, { "metal" },
-        { "mud",    0.50f,  576.f, 1.25f, 78.f, 0.32f, 0.50f, 0.35f, false },
-        { "swamp",  0.50f,  576.f, 1.25f, 78.f, 0.32f, 0.50f, 0.35f, false },
-        { "snow",   0.50f,  250.f, 1.4f, 75.f, 0.26f, 0.12f, 0.00f, false },
-        { "sand",   0.45f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, false },
-        { "beach",  0.45f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, false },
-        { "dirt",   0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, true },
-        { "earth",  0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, true },
-        { "soil",   0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, true },
-        { "field",  0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.80f, true },
-        { "forest", 0.24f, 32000.f, 2.2f, 78.f, 0.14f, 0.40f, 0.80f, true },
-        { "grass",  0.22f, 32000.f, 2.2f, 78.f, 0.12f, 0.40f, 1.00f, true },
-        { "gravel", 0.10f, 1500.f, 0.9f, 38.f, 0.08f, 0.30f, 0.50f, true },
+        { "mud",    0.50f,  576.f, 1.25f, 78.f, 0.32f, 0.50f, 0.35f, 1.00f, { 0.27f, 0.21f, 0.14f }, false },
+        { "swamp",  0.50f,  576.f, 1.25f, 78.f, 0.32f, 0.50f, 0.35f, 1.00f, { 0.24f, 0.20f, 0.14f }, false },
+        { "snow",   0.50f,  250.f, 1.4f, 75.f, 0.26f, 0.12f, 0.00f, 0.10f, { 0.90f, 0.92f, 0.96f }, false },
+        { "sand",   0.45f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, 0.04f, { 0.62f, 0.52f, 0.38f }, false },
+        { "beach",  0.45f, 1300.f, 1.1f, 34.f, 0.24f, 0.35f, 0.00f, 0.04f, { 0.62f, 0.52f, 0.38f }, false },
+        { "dirt",   0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, 0.55f, { 0.33f, 0.24f, 0.17f }, true },
+        { "earth",  0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, 0.55f, { 0.33f, 0.24f, 0.17f }, true },
+        { "soil",   0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.50f, 0.55f, { 0.33f, 0.24f, 0.17f }, true },
+        { "field",  0.30f, 9500.f, 2.0f, 78.f, 0.18f, 0.45f, 0.80f, 0.60f, { 0.31f, 0.23f, 0.15f }, true },
+        { "forest", 0.24f, 32000.f, 2.2f, 78.f, 0.14f, 0.40f, 0.80f, 0.25f, { 0.29f, 0.21f, 0.13f }, true },
+        { "grass",  0.22f, 32000.f, 2.2f, 78.f, 0.12f, 0.40f, 1.00f, 0.20f, { 0.29f, 0.23f, 0.14f }, true },
+        { "gravel", 0.10f, 1500.f, 0.9f, 38.f, 0.08f, 0.30f, 0.50f, 0.06f, { 0.42f, 0.39f, 0.35f }, true },
     };
 
     std::string lower_name = name;
@@ -96,6 +97,8 @@ SoilProperties SoilProperties::FromName(std::string const& name, bool& is_known)
                 soil.digging = kind.digging;
                 soil.bulge = kind.bulge;
                 soil.dirt = kind.dirt;
+                soil.stickiness = kind.stickiness;
+                soil.colour = Ogre::Vector3(kind.colour);
                 soil.is_wet_only = kind.is_wet_only;
                 soil.is_snow = std::strcmp(kind.word, "snow") == 0;
             }
@@ -120,10 +123,12 @@ SoilProperties SoilProperties::WithWater(float wetness) const
         soil.dig_depth *= wetness;
         soil.stiffness /= std::max(wetness, 0.05f);
         soil.digging *= wetness;
+        soil.stickiness *= wetness;
     }
     else
     {
         soil.stiffness *= 1.f - 0.25f * wetness;
+        soil.stickiness = std::min(1.f, soil.stickiness * (1.f + 2.f * wetness)); // Wet sand sticks a bit
     }
     if (soil.max_depth < 0.01f)
     {

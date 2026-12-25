@@ -64,6 +64,7 @@ set(SOURCE_FILES
         gfx/GroundPatches.{h,cpp}
         gfx/WaterProbe.{h,cpp}
         gfx/WetSurface.{h,cpp}
+        gfx/WheelMud.{h,cpp}
         gfx/SurveyMapTextureCreator.{h,cpp}
         gfx/GfxWater.{h,cpp}
         gfx/camera/CameraManager.{h,cpp}

@@ -826,6 +826,7 @@ extern CVar* gfx_declutter_map;
 extern CVar* gfx_envmap_enabled;
 extern CVar* gfx_envmap_rate;
 extern CVar* gfx_skidmarks_mode;
+extern CVar* gfx_wheel_mud;               //!< Mud sticks to the wheels, see `WheelMud`
 extern CVar* gfx_sight_range;
 extern CVar* gfx_lod_range;
 extern CVar* gfx_ground_variation;        //!< Physically based ground: hide the repetition of the textures (costs twice the texture reads)

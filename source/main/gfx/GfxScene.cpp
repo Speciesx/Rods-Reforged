@@ -281,8 +281,10 @@ void GfxScene::UpdateScene(float dt)
     this->UpdateHeatHaze();
 
     // Actors - start threaded tasks
+    const Ogre::Vector3 last_camera_position = App::GetCameraManager()->GetCamera()->getDerivedPosition();
     for (GfxActor* gfx_actor: m_live_gfx_actors)
     {
+        gfx_actor->UpdateWheelMud(gfx_actor->GetSimDataBuffer().simbuf_physics_paused ? 0.f : dt, last_camera_position);
         gfx_actor->UpdateFlexbodies(); // Push flexbody tasks to threadpool
         gfx_actor->UpdateSmallMeshes(); // Push task for wheels, wings and submesh to threadpool
     }

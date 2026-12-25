@@ -646,6 +646,7 @@ void ActorSpawner::FinalizeRig()
     m_flex_factory.SaveFlexbodiesToCache();
 
     m_actor->GetGfxActor()->SortFlexbodies();
+    m_actor->GetGfxActor()->SetupWheelMud();
 }
 
 /* -------------------------------------------------------------------------- */
@@ -4860,6 +4861,7 @@ void ActorSpawner::CreateMeshWheelVisuals(
         WheelGfx visual_wheel;
         visual_wheel.wx_wheel_id = wheel_index;
         visual_wheel.wx_flex_mesh = flexmesh_wheel;
+        visual_wheel.wx_rim_entity = flexmesh_wheel->GetRimEntity();
         visual_wheel.wx_scenenode = scene_node;
         visual_wheel.wx_side = side;
         visual_wheel.wx_rim_mesh_name = mesh_name;

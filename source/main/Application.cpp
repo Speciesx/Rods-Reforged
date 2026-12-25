@@ -266,6 +266,7 @@ CVar* gfx_declutter_map;
 CVar* gfx_envmap_enabled;
 CVar* gfx_envmap_rate;
 CVar* gfx_skidmarks_mode;
+CVar* gfx_wheel_mud;
 CVar* gfx_sight_range;
 CVar* gfx_lod_range;
 CVar* gfx_ground_variation;

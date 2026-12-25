@@ -20,11 +20,36 @@
 
 #include <fmt/format.h>
 
+#include <OgreMath.h>
+
 #include <algorithm>
+#include <limits>
 #include <locale>
 #include <sstream>
 
 using namespace RoR;
+
+float RiverCourse::GetHeight(float x, float z) const
+{
+    float height = NO_WATER;
+    float nearest = std::numeric_limits<float>::max();
+    for (size_t i = 0; i + 1 < sections.size(); i++)
+    {
+        Section const& from = sections[i];
+        Section const& to = sections[i + 1];
+        const Ogre::Vector2 way(to.surface.x - from.surface.x, to.surface.z - from.surface.z);
+        const Ogre::Vector2 position(x - from.surface.x, z - from.surface.z);
+        const float part = Ogre::Math::Clamp(position.dotProduct(way) / std::max(way.squaredLength(), 1.0e-6f), 0.f, 1.f);
+        const float distance = position.distance(way * part);
+        const int side = (position.x * way.y - position.y * way.x > 0.f) ? 0 : 1;
+        if (distance < nearest && distance < Ogre::Math::lerp(from.reach[side], to.reach[side], part))
+        {
+            nearest = distance;
+            height = Ogre::Math::lerp(from.surface.y, to.surface.y, part);
+        }
+    }
+    return height;
+}
 
 std::string RiverCourse::Write(std::vector<RiverCourse> const& courses)
 {

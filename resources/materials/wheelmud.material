@@ -1,0 +1,23 @@
+// See WheelMud.cpp
+material tracks/WheelMud
+{
+	technique
+	{
+		pass
+		{
+			ambient vertexcolour
+			diffuse vertexcolour
+			specular 0.10 0.10 0.10 12
+
+			texture_unit
+			{
+				texture wheel_mud.png
+			}
+
+			rtshader_system
+			{
+				lighting_stage normal_map wheel_mud_n.png
+			}
+		}
+	}
+}
