@@ -322,6 +322,14 @@ int main(int argc, char *argv[])
         App::GetConsole()->regBuiltinCommands(); // Call after localization had been set up
 
         CreateFolder(App::sys_persistence_dir->getStr()); // Must exist before its resource group is set up
+
+        // Before any content: it registers the script keyword 'rtshader_system'. Materials parsed earlier lose their normal maps
+        if (!Ogre::RTShader::ShaderGenerator::initialize())
+        {
+            ErrorUtils::ShowError(_L("Startup error"),_L("Failed to setup RTShader system"));
+            return -1;
+        }
+
         App::GetContentManager()->InitContentManager();
 
         // Set up rendering
@@ -329,13 +337,6 @@ int main(int argc, char *argv[])
         App::GetGfxScene()->GetSceneManager()->addRenderQueueListener(overlay_system);
         App::CreateCameraManager(); // Creates OGRE Camera
         App::GetGfxScene()->GetEnvMap().SetupEnvMap(); // Needs camera
-
-        //Note: for DirectX this needs to happen early
-        if (!Ogre::RTShader::ShaderGenerator::initialize())
-        {
-            ErrorUtils::ShowError(_L("Startup error"),_L("Failed to setup RTShader system"));
-            return -1;
-        }
 
         auto mShaderGenerator = Ogre::RTShader::ShaderGenerator::getSingletonPtr();
         App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::RTSHADER);
