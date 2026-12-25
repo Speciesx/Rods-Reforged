@@ -165,7 +165,7 @@ MAIN_DECLARATION
     colour.a = texColour.a;
 #endif
 #ifdef LIGHTING
-    // no specular; not clamped before the texture is applied, like the materials of vehicles and objects
+    // no specular; without LIGHT_LIMITED not clamped before the texture is applied, like the materials of vehicles and objects
 #ifdef IMPOSTOR
     // The mean of all normals in this pixel: the more they differ, the shorter it is
     vec4 normalTexel = texture2D(normalMap, oUV.xy);
@@ -219,7 +219,11 @@ MAIN_DECLARATION
         light += lightThroughLeaves(texColour.rgb, look / max(length(look), 0.001), behind) * (sunFactor * (1.0 - cover));
     }
 #endif
-    colour.rgb *= lightAmbient.xyz + light;
+    light += lightAmbient.xyz;
+#ifdef LIGHT_LIMITED
+    light = saturate(light); // Like the ground, see RoRLib_TerrainPbr.glsl
+#endif
+    colour.rgb *= light;
 #else
     // Pictures of distant trees with Vulkan: the light is in their colour already
     colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(2.2 * dot(colour.rgb, vec3(0.3, 0.6, 0.1))), 0.5 * lyingSnow);

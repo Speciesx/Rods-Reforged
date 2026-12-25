@@ -70,9 +70,10 @@ struct TerrainGrassPainter::LookCommand: public TerrainEditCommand
     std::vector<TObjGrass> before, after;
 };
 
+/// @param technique Pictures of the game are made for GRASSTECH_TUFTS
 /// @param width, height Of the largest tufts, meters
 /// @param density Tufts per m2
-static TObjGrass MakeGrass(std::string const& material, float width, float height, float density, int range, float sway)
+static TObjGrass MakeGrass(std::string const& material, Forests::GrassTechnique technique, float width, float height, float density, int range, float sway)
 {
     static const float SMALLEST = 0.7f;
 
@@ -81,7 +82,7 @@ static TObjGrass MakeGrass(std::string const& material, float width, float heigh
     strncpy(grass.color_map_filename, "none", TObj::STR_LEN - 1);
     strncpy(grass.density_map_filename, TerrainGrass::GetDensityMapName(material).c_str(), TObj::STR_LEN - 1);
     grass.range = range;
-    grass.technique = Forests::GRASSTECH_CROSSQUADS;
+    grass.technique = technique;
     grass.fadetech = Forests::FADETECH_GROW;
     grass.density = density;
     grass.min_x = width * SMALLEST;
@@ -121,18 +122,18 @@ std::vector<TerrainGrassPainter::GrassType>& TerrainGrassPainter::GetTypes()
     auto add_game_grass = [this](std::string const& name, std::string const& label, float width, float height, float tufts, int range, float sway, std::vector<std::string> const& grounds)
     {
         const std::string material = "reforged_grass_" + name;
-        m_types.push_back({ label, material + "_preview.png", MakeGrass(material, width, height, tufts, range, sway), grounds });
+        m_types.push_back({ label, material + "_preview.png", MakeGrass(material, Forests::GRASSTECH_TUFTS, width, height, tufts, range, sway), grounds });
     };
-    add_game_grass("lawn",    _LC("TerrainEditor", "Lawn"),         0.96f, 0.10f, 3.0f,  60, 0.005f, { "grass", "moss", "dirt", "forest" });
-    add_game_grass("meadow",  _LC("TerrainEditor", "Meadow"),       1.50f, 0.70f, 1.4f, 120, 0.05f,  { "grass", "moss", "dirt", "forest", "drygrass" });
-    add_game_grass("flowers", _LC("TerrainEditor", "Flowers"),      1.51f, 0.57f, 1.4f, 120, 0.04f,  { "grass", "moss", "dirt" });
-    add_game_grass("steppe",  _LC("TerrainEditor", "Steppe grass"), 1.67f, 0.73f, 1.1f, 120, 0.06f,  { "drygrass", "clay", "dirt", "sand", "gravel", "scree" });
-    add_game_grass("reed",    _LC("TerrainEditor", "Reed"),         4.17f, 2.61f, 0.25f, 250, 0.12f, { "grass", "moss", "drygrass", "dirt", "sand", "wetsand", "mud", "clay", "pebbles", "gravel" });
-    add_game_grass("wheat",   _LC("TerrainEditor", "Wheat"),        2.34f, 1.10f, 0.9f, 180, 0.06f,  { "field", "dirt" });
-    add_game_grass("marram",  _LC("TerrainEditor", "Marram grass"), 1.76f, 0.95f, 0.7f, 140, 0.07f,  { "sand", "wetsand", "pebbles", "drygrass" });
-    add_game_grass("sedge",   _LC("TerrainEditor", "Sedge"),        1.66f, 0.70f, 1.0f, 120, 0.04f,  { "mud", "moss", "wetsand", "grass", "clay" });
-    add_game_grass("pampas",  _LC("TerrainEditor", "Pampas grass"), 3.58f, 1.90f, 0.12f, 250, 0.10f, { "dirt", "gravel", "clay", "sand", "drygrass", "grass" });
-    add_game_grass("frost",   _LC("TerrainEditor", "Frosty grass"), 1.31f, 0.48f, 1.5f, 120, 0.02f,  { "snow", "ice", "dirt", "gravel", "rock" });
+    add_game_grass("lawn",    _LC("TerrainEditor", "Lawn"),         0.48f, 0.10f, 8.00f,  45, 0.005f, { "grass", "moss", "dirt", "forest" });
+    add_game_grass("meadow",  _LC("TerrainEditor", "Meadow"),       0.75f, 0.70f, 4.50f, 100, 0.05f,  { "grass", "moss", "dirt", "forest", "drygrass" });
+    add_game_grass("flowers", _LC("TerrainEditor", "Flowers"),      0.75f, 0.57f, 4.50f, 100, 0.04f,  { "grass", "moss", "dirt" });
+    add_game_grass("steppe",  _LC("TerrainEditor", "Steppe grass"), 0.84f, 0.73f, 3.00f, 100, 0.06f,  { "drygrass", "clay", "dirt", "sand", "gravel", "scree" });
+    add_game_grass("reed",    _LC("TerrainEditor", "Reed"),         2.08f, 2.61f, 0.60f, 200, 0.12f, { "grass", "moss", "drygrass", "dirt", "sand", "wetsand", "mud", "clay", "pebbles", "gravel" });
+    add_game_grass("wheat",   _LC("TerrainEditor", "Wheat"),        1.17f, 1.10f, 2.00f, 150, 0.06f,  { "field", "dirt" });
+    add_game_grass("marram",  _LC("TerrainEditor", "Marram grass"), 0.88f, 0.95f, 1.80f, 120, 0.07f,  { "sand", "wetsand", "pebbles", "drygrass" });
+    add_game_grass("sedge",   _LC("TerrainEditor", "Sedge"),        0.83f, 0.70f, 3.00f, 100, 0.04f,  { "mud", "moss", "wetsand", "grass", "clay" });
+    add_game_grass("pampas",  _LC("TerrainEditor", "Pampas grass"), 1.79f, 1.90f, 0.25f, 220, 0.10f, { "dirt", "gravel", "clay", "sand", "drygrass", "grass" });
+    add_game_grass("frost",   _LC("TerrainEditor", "Frosty grass"), 0.65f, 0.48f, 4.00f, 100, 0.02f,  { "snow", "ice", "dirt", "gravel", "rock" });
 
     for (std::string const& filename : TerrainObjectPlacer::GetOwnFiles(TerrainObjectPlacer::GRASS_FOLDER, "*"))
     {
@@ -158,9 +159,10 @@ std::vector<TerrainGrassPainter::GrassType>& TerrainGrassPainter::GetTypes()
             continue;
         }
         const float height = 0.6f, width = height * Ogre::Math::Clamp(aspect, 0.25f, 8.f);
-        m_types.push_back({ filename.substr(0, filename.rfind('.')), filename, MakeGrass(filename, width, height, Ogre::Math::Clamp(1.8f / width, 0.3f, 3.f), 120, 0.05f), {} });
+        m_types.push_back({ filename.substr(0, filename.rfind('.')), filename, MakeGrass(filename, Forests::GRASSTECH_CROSSQUADS, width, height, Ogre::Math::Clamp(1.8f / width, 0.3f, 3.f), 120, 0.05f), {} });
     }
 
+    std::vector<TObjGrass> outdated;
     for (auto const& field : GetGrass().GetFields())
     {
         TObjGrass const& def = field.second.def;
@@ -173,8 +175,11 @@ std::vector<TerrainGrassPainter::GrassType>& TerrainGrassPainter::GetTypes()
         {
             found->height = def.max_y / found->def.max_y;
             found->wind = GetWind(found->def, def);
+            // The map only decides about height and wind, the rest is up to the game
+            if (def.technique != found->def.technique || def.range != found->def.range || std::abs(def.density - found->def.density) > 0.01f) { outdated.push_back(GetScaled(*found)); }
         }
     }
+    this->SetDefinitions(outdated);
 
     bool has_selected = false;
     for (GrassType& type : m_types)

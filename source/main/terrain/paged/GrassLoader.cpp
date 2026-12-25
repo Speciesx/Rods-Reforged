@@ -276,6 +276,9 @@ std::vector<GrassLoader::PreparedGrass> GrassLoader::calculateGrass(const PageIn
 			case GRASSTECH_CROSSQUADS:
 				generateGrass_CROSSQUADS(page, position, grassCount, grass);
 				break;
+			case GRASSTECH_TUFTS:
+				generateGrass_TUFTS(page, position, grassCount, grass);
+				break;
 			case GRASSTECH_SPRITE:
 				generateGrass_SPRITE(page, position, grassCount, grass);
 				break;
@@ -554,6 +557,73 @@ void GrassLoader::generateGrass_CROSSQUADS(const PageInfo &page, const float *gr
 
 	grass.minY = minY;
 	grass.maxY = maxY;
+}
+
+void GrassLoader::generateGrass_TUFTS(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const
+{
+	static const unsigned int QUADS = 3;
+	static const float FOOT_DISTANCE = 0.12f; // From the middle, part of the width
+	static const float DARKEST = 0.82f;
+
+	const GrassLayer *layer = grass.layer;
+	grass.quadCount = grassCount * QUADS;
+	grass.vertices.resize(grass.quadCount * 4 * 6); // Values per corner
+	float *out = grass.vertices.data();
+	grass.minY = Math::POS_INFINITY;
+	grass.maxY = Math::NEG_INFINITY;
+
+	for (unsigned int i = 0; i < grassCount; ++i)
+	{
+		const float *tuft = grassPositions + i * 4; // x, z, size, rotation
+		const float width = layer->minWidth + (layer->maxWidth - layer->minWidth) * tuft[2];
+		const float height = layer->minHeight + (layer->maxHeight - layer->minHeight) * tuft[2];
+		// Seen from above, the quads show their faces instead of a star of thin lines
+		const float lean = std::min(0.35f * height, 0.25f * width + 0.05f);
+
+		//More random numbers from the one there is
+		auto random = [tuft](float factor) { const float value = tuft[3] * factor; return value - std::floor(value); };
+		const uint32 shade = static_cast<uint32>((DARKEST + (1.f - DARKEST) * random(5.31f)) * 255.f);
+		uint32 color = 0xFF000000u | (shade << 16) | (shade << 8) | shade;
+		if (layer->colorMap)
+			color = layer->colorMap->getColorAt(tuft[0], tuft[1], layer->mapBounds);
+
+		for (unsigned int quad = 0; quad < QUADS; ++quad)
+		{
+			const float angle = tuft[3] + static_cast<float>(Math::TWO_PI) * quad / QUADS;
+			const float alongX = std::cos(angle), alongZ = std::sin(angle);
+			const float outX = -alongZ, outZ = alongX;
+			const float picture = random(7.13f + 3.7f * quad);
+			const bool isMirrored = picture * 2.f - std::floor(picture * 2.f) < 0.5f;
+			const float left = (picture < 0.5f) ? 0.f : 0.5f;
+
+			float corner[2][3]; //Left and right foot, on the ground
+			for (int side = 0; side < 2; ++side)
+			{
+				const float along = (side == 0 ? -0.5f : 0.5f) * width;
+				corner[side][0] = tuft[0] + alongX * along + outX * FOOT_DISTANCE * width;
+				corner[side][2] = tuft[1] + alongZ * along + outZ * FOOT_DISTANCE * width;
+				corner[side][1] = heightFunction ? static_cast<float>(heightFunction(corner[side][0], corner[side][2], heightFunctionUserData)) : 0.f;
+				grass.minY = std::min<Real>(grass.minY, corner[side][1]);
+				grass.maxY = std::max<Real>(grass.maxY, corner[side][1] + height);
+			}
+			if (layer->getMaxSlope() < Math::Abs(corner[0][1] - corner[1][1]) / width)
+				std::copy(corner[0], corner[0] + 3, corner[1]); //Degenerate the face
+
+			for (int isFoot = 0; isFoot < 2; ++isFoot)
+			{
+				for (int side = 0; side < 2; ++side)
+				{
+					const float reach = isFoot ? 0.f : lean;
+					*out++ = static_cast<float>(corner[side][0] + outX * reach - page.centerPoint.x);
+					*out++ = corner[side][1] + (isFoot ? 0.f : height);
+					*out++ = static_cast<float>(corner[side][2] + outZ * reach - page.centerPoint.z);
+					std::memcpy(out++, &color, sizeof(uint32));
+					*out++ = left + (((side == 1) != isMirrored) ? 0.5f : 0.f);
+					*out++ = static_cast<float>(isFoot);
+				}
+			}
+		}
+	}
 }
 
 void GrassLoader::generateGrass_SPRITE(const PageInfo &page, const float *grassPositions, unsigned int grassCount, PreparedGrass &grass) const
@@ -1125,7 +1195,7 @@ void GrassLayer::_updateShaders()
 			const String vsName = tmpName.str();
 
 			//Generate a string ID that identifies the material combined with the vertex shader
-			const String matName = material->getName() + "_" + (lighting ? PagedShadows::GetSignature() : "") + vsName;
+			const String matName = material->getName() + "_" + (lighting ? PagedShadows::GetSignature() : "") + (lightLimited ? "limited_" : "") + vsName;
 
 			//Check if the desired material already exists (if not, create it)
 			MaterialPtr tmpMat = MaterialManager::getSingleton().getByName(matName);
@@ -1427,6 +1497,10 @@ void GrassLayer::_updateShaders()
 				Pass *pass = tmpMat->getTechnique(0)->getPass(0);
 				pass->setVertexProgram(vsName);
 				String fragmentDefines = "ALPHA_TEST,";
+				if (lightLimited)
+				{
+					fragmentDefines += "LIGHT_LIMITED,";
+				}
 				if (lighting)
 				{
 					fragmentDefines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines();

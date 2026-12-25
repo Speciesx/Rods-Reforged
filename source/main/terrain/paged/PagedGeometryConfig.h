@@ -31,7 +31,8 @@ namespace Forests
 
         // RIGSOFRODS: Limits for checking.
         GRASSTECH_MIN = 0,
-        GRASSTECH_MAX = 2
+        GRASSTECH_TUFTS = 3,        // Three leaning quads per tuft. The texture has two pictures side by side, picked at random
+        GRASSTECH_MAX = 3
     };
 
     inline GrassTechnique ValidateGrassTech(GrassTechnique src)

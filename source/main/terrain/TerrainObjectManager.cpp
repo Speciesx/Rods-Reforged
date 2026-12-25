@@ -532,6 +532,7 @@ PagedGeometry* TerrainObjectManager::CreateGrass(TObjGrass const& grass, Ogre::S
     GrassLayer* layer = loader->addLayer(grass.material_name);
     layer->setHeightRange(grass.min_h, grass.max_h);
     layer->setLightingEnabled(true);
+    layer->setLightLimited(terrainManager->getGeometryManager()->HasPbrMaterial()); // Or it would be brighter than the ground
 
     layer->setAnimationEnabled(grass.sway_speed > 0);
     layer->setSwaySpeed(grass.sway_speed);
