@@ -37,7 +37,6 @@
 
 #include <Overlay/OgreOverlayManager.h>
 #include <Overlay/OgreOverlay.h>
-#include <OgreSGTechniqueResolverListener.h>
 #include <RTShaderSystem/OgreRTShaderSystem.h>
 
 // Removed by Skybon as part of OGRE 1.9 port 
