@@ -23,8 +23,10 @@ Permission is granted to anyone to use this software for any purpose, including 
 #ifndef __PagedGeometry_H__
 #define __PagedGeometry_H__
 
+#include <array>
 #include <limits> // numeric_limits<>
 #include <memory>
+#include <vector>
 
 #include <OgreRoot.h>
 #include <OgreFrameListener.h>
@@ -814,6 +816,11 @@ public:
 	virtual void update() {}
 
 	/**
+	\brief Does update() have anything to do? If not, a page is left alone as long as its visibility can't change.
+	*/
+	virtual bool needsUpdate() const { return true; }
+
+	/**
 	\brief Gets the center point of the page.
 	\returns The center points of the page.
 	\note This is a non-virtual utility function common to all GeometryPage classes, don't
@@ -897,7 +904,8 @@ private:
 	bool _loaded;		//Flag indicating if page is loaded
 	bool _needsUnload;	//Flag indicating if page needs unloading before next load
 	bool _keepLoaded;	//Flag indicating if the page should not be unloaded
-	std::list<GeometryPage*>::iterator _iter;	//Iterator in loadedList
+	std::list<GeometryPage*>::iterator _iter;	//Iterator in loadedList or settledList
+	bool _settled = false;	//Flag indicating if page is in settledList
 
 	Ogre::AxisAlignedBox _trueBounds;	//Actual bounding box of the 3D geometry added to this page
 	bool _trueBoundsUndefined;			//Flag indicating if _trueBounds has not been defined yet
@@ -1264,7 +1272,7 @@ public:
 
 
 	/** \brief Internal function - DO NOT USE */
-	inline TPGeometryPages getLoadedPages() const { return loadedList; }
+	inline TPGeometryPages getLoadedPages() const { TPGeometryPages pages = loadedList; pages.insert(pages.end(), settledList.begin(), settledList.end()); return pages; }
 
 	/** \brief Internal function - DO NOT USE */
 	template <class PageType> void initPages(const TBounds& bounds, const Ogre::Any &data = Ogre::Any());
@@ -1344,6 +1352,16 @@ private:
 
 	TPGeometryPages pendingList;	//Pages of geometry to be loaded
 	TPGeometryPages loadedList;	//Pages of geometry already loaded
+	TPGeometryPages settledList;	//Also loaded, but there is nothing to do for them before the camera has moved some way
+
+	//On a large map, almost all pages of distant trees are settled. This is all that is looked at for them each frame.
+	std::vector<double> settledUntil;	//For each page of the grid: until this value of `travelled`
+	double travelled = 0;	//How far the camera has moved in total
+	Ogre::Vector3 lastCamPos = Ogre::Vector3::ZERO;
+	std::array<Ogre::Real, 6> lastRanges = {};	//The ranges with which they settled
+
+	void _unsettlePages();	//Everything about them may have changed
+	void _settlePage(GeometryPage *page, Ogre::Real distance, Ogre::Real pageLengthSq, const GeometryPageManager *prevManager);
 
 	//Cache settings
 	unsigned long maxCacheInterval;

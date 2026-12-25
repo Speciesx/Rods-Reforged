@@ -99,6 +99,7 @@ namespace Forests
       void setVisible(bool visible);
       void setFade(bool enabled, Ogre::Real visibleDist, Ogre::Real invisibleDist);
       void update();
+      bool needsUpdate() const { return !m_mapImpostorBatches.empty(); }
 
       PagedGeometry* getParentPagedGeometry() const   { return m_pPagedGeom; }
       void setBlendMode(ImpostorBlendMode blendMode)  { m_blendMode = blendMode; }

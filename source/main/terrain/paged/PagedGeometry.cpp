@@ -20,6 +20,8 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "Application.h"
 #include "PagedGeometry.h"
 #include "StaticBillboardSet.h"
+
+#include <algorithm>
 #include "PagedD3D11.h"
 #include "ThreadPool.h"
 
@@ -395,6 +397,18 @@ void GeometryPageManager::update(unsigned long deltaTime, Vector3 &camPos, Vecto
 	const Real cacheDist = farTransDist + mainGeom->getPageSize();
 	const Real cacheDistSq = cacheDist * cacheDist;
 	
+	//Pages far away from where anything changes for them are left out
+	travelled += Vector2(camPos.x - lastCamPos.x, camPos.z - lastCamPos.z).length();
+	lastCamPos = camPos;
+	const std::array<Real, 6> ranges = { nearDist, farDist, farTransDist, prevManager ? prevManager->farDist : 0,
+		prevManager ? prevManager->farTransDist : 0, mainGeom->getVisible() ? 1.f : 0.f };
+	settledUntil.resize(static_cast<size_t>(geomGridX) * geomGridZ, 0);
+	if (ranges != lastRanges)
+	{
+		_unsettlePages();
+		lastRanges = ranges;
+	}
+
 	//First calculate the general area where the pages will be processed
 	// 0,0 is the left top corner of the bounding box
 	int x1 = (int)Math::Floor(((camPos.x - cacheDist) - gridBounds.left) / mainGeom->getPageSize());
@@ -440,7 +454,15 @@ void GeometryPageManager::update(unsigned long deltaTime, Vector3 &camPos, Vecto
 	//to be loaded later, and pages within farDist will be loaded immediately.
 	for (int x = x1; x <= x2; ++x){
 		for (int z = z1; z <= z2; ++z){
+			if (!scrollBuffer && settledUntil[z * geomGridX + x] > travelled)
+				continue;
+
 			GeometryPage *blk = _getGridPage(x, z);
+			if (blk->_settled)
+			{
+				loadedList.splice(loadedList.end(), settledList, blk->_iter);
+				blk->_settled = false;
+			}
 			
 			Real dx = camPos.x - blk->_centerPoint.x;
 			Real dz = camPos.z - blk->_centerPoint.z;
@@ -633,16 +655,56 @@ void GeometryPageManager::update(unsigned long deltaTime, Vector3 &camPos, Vecto
 			blk->update();
 				
 			++i1;
+
+			//Increment the inactivity timer for the geometry
+			blk->_inactiveTime += deltaTime;
+
+			if (!scrollBuffer && distSq < cacheDistSq && !blk->needsUpdate())
+				_settlePage(blk, Math::Sqrt(distSq), pageLengthSq, prevManager);
 		}
-		
-		//Increment the inactivity timer for the geometry
-		blk->_inactiveTime += deltaTime;		
 	}
+}
+
+void GeometryPageManager::_settlePage(GeometryPage *page, Real distance, Real pageLengthSq, const GeometryPageManager *prevManager)
+{
+	//All distances from which on update() would do something else
+	Real way = Math::Abs(distance - (farTransDist + mainGeom->getPageSize()));
+	auto notBeyond = [&way, distance](Real rangeSq) { way = std::min(way, Math::Abs(distance - Math::Sqrt(std::max<Real>(rangeSq, 0)))); };
+	notBeyond(nearDistSq);
+	notBeyond(nearDistSq - pageLengthSq);
+	notBeyond(farDistSq);
+	notBeyond(farDistSq - pageLengthSq);
+	notBeyond(farTransDistSq);
+	notBeyond(farTransDistSq + pageLengthSq);
+	if (prevManager)
+		notBeyond(prevManager->farTransDistSq + pageLengthSq);
+
+	const Real MIN_WAY = 10.f;	//Not worth it
+	if (way < MIN_WAY)
+		return;
+
+	const int x = (int)Math::Floor((page->_centerPoint.x - gridBounds.left) / mainGeom->getPageSize());
+	const int z = (int)Math::Floor((page->_centerPoint.z - gridBounds.top) / mainGeom->getPageSize());
+	settledUntil[z * geomGridX + x] = travelled + way - 1.f;	//A bit earlier, because of rounding
+	settledList.splice(settledList.end(), loadedList, page->_iter);
+	page->_settled = true;
+}
+
+void GeometryPageManager::_unsettlePages()
+{
+	if (settledList.empty())
+		return;	//While a map is loaded, this is called for each tree
+
+	std::fill(settledUntil.begin(), settledUntil.end(), 0);
+	for (GeometryPage *page : settledList)
+		page->_settled = false;
+	loadedList.splice(loadedList.end(), settledList);
 }
 
 //Clears all GeometryPage's
 void GeometryPageManager::reloadGeometry()
 {
+	_unsettlePages();
 	TPGeometryPages::iterator it;
 	for (it = loadedList.begin(); it != loadedList.end(); ++it)
 	{
@@ -655,6 +717,7 @@ void GeometryPageManager::reloadGeometry()
 //Clears a single page (which contains the given point)
 void GeometryPageManager::reloadGeometryPage(const Vector3 &point)
 {
+	_unsettlePages();
 	//Determine which grid block contains the given points
 	int x = (int)Math::Floor(geomGridX * (point.x - gridBounds.left) / gridBounds.width());
 	int z = (int)Math::Floor(geomGridZ * (point.z - gridBounds.top) / gridBounds.height());
@@ -672,6 +735,7 @@ void GeometryPageManager::reloadGeometryPage(const Vector3 &point)
 //Clears pages within the radius
 void GeometryPageManager::reloadGeometryPages(const Vector3 &center, Real radius)
 {
+	_unsettlePages();
 	//First calculate a square boundary to eliminate the search space
 	TBounds area(center.x - radius, center.z - radius, center.x + radius, center.z + radius);
 
@@ -708,6 +772,7 @@ void GeometryPageManager::reloadGeometryPages(const Vector3 &center, Real radius
 //Clears pages within the bounds
 void GeometryPageManager::reloadGeometryPages(const TBounds & area)
 {
+	_unsettlePages();
 	//Determine which grid block contains the top-left corner
 	int x1 = (int)Math::Floor(geomGridX * (area.left - gridBounds.left) / gridBounds.width());
 	int z1 = (int)Math::Floor(geomGridZ * (area.top - gridBounds.top) / gridBounds.height());
@@ -737,6 +802,7 @@ void GeometryPageManager::reloadGeometryPages(const TBounds & area)
 //Loads pages within viewing range of the bounds and keeps them loaded
 void GeometryPageManager::preloadGeometry(const TBounds & area)
 {
+	_unsettlePages();
 	TBounds loadarea;
 	loadarea.left = area.left - farDist;
 	loadarea.right = area.right + farDist;
