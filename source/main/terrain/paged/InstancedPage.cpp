@@ -532,7 +532,7 @@ void InstancedTrees::_notifyCurrentCamera(Camera* camera)
 
 void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
 {
-    if (m_pages.empty())
+    if (m_pages.empty() || !m_paged_geometry->getVisible())
         return;
 
     const bool is_shadow_map = m_scene_manager->_getCurrentRenderStage() == SceneManager::IRS_RENDER_TO_TEXTURE;
@@ -548,13 +548,14 @@ void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
         m_scene_manager->_populateLightList(viewer, tree_distance, m_lights);
     }
 
-    // The nearest pages first, they hide the others
+    // Each tree counts here, wherever the centre of its page is. The nearest pages first, they hide the others
     std::vector<std::pair<Real, Page const*>> pages;
     for (Page const* page : m_pages)
     {
-        if (page->is_visible && m_camera->isVisible(page->bounds))
+        const Real squared_distance = page->bounds.squaredDistance(viewer);
+        if (squared_distance < tree_distance * tree_distance && m_camera->isVisible(page->bounds))
         {
-            pages.push_back(std::make_pair(page->bounds.squaredDistance(viewer), page));
+            pages.push_back(std::make_pair(squared_distance, page));
         }
     }
     std::sort(pages.begin(), pages.end());
@@ -663,8 +664,7 @@ void InstancedPage::removeEntities()
 
 void InstancedPage::setVisible(bool visible)
 {
-    m_page.is_visible = visible;
-    m_batch_page->setVisible(visible);
+    m_batch_page->setVisible(visible); // The instanced ones are chosen one by one
 }
 
 void InstancedPage::setFade(bool enabled, Real visible_distance, Real invisible_distance)

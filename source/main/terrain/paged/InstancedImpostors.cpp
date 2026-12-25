@@ -1,0 +1,328 @@
+/*
+    This source file is part of Rigs of Rods
+
+    For more information, see http://www.rigsofrods.org/
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+
+    Rigs of Rods is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "InstancedImpostors.h"
+
+#include "Application.h"
+#include "ImpostorPage.h"
+#include "PagedD3D11.h"
+#include "PagedLighting.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+using namespace Ogre;
+using namespace Forests;
+
+static const unsigned short FIRST_INSTANCE_UV = 4; // See Impostor_vp.glsl
+
+/// All trees with the same picture
+struct InstancedImpostors::Kind: public Renderable
+{
+    LightList const*              lights = nullptr;
+    ImpostorTexture*              texture = nullptr;
+    Vector3                       centre; //!< Of the mesh
+    float                         radius = 0.f;
+    MaterialPtr                   material;
+    std::unique_ptr<VertexData>   vertex_data;
+    std::unique_ptr<IndexData>    index_data;
+    std::vector<Picture>          pictures; //!< Those which the current view sees
+    HardwareVertexBufferSharedPtr buffer;
+
+    const MaterialPtr& getMaterial() const override { return material; }
+    void getWorldTransforms(Matrix4* transform) const override { *transform = Matrix4::IDENTITY; }
+    Real getSquaredViewDepth(const Camera*) const override { return 0.f; }
+    const LightList& getLights() const override { return *lights; }
+
+    void getRenderOperation(RenderOperation& op) override
+    {
+        vertex_data->vertexBufferBinding->setBinding(1, buffer);
+        op.operationType = RenderOperation::OT_TRIANGLE_LIST;
+        op.srcRenderable = this;
+        op.useIndexes = true;
+        op.vertexData = vertex_data.get();
+        op.indexData = index_data.get();
+        op.numberOfInstances = pictures.size();
+    }
+
+    void Upload()
+    {
+        if (buffer == nullptr || buffer->getNumVertices() < pictures.size())
+        {
+            buffer = HardwareBufferManager::getSingleton().createVertexBuffer(
+                sizeof(Picture), pictures.size() + pictures.size() / 2, HBU_CPU_TO_GPU);
+            buffer->setIsInstanceData(true);
+            buffer->setInstanceDataStepRate(1);
+        }
+        buffer->writeData(0, pictures.size() * sizeof(Picture), pictures.data(), /*discardWholeBuffer=*/true);
+    }
+};
+
+static void CreateQuad(std::unique_ptr<VertexData>& vertex_data, std::unique_ptr<IndexData>& index_data)
+{
+    const float  corners[] = { -1.f, 1.f, 0.f, 1.f, 1.f, 0.f, -1.f, -1.f, 0.f, 1.f, -1.f, 0.f };
+    const uint16 indices[] = { 0, 2, 1, 1, 2, 3 };
+
+    vertex_data.reset(new VertexData());
+    vertex_data->vertexCount = 4;
+    VertexDeclaration* declaration = vertex_data->vertexDeclaration;
+    declaration->addElement(0, 0, VET_FLOAT3, VES_POSITION);
+    declaration->addElement(1, offsetof(InstancedImpostors::Picture, centre), VET_FLOAT4, VES_TEXTURE_COORDINATES, FIRST_INSTANCE_UV);
+    declaration->addElement(1, offsetof(InstancedImpostors::Picture, half_size), VET_FLOAT2, VES_TEXTURE_COORDINATES, FIRST_INSTANCE_UV + 1);
+    declaration->addElement(1, offsetof(InstancedImpostors::Picture, colour), VET_UBYTE4_NORM, VES_TEXTURE_COORDINATES, FIRST_INSTANCE_UV + 2);
+    HardwareVertexBufferSharedPtr vertex_buffer = HardwareBufferManager::getSingleton().createVertexBuffer(3 * sizeof(float), 4, HBU_GPU_ONLY);
+    vertex_buffer->writeData(0, sizeof(corners), corners, true);
+    vertex_data->vertexBufferBinding->setBinding(0, vertex_buffer);
+
+    index_data.reset(new IndexData());
+    index_data->indexCount = 6;
+    index_data->indexBuffer = HardwareBufferManager::getSingleton().createIndexBuffer(HardwareIndexBuffer::IT_16BIT, 6, HBU_GPU_ONLY);
+    index_data->indexBuffer->writeData(0, sizeof(indices), indices, true);
+}
+
+/// The picture is unlit: it gets the light of the scene, with the colours which most of the tree has
+static MaterialPtr CreateMaterial(TexturePtr const& texture, Entity* entity)
+{
+    static int counter = 0; // Several maps of trees may use the same picture
+    MaterialPtr material = MaterialManager::getSingleton().create(
+        "InstancedImpostor" + StringConverter::toString(counter++) + "|" + texture->getName(), "Impostors");
+    material->setReceiveShadows(false);
+    Pass* pass = material->getTechnique(0)->getPass(0);
+    pass->createTextureUnitState()->setTexture(texture);
+    pass->setAlphaRejectSettings(CMPF_GREATER_EQUAL, 128);
+    pass->setCullingMode(CULL_NONE);
+
+    size_t most_indices = 0;
+    for (SubEntity* subentity : entity->getSubEntities())
+    {
+        const size_t num_indices = subentity->getSubMesh()->indexData->indexCount;
+        if (num_indices > most_indices && ImpostorTexture::CanBeUnlit(*subentity->getMaterial()))
+        {
+            most_indices = num_indices;
+            Pass const* source = subentity->getMaterial()->getTechnique(0)->getPass(0);
+            pass->setAmbient(source->getAmbient());
+            pass->setDiffuse(source->getDiffuse());
+        }
+    }
+
+    const String vertex_defines = "IMPOSTOR_YAW_ANGLES=" + StringConverter::toString(IMPOSTOR_YAW_ANGLES)
+        + ",IMPOSTOR_PITCH_ANGLES=" + StringConverter::toString(IMPOSTOR_PITCH_ANGLES);
+    HighLevelGpuProgramPtr program = PagedD3D11::GetUnifiedProgram("InstancedImpostor_vp", "Impostor_vp.glsl", vertex_defines, GPT_VERTEX_PROGRAM);
+    if (program == nullptr)
+    {
+        OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Impostor_vp.glsl does not compile, see the log");
+    }
+    pass->setVertexProgram(program->getName());
+    pass->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
+    pass->getVertexProgramParameters()->setNamedAutoConstant("camPos", GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+
+    if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, "ALPHA_TEST,IMPOSTOR,LIGHTING,PAGED_MAX_LIGHTS=1,"))
+    {
+        OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl (IMPOSTOR) does not compile, see the log");
+    }
+    PagedLighting::SetParameters(pass, 1);
+    pass->getFragmentProgramParameters()->setNamedConstant("pictureSize", Vector4(texture->getWidth(), texture->getHeight(), 0.f, 0.f));
+    pass->getFragmentProgramParameters()->setNamedConstant("pictureBackground", ImpostorPage::getImpostorBackgroundColor());
+    material->load();
+    return material;
+}
+
+InstancedImpostors::InstancedImpostors(PagedGeometry* paged_geometry):
+    m_paged_geometry(paged_geometry),
+    m_scene_manager(paged_geometry->getSceneManager())
+{
+    this->setVisibilityFlags(RoR::DEPTHMAP_VEGETATION);
+    this->setCastShadows(false);
+    m_node = paged_geometry->getSceneNode()->createChildSceneNode();
+    m_node->attachObject(this);
+}
+
+InstancedImpostors::~InstancedImpostors()
+{
+    m_node->detachObject(this);
+    m_scene_manager->destroySceneNode(m_node);
+    for (auto& pair : m_kinds)
+    {
+        if (MaterialManager::getSingletonPtr() != nullptr)
+        {
+            MaterialManager::getSingleton().remove(pair.second->material);
+        }
+        ImpostorTexture::removeTexture(pair.second->texture);
+    }
+}
+
+InstancedImpostors::Kind* InstancedImpostors::GetKind(ImpostorPage* impostor_page, Entity* entity)
+{
+    std::unique_ptr<Kind>& kind = m_kinds[entity];
+    if (kind == nullptr)
+    {
+        std::unique_ptr<Kind> new_kind(new Kind());
+        new_kind->lights = &m_lights;
+        new_kind->texture = ImpostorTexture::getTexture(impostor_page, entity);
+        new_kind->centre = new_kind->texture->getEntityCenter();
+        new_kind->radius = new_kind->texture->getEntityRadius();
+        new_kind->material = CreateMaterial(new_kind->texture->getTexture(), entity);
+        CreateQuad(new_kind->vertex_data, new_kind->index_data);
+        kind = std::move(new_kind);
+    }
+    return kind.get();
+}
+
+void InstancedImpostors::AddTree(Page& page, ImpostorPage* impostor_page, Entity* entity, Vector3 const& position,
+    Quaternion const& rotation, Vector3 const& scale, ColourValue const& colour)
+{
+    Kind* kind = this->GetKind(impostor_page, entity);
+    const Vector3 centre = position + rotation * (kind->centre * scale);
+    const Vector3 z_axis = rotation * Vector3::UNIT_Z;
+
+    Picture picture;
+    picture.centre[0] = static_cast<float>(centre.x);
+    picture.centre[1] = static_cast<float>(centre.y);
+    picture.centre[2] = static_cast<float>(centre.z);
+    picture.turn = static_cast<float>(Math::ATan2(z_axis.x, z_axis.z).valueRadians() / Math::TWO_PI);
+    picture.half_size[0] = kind->radius * 0.5f * static_cast<float>(scale.x + scale.z);
+    picture.half_size[1] = kind->radius * static_cast<float>(scale.y);
+    picture.colour[0] = static_cast<unsigned char>(Math::saturate(colour.r) * 255.f);
+    picture.colour[1] = static_cast<unsigned char>(Math::saturate(colour.g) * 255.f);
+    picture.colour[2] = static_cast<unsigned char>(Math::saturate(colour.b) * 255.f);
+    picture.colour[3] = 255;
+    page.pictures[kind].push_back(picture);
+
+    const Vector3 half_size(picture.half_size[0], std::max(picture.half_size[0], picture.half_size[1]), picture.half_size[0]);
+    page.bounds.merge(AxisAlignedBox(centre - half_size, centre + half_size));
+}
+
+void InstancedImpostors::AddPage(Page* page)
+{
+    m_pages.push_back(page);
+    m_bounds.merge(page->bounds);
+    m_node->needUpdate();
+}
+
+void InstancedImpostors::RemovePage(Page* page)
+{
+    m_pages.erase(std::remove(m_pages.begin(), m_pages.end(), page), m_pages.end());
+    if (m_pages.empty()) // Else too large bounds do no harm, and maps have thousands of pages
+    {
+        m_bounds.setNull();
+        m_node->needUpdate();
+    }
+}
+
+const String& InstancedImpostors::getMovableType() const
+{
+    static const String type = "InstancedImpostors";
+    return type;
+}
+
+const AxisAlignedBox& InstancedImpostors::getBoundingBox() const
+{
+    return m_bounds;
+}
+
+Real InstancedImpostors::getBoundingRadius() const
+{
+    return m_bounds.isFinite() ? Math::boundingRadiusFromAABB(m_bounds) : 0.f;
+}
+
+void InstancedImpostors::_notifyCurrentCamera(Camera* camera)
+{
+    MovableObject::_notifyCurrentCamera(camera);
+    m_camera = camera;
+}
+
+void InstancedImpostors::_updateRenderQueue(RenderQueue* queue)
+{
+    if (m_pages.empty() || !m_paged_geometry->getVisible())
+        return;
+
+    const Vector3 viewer = m_paged_geometry->getCamera()->getDerivedPosition(); // Also for mirrors
+    m_scene_manager->_populateLightList(viewer, 1.f, m_lights);
+    m_lights.erase(std::remove_if(m_lights.begin(), m_lights.end(),
+        [](Light const* light) { return light->getType() != Light::LT_DIRECTIONAL; }), m_lights.end());
+
+    // The picture appears while the tree is still there, see `InstancedTrees`
+    float near_start = -1.f, near_end = -1.f, far_start = 0.f, far_end = 0.f;
+    for (GeometryPageManager const* level : m_paged_geometry->getDetailLevels())
+    {
+        near_start = far_start;
+        near_end = far_start + 0.5f * (far_end - far_start);
+        far_start = static_cast<float>(level->getFarRange());
+        far_end = far_start + static_cast<float>(level->getTransition());
+    }
+
+    // The nearest pages first, they hide the others
+    std::vector<std::pair<float, Page const*>> pages;
+    for (Page const* page : m_pages)
+    {
+        if (m_camera->isVisible(page->bounds))
+        {
+            const Vector3 centre = page->bounds.getCenter();
+            pages.push_back(std::make_pair(static_cast<float>(Vector2(centre.x - viewer.x, centre.z - viewer.z).length()), page));
+        }
+    }
+    std::sort(pages.begin(), pages.end());
+
+    for (auto& pair : m_kinds)
+    {
+        pair.second->pictures.clear();
+    }
+    for (auto const& pair : pages)
+    {
+        const Vector3 half_size = pair.second->bounds.getHalfSize();
+        const float reach = static_cast<float>(Vector2(half_size.x, half_size.z).length());
+        const bool is_complete = pair.first - reach > near_end && pair.first + reach < far_start;
+        for (auto const& group : pair.second->pictures)
+        {
+            std::vector<Picture>& pictures = group.first->pictures;
+            if (is_complete)
+            {
+                pictures.insert(pictures.end(), group.second.begin(), group.second.end());
+                continue;
+            }
+            for (Picture const& picture : group.second)
+            {
+                const float distance = std::hypot(picture.centre[0] - static_cast<float>(viewer.x), picture.centre[2] - static_cast<float>(viewer.z));
+                if (distance <= near_start || distance >= far_end)
+                    continue;
+                pictures.push_back(picture);
+                const float appears = (distance - near_start) / std::max(near_end - near_start, 0.001f);
+                const float vanishes = (far_end - distance) / std::max(far_end - far_start, 0.001f);
+                pictures.back().colour[3] = static_cast<unsigned char>(255.f * Math::saturate(std::min(appears, vanishes)));
+            }
+        }
+    }
+
+    for (auto& pair : m_kinds)
+    {
+        if (!pair.second->pictures.empty())
+        {
+            pair.second->Upload();
+            queue->addRenderable(pair.second.get(), RENDER_QUEUE_MAIN);
+        }
+    }
+}
+
+void InstancedImpostors::visitRenderables(Renderable::Visitor* visitor, bool debug_renderables)
+{
+    for (auto& pair : m_kinds)
+    {
+        visitor->visit(pair.second.get(), 0, false);
+    }
+}

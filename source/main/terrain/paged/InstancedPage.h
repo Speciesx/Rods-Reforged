@@ -50,7 +50,6 @@ public:
     {
         std::map<Kind*, std::vector<Tree>> trees;
         Ogre::AxisAlignedBox               bounds;
-        bool                               is_visible = false;
     };
 
     static bool IsSupported(); //!< By the render system

@@ -267,6 +267,7 @@ set(SOURCE_FILES
         terrain/paged/BatchedGeometry.{h,cpp}
         terrain/paged/GrassLoader.{h,cpp}
         terrain/paged/ImpostorPage.{h,cpp}
+        terrain/paged/InstancedImpostors.{h,cpp}
         terrain/paged/InstancedPage.{h,cpp}
         terrain/paged/PagedGeometry.{h,cpp}
         terrain/paged/PagedD3D11.h

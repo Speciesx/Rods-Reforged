@@ -16,6 +16,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #ifndef __ImpostorPage_H__
 #define __ImpostorPage_H__
 
+#include "InstancedImpostors.h"
 #include "PagedGeometry.h"
 #include "StaticBillboardSet.h"
 
@@ -78,6 +79,9 @@ namespace Forests
    /// look exactly like the real thing, especially up close (since they are flat, and sometimes
    /// slightly pixelated).
    /// 
+   /// With a std::shared_ptr<InstancedImpostors> as data, which all pages of the detail level share, the trees are
+   /// drawn by that: in far fewer draw calls and with the light of the scene.
+   ///
    /// \note Impostors are generated only once for each entity. If you make any changes to your
    /// entities, you'll have to force impostor regeneration by deleting the prerender files
    /// located in your executable's working directory (named "Impostor.[ResourceGroup].[Entity].png")
@@ -104,6 +108,7 @@ namespace Forests
       PagedGeometry* getParentPagedGeometry() const   { return m_pPagedGeom; }
       void setBlendMode(ImpostorBlendMode blendMode)  { m_blendMode = blendMode; }
       ImpostorBlendMode getBlendMode() const          { return m_blendMode; }
+      bool isInstanced() const                        { return m_instanced_impostors != nullptr; }
 
       /// 
       ImpostorBatch* getImpostorBatch(const Ogre::String &key) const
@@ -231,6 +236,8 @@ namespace Forests
       Ogre::Vector3                 m_vecCenter;               ///<
       Ogre::Timer                   m_timerUpdate;             ///<
       TImpostorBatchs               m_mapImpostorBatches;      ///<
+      std::shared_ptr<InstancedImpostors> m_instanced_impostors;
+      InstancedImpostors::Page      m_instanced_page;
 
    private:
 
@@ -344,6 +351,12 @@ namespace Forests
       being used by something else
       */
       static void removeTexture(ImpostorTexture* Texture);
+
+      static bool CanBeUnlit(Ogre::Material const& material); //!< Not with own shaders
+
+      Ogre::TexturePtr const& getTexture() const { return texture; }
+      Ogre::Vector3 const& getEntityCenter() const { return entityCenter; }
+      float getEntityRadius() const { return static_cast<float>(entityRadius); }
 
       void regenerate();
       static void regenerateAll();

@@ -12,6 +12,10 @@ OGRE_UNIFORMS_BEGIN
 #ifdef ALPHA_TEST
     uniform float alphaRef; // alpha_rejection value of the material
 #endif
+#ifdef IMPOSTOR
+    uniform vec4 pictureSize; // of the whole texture, in pixels
+    uniform vec4 pictureBackground;
+#endif
 #ifdef LIGHTING
     uniform vec4 lightPosition[PAGED_MAX_LIGHTS];
     uniform vec4 lightDiffuseColour[PAGED_MAX_LIGHTS];
@@ -33,8 +37,10 @@ SAMPLER2D(texMap, 0);
 #define SNOW_COLOUR vec3(0.88, 0.91, 0.95) // See RoRLib_Water.glsl
 
 #ifdef LIGHTING
+#ifndef IMPOSTOR // They only get the sun
 #define PAGED_SKIP_FAR_LIGHTS
 #include "RoRLib_LightReach.glsl"
+#endif
 #include "PagedLighting.glsl"
 #endif
 #ifdef SHADOWS
@@ -52,10 +58,30 @@ IN(vec3 oNormal, TEXCOORD4)
 MAIN_DECLARATION
 {
     vec4 texColour = texture2D(texMap, oUV.xy);
+#ifdef IMPOSTOR
+    // The smaller the picture on the screen, the more of its background gets into the crown of the tree: that part of the
+    // colour is taken out again, and thinner parts still count as tree. Else distant trees would dissolve.
+    vec2 texel = oUV.xy * pictureSize.xy;
+    vec2 texelX = dFdx(texel);
+    vec2 texelY = dFdy(texel);
+    float mipLevel = max(0.5 * log2(max(max(dot(texelX, texelX), dot(texelY, texelY)), 0.0001)), 0.0);
+    texColour.rgb = saturate((texColour.rgb - pictureBackground.rgb * (1.0 - texColour.a)) / max(texColour.a, 0.05));
+    texColour.a = saturate(texColour.a * (1.0 + 0.35 * mipLevel));
+    // Pixel by pixel when the picture appears or vanishes
+    vec2 cell = floor(texel);
+    float32_t threshold = 0.02 + 0.96 * fract(52.9829189 * fract(0.06711056 * cell.x + 0.00583715 * cell.y));
+#else
+    float threshold = 0.5;
+#endif
 #ifdef ALPHA_TEST
     // texture and fading (vertex alpha) separately: their product would cut the grass blades too early
-    if (texColour.a < alphaRef || oColour.a < 0.5)
+    if (texColour.a < alphaRef || oColour.a < threshold)
         discard;
+#endif
+#ifdef UNLIT
+    // For the pictures of distant trees: the light, snow and fog come when they are shown
+    gl_FragColor = vec4(texColour.rgb * saturate(oColour.rgb), 1.0);
+    return;
 #endif
     vec4 colour = texColour * saturate(oColour);
 #ifdef LIGHTING
@@ -80,7 +106,7 @@ MAIN_DECLARATION
 #endif
     colour.rgb *= lightAmbient.xyz + pagedLighting(oPosition.xyz, normal, sunFactor);
 #else
-    // Pictures of distant trees: the light is in their colour already
+    // Pictures of distant trees with Vulkan: the light is in their colour already
     colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(2.2 * dot(colour.rgb, vec3(0.3, 0.6, 0.1))), 0.5 * lyingSnow);
 #endif
     // FOG_EXP = 1, FOG_EXP2 = 2, FOG_LINEAR = 3; FOG_NONE (0) keeps the colour

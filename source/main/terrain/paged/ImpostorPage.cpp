@@ -25,6 +25,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include <OgreTechnique.h>
 
 #include "ImpostorPage.h"
+#include "PagedD3D11.h"
 #include "StaticBillboardSet.h"
 
 using namespace Ogre;
@@ -57,6 +58,8 @@ m_vecCenter    (0, 0, 0)
 /// Destructor
 ImpostorPage::~ImpostorPage()
 {
+   this->removeEntities();
+   m_instanced_impostors.reset(); // The last page takes the materials with it, before their resource group goes
    TImpostorBatchs::iterator iter = m_mapImpostorBatches.begin(), iend = m_mapImpostorBatches.end();
    while (iter != iend)
    {
@@ -86,6 +89,8 @@ void ImpostorPage::init(PagedGeometry *geom, const Ogre::Any &data)
    assert(geom && "Null pointer to PagedGeometry");
 	m_pSceneMgr    = geom->getSceneManager();
 	m_pPagedGeom   = geom;
+	if (data.has_value())
+		m_instanced_impostors = any_cast<std::shared_ptr<InstancedImpostors>>(data);
 		
 	if (s_nSelfInstances == 1)  // first instance
    {
@@ -114,6 +119,12 @@ void ImpostorPage::setRegion(Ogre::Real left, Ogre::Real top, Ogre::Real right, 
 ///
 void ImpostorPage::addEntity(Entity *ent, const Vector3 &position, const Quaternion &rotation, const Vector3 &scale, const Ogre::ColourValue &color)
 {
+	if (m_instanced_impostors != nullptr)
+	{
+		m_instanced_impostors->AddTree(m_instanced_page, this, ent, position, rotation, scale, color);
+		return;
+	}
+
 	//Get the impostor batch that this impostor will be added to
 	ImpostorBatch *ibatch = ImpostorBatch::getBatch(this, ent);
 
@@ -130,6 +141,9 @@ void ImpostorPage::addEntity(Entity *ent, const Vector3 &position, const Quatern
 ///
 void ImpostorPage::build()
 {
+   if (!m_instanced_page.pictures.empty())
+      m_instanced_impostors->AddPage(&m_instanced_page);
+
    if (m_mapImpostorBatches.empty())
       return;
 
@@ -177,6 +191,13 @@ void ImpostorPage::setFade(bool enabled, Real visibleDist, Real invisibleDist)
 ///
 void ImpostorPage::removeEntities()
 {
+	if (!m_instanced_page.pictures.empty())
+	{
+		m_instanced_impostors->RemovePage(&m_instanced_page);
+		m_instanced_page.pictures.clear();
+		m_instanced_page.bounds.setNull();
+	}
+
 	TImpostorBatchs::iterator iter = m_mapImpostorBatches.begin(), iend = m_mapImpostorBatches.end();
    while (iter != iend)
    {
@@ -348,6 +369,58 @@ String ImpostorBatch::generateEntityKey(Entity *entity)
 	entityKey << "_RAO";
 #endif
 	return entityKey.str();
+}
+
+//-------------------------------------------------------------------------------------
+
+bool ImpostorTexture::CanBeUnlit(Material const& material)
+{
+	for (Technique const* technique : material.getTechniques())
+	{
+		if (technique->getSchemeName() == MSN_SHADERGEN)
+			continue;
+		for (Pass const* pass : technique->getPasses())
+		{
+			if (pass->isProgrammable())
+				return false;
+		}
+	}
+	return material.getNumTechniques() > 0 && material.getTechnique(0)->getNumPasses() > 0;
+}
+
+/// Only the texture: whatever the time of day is when the picture is made, it can be shown in any light
+static MaterialPtr CreateUnlitMaterial(SubEntity* subentity)
+{
+	Pass const* source = subentity->getMaterial()->getTechnique(0)->getPass(0);
+	const bool has_colours = (subentity->getSubMesh()->useSharedVertices ? subentity->getSubMesh()->parent->sharedVertexData
+		: subentity->getSubMesh()->vertexData)->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != nullptr;
+
+	MaterialPtr material = MaterialManager::getSingleton().create("UnlitImpostor|" + subentity->getMaterial()->getName(), "Impostors");
+	material->setReceiveShadows(false);
+	Pass* pass = material->getTechnique(0)->getPass(0);
+	pass->setLightingEnabled(false);
+	pass->setAlphaRejectSettings(source->getAlphaRejectFunction(), source->getAlphaRejectValue());
+	pass->setCullingMode(source->getCullingMode());
+	pass->setManualCullingMode(source->getManualCullingMode());
+	if (source->getNumTextureUnitStates() > 0)
+		pass->addTextureUnitState(OGRE_NEW TextureUnitState(pass, *source->getTextureUnitState(0)));
+
+	const String vertex_defines = has_colours ? "VERTEXCOLOUR" : "";
+	HighLevelGpuProgramPtr program = PagedD3D11::GetUnifiedProgram("UnlitImpostor_vp" + vertex_defines, "BatchPage_vp.glsl",
+		vertex_defines, GPT_VERTEX_PROGRAM);
+	const String fragment_defines = String("UNLIT,") + (source->getAlphaRejectFunction() != CMPF_ALWAYS_PASS ? "ALPHA_TEST," : "");
+	if (program == nullptr)
+	{
+		OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "BatchPage_vp.glsl does not compile, see the log");
+	}
+	pass->setVertexProgram(program->getName());
+	pass->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
+	if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, fragment_defines))
+	{
+		OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl (UNLIT) does not compile, see the log");
+	}
+	material->load();
+	return material;
 }
 
 //-------------------------------------------------------------------------------------
@@ -564,7 +637,9 @@ void ImpostorTexture::renderTextures(bool force)
 	bool needsRegen = true;
 #ifdef IMPOSTOR_FILE_SAVE
 	//Calculate the filename hash used to uniquely identity this render
-	uint32 key = FastHash(entityKey.c_str(), entityKey.size(), 0);
+	// Files without this version may only have one of their pictures (Direct3D 11 clears the whole texture)
+	const String fileKey = entityKey + (group->isInstanced() ? "|v2 unlit" : "|v2");
+	uint32 key = FastHash(fileKey.c_str(), fileKey.size(), 0);
 	String tempdir = this->group->getParentPagedGeometry()->getTempdir();
 	// Add the location only once: every addResourceLocation() appends another entry for the *same* Archive object,
 	// and removeResourceLocation() below destroys that archive while the other entries still point to it ->
@@ -592,6 +667,23 @@ void ImpostorTexture::renderTextures(bool force)
 #endif
 
 	if (needsRegen){
+		std::vector<MaterialPtr> litMaterials;
+		if (group->isInstanced())
+		{
+			for (SubEntity* subentity : entity->getSubEntities())
+			{
+				litMaterials.push_back(subentity->getMaterial());
+				if (CanBeUnlit(*subentity->getMaterial()))
+					subentity->setMaterial(CreateUnlitMaterial(subentity));
+			}
+		}
+
+		//Clear only once, with an empty picture: Direct3D 11 clears the whole texture and not just the viewport
+		entity->setVisible(false);
+		renderTarget->update();
+		entity->setVisible(true);
+		renderViewport->setClearEveryFrame(false);
+
 		//If this has not been pre-rendered, do so now
 		const float xDivFactor = 1.0f / IMPOSTOR_YAW_ANGLES;
 		const float yDivFactor = 1.0f / IMPOSTOR_PITCH_ANGLES;
@@ -615,7 +707,17 @@ void ImpostorTexture::renderTextures(bool force)
 				renderTarget->update();
 			}
 		}
-	
+
+		for (size_t i = 0; i < litMaterials.size(); ++i)
+		{
+			SubEntity* subentity = entity->getSubEntity(i);
+			if (subentity->getMaterial() != litMaterials[i])
+			{
+				MaterialManager::getSingleton().remove(subentity->getMaterial());
+				subentity->setMaterial(litMaterials[i]);
+			}
+		}
+
 #ifdef IMPOSTOR_FILE_SAVE
 		//Save RTT to file with respecting the temp dir
 		renderTarget->writeContentsToFile(tempdir + fileName+".png");
