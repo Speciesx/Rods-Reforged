@@ -1453,10 +1453,9 @@ void Actor::resetPosition(float px, float pz, bool setInitPosition, float miny)
 
     // vertical displacement
     float vertical_offset = miny - this->getMinHeight();
-    if (App::GetGameContext()->GetTerrain()->getWater())
-    {
-        vertical_offset += std::max(0.0f, App::GetGameContext()->GetTerrain()->getWater()->GetStaticWaterHeight() - miny);
-    }
+    const float ground = App::GetGameContext()->GetTerrain()->getHeightAt(px, pz);
+    const float water = App::GetGameContext()->GetTerrain()->GetStillWaterHeightAt(Vector3(px, std::max(miny, ground), pz));
+    vertical_offset += std::max(0.0f, water - miny);
     for (int i = 1; i < ar_num_nodes; i++)
     {
         if (ar_nodes[i].nd_no_ground_contact)
@@ -1817,16 +1816,20 @@ void Actor::reset(bool keep_position)
     App::GetGameContext()->PushMessage(Message(MSG_SIM_MODIFY_ACTOR_REQUESTED, (void*)rq));
 }
 
+float Actor::GetHeightAboveWater()
+{
+    const float bottom = this->getMinHeight(true);
+    const Vector3 position = this->getPosition();
+    return bottom - App::GetGameContext()->GetTerrain()->GetStillWaterHeightAt(Vector3(position.x, bottom, position.z));
+}
+
 void Actor::SoftReset()
 {
     TRIGGER_EVENT_ASYNC(SE_TRUCK_RESET, ar_instance_id);
 
     float agl = this->getHeightAboveGroundBelow(this->getMaxHeight(true), true);
 
-    if (App::GetGameContext()->GetTerrain()->getWater())
-    {
-        agl = std::min(this->getMinHeight(true) - App::GetGameContext()->GetTerrain()->getWater()->GetStaticWaterHeight(), agl);
-    }
+    agl = std::min(this->GetHeightAboveWater(), agl);
 
     if (agl < 0.0f)
     {
@@ -1972,10 +1975,7 @@ void Actor::SyncReset(bool reset_position)
         this->ResetAngle(cur_rot);
         this->resetPosition(cur_position, false);
         float agl = this->getHeightAboveGroundBelow(this->getMaxHeight(true), true);
-        if (App::GetGameContext()->GetTerrain()->getWater())
-        {
-            agl = std::min(this->getMinHeight(true) - App::GetGameContext()->GetTerrain()->getWater()->GetStaticWaterHeight(), agl);
-        }
+        agl = std::min(this->GetHeightAboveWater(), agl);
         if (agl < 0.0f)
         {
             this->resetPosition(ar_nodes[0].AbsPosition - agl * Vector3::UNIT_Y, false);

@@ -248,7 +248,14 @@ static float CalcParticleBrightness()
 
 void DustPool::update()
 {
-    Wavefield* water = (RoR::App::GetGameContext()->GetTerrain() != nullptr) ? RoR::App::GetGameContext()->GetTerrain()->getWater() : nullptr;
+    const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
+    auto find_surface = [&terrain](Vector3 const& position, float& out_height) // 0 if there is no water
+    {
+        const float height = (terrain != nullptr) ? terrain->GetWaterHeightAt(position) : RiverCourse::NO_WATER;
+        const bool is_there = height > RiverCourse::NO_WATER;
+        out_height = is_there ? height : 0.f;
+        return is_there;
+    };
     const float brightness = CalcParticleBrightness();
 
     // All slots share one deflector plane now: use the water surface at the first slot that needs it
@@ -329,9 +336,10 @@ void DustPool::update()
             emit->setEmissionRate(rates[i]);
             // Drips stop on the water surface (the deflector plane of the script sits at y=0 - they used to sink
             // to the sea floor and show up as a bright column under the boat).
-            const float surface = (water != nullptr) ? water->CalcWavesHeight(positions[i]) : 0.f;
+            float surface = 0.f;
+            const bool is_above_water = find_surface(positions[i], surface);
             set_deflector(surface);
-            if (water != nullptr)
+            if (is_above_water)
             {
                 // The deflector plane alone doesn't hold them: it is shared by all slots and follows the waves,
                 // so drops resting on it end up below it when it moves up, and sink. Let each drop die when it
@@ -353,7 +361,8 @@ void DustPool::update()
         {
             // Particles born below the water surface are not caught by the deflector plane and sink: spawn them
             // on the surface and throw them upwards in the direction of movement.
-            const float surface = (water != nullptr) ? water->CalcWavesHeight(positions[i]) : 0.f;
+            float surface = 0.f;
+            find_surface(positions[i], surface);
             if (positions[i].y < surface + 0.05f)
             {
                 positions[i].y = surface + 0.05f;
@@ -378,7 +387,9 @@ void DustPool::update()
         }
         else if (types[i] == DUST_RIPPLE)
         {
-            positions[i].y = ((water != nullptr) ? water->CalcWavesHeight(positions[i]) : 0.f) - 0.02;
+            float surface = 0.f;
+            find_surface(positions[i], surface);
+            positions[i].y = surface - 0.02f;
             emit->setPosition(positions[i]);
             set_deflector(positions[i].y);
 

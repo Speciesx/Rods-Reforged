@@ -41,7 +41,7 @@ namespace RoR {
 /// The shaders (RoRRiver_vp.glsl, RoRRiver_fp.glsl) move the waves along with the current.
 ///
 /// Where a river gets down to the sea it fades away, and the waves of the sea are calm there: see `GetWaveScale()`.
-/// There is no physics.
+/// The physics uses the same surface, see `Find()`.
 class RiverWater
 {
 public:
@@ -56,6 +56,15 @@ public:
     };
     static constexpr float NO_SEA = -1.0e6f;
 
+    /// The water at a place in the world
+    struct Place
+    {
+        bool          is_water = false;
+        float         height = RiverCourse::NO_WATER;
+        Ogre::Vector3 current = Ogre::Vector3::ZERO; //!< Meters per second. Gets weaker where the river ends
+        float         clarity = 0.f;                 //!< See `RiverWaterSettings`
+    };
+
     explicit RiverWater(Ogre::SceneManager* scene_manager);
     ~RiverWater();
 
@@ -66,6 +75,10 @@ public:
 
     /// How much of the height of their waves the sea has here, 0 - 1. Thread-safe between updates
     float GetWaveScale(float x, float z) const;
+
+    bool HasWater() const { return !m_squares.empty(); }
+    /// Not below the bed of the river, there may be a tunnel. Thread-safe between updates
+    Place Find(Ogre::Vector3 const& position) const;
 
 private:
     class Chunk;
@@ -80,8 +93,25 @@ private:
         std::vector<float> values;
     };
 
+    /// What `Find()` needs, at the corners of the grid
+    struct Sample
+    {
+        float         height = 0.f, ground = 0.f;
+        float         cover = 0.f; //!< 0: no water
+        float         clarity = 0.f;
+        Ogre::Vector3 current = Ogre::Vector3::ZERO;
+    };
+    /// Squares of the grid, those without a river aren't stored
+    struct SquareMap
+    {
+        int              first_column = 0, first_row = 0, columns = 0, rows = 0;
+        float            cell = 1.f;     //!< Meters
+        std::vector<int> numbers;        //!< In `m_squares`, or -1
+    };
+
     void Rebuild(Scene const& scene);
     void MakeChunks(std::vector<Surface> const& surfaces, Scene const& scene);
+    void AddSquare(int column, int row, std::vector<Vertex> const& grid, Scene const& scene);
     Vertex MakeVertex(Ogre::Vector2 const& place, std::vector<Surface> const& surfaces, std::vector<size_t> const& near_surfaces, Scene const& scene) const;
     void CalmSea(std::vector<Surface> const& surfaces, float sea_height);
 
@@ -89,6 +119,8 @@ private:
     std::vector<RiverCourse>            m_courses;
     std::vector<std::unique_ptr<Chunk>> m_chunks;
     WaveScaleMap                        m_wave_scale;
+    SquareMap                           m_square_map;
+    std::vector<std::vector<Sample>>    m_squares;
     float                               m_sea_height = NO_SEA; //!< When the surfaces were made
     bool                                m_is_outdated = false;
     uint64_t                            m_rebuild_time = 0;    //!< Not earlier. Milliseconds, also while the simulation is paused

@@ -783,8 +783,7 @@ void CameraManager::UpdateCameraBehaviorStatic()
                 distance > cmradius * std::max(25.0f, speed * 1.15f) ||
                 intersectsTerrain(m_staticcam_position, lookAt, lookAtPrediction, interval))
         {
-            const auto water = App::GetGameContext()->GetTerrain()->getWater();
-            float water_height = (water && !water->IsUnderWater(lookAt)) ? water->GetStaticWaterHeight() : 0.0f;
+            const bool is_diving = App::GetGameContext()->GetTerrain()->IsUnderWater(lookAt);
             float desired_offset = std::max(std::sqrt(radius) * 2.89f, App::gfx_camera_height->getFloat());
 
             std::vector<std::pair<float, Vector3>> viable_positions;
@@ -804,8 +803,11 @@ void CameraManager::UpdateCameraBehaviorStatic()
                     float  rnd = frand() > 0.5f ? arnd : -arnd;
                     pos += (velocity + velocity.crossProduct(Vector3::UNIT_Y) * rnd) * dist;
                 }
-                pos.y = std::max(pos.y, water_height);
                 pos.y = std::max(pos.y, App::GetGameContext()->GetTerrain()->getHeightAt(pos.x, pos.z));
+                if (!is_diving)
+                {
+                    pos.y = std::max(pos.y, App::GetGameContext()->GetTerrain()->GetStillWaterHeightAt(pos));
+                }
                 pos.y += desired_offset * (i < 7 ? 1.0f : frand());
                 if (!intersectsTerrain(pos, lookAt, lookAtPrediction, interval))
                 {

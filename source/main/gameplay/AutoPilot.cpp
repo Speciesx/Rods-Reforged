@@ -340,8 +340,7 @@ void Autopilot::gpws_update(float spawnheight)
     if (mode_gpws && ref_b)
     {
         float groundalt = App::GetGameContext()->GetTerrain()->getHeightAt(ref_c->AbsPosition.x, ref_c->AbsPosition.z);
-        if (App::GetGameContext()->GetTerrain()->getWater() && groundalt < App::GetGameContext()->GetTerrain()->getWater()->GetStaticWaterHeight())
-            groundalt = App::GetGameContext()->GetTerrain()->getWater()->GetStaticWaterHeight();
+        groundalt = std::max(groundalt, App::GetGameContext()->GetTerrain()->GetStillWaterHeightAt(ref_c->AbsPosition));
         float height = (ref_c->AbsPosition.y - groundalt - spawnheight) * 3.28083f; //in feet!
         //skip height warning sounds when the plane is slower then ~10 knots
         if ((ref_c->Velocity.length() * 1.9685f) > 10.0f)

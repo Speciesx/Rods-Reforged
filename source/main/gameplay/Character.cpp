@@ -218,22 +218,19 @@ void Character::update(float dt)
 
         // water stuff
         bool isswimming = false;
-        float wheight = -99999;
-
-        if (App::GetGameContext()->GetTerrain()->getWater())
+        const float wheight = App::GetGameContext()->GetTerrain()->GetWaterHeightAt(position);
+        if (position.y < wheight - 1.8f)
         {
-            wheight = App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(position);
-            if (position.y < wheight - 1.8f)
-            {
-                position.y = wheight - 1.8f;
-                m_character_v_speed = 0.0f;
-            }
+            position.y = wheight - 1.8f;
+            m_character_v_speed = 0.0f;
         }
 
         // 0.1 due to 'jumping' from waves -> not nice looking
-        if (App::GetGameContext()->GetTerrain()->getWater() && (wheight - pheight > 1.8f) && (position.y + 0.1f <= wheight))
+        if ((wheight - pheight > 1.8f) && (position.y + 0.1f <= wheight))
         {
             isswimming = true;
+            const Vector3 current = App::GetGameContext()->GetTerrain()->GetCurrentAt(position);
+            position += dt * Vector3(current.x, 0.f, current.z); // Up and down, the character follows the surface
         }
 
         float tmpJoy = 0.0f;

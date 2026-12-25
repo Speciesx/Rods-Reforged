@@ -924,7 +924,7 @@ void TerrainEditorPanel::DrawVehicleBrowser()
                     {
                         m_vehicle = entry;
                         placer.vehicle_name = selected ? std::string() : GetTobjName(entry); // Again: put it away
-                        const bool afloat = entry->driveable == BOAT && App::GetGameContext()->GetTerrain()->getWater() != nullptr;
+                        const bool afloat = entry->driveable == BOAT && App::GetGameContext()->GetTerrain()->HasWater();
                         placer.vehicle_type = afloat ? TObjSpecialObject::BOAT : TObjSpecialObject::TRUCK;
                     }
                     ImGui::PopID();

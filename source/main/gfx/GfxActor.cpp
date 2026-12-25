@@ -631,19 +631,19 @@ void RoR::GfxActor::UpdateParticles(float dt)
         }
 
         // Water splash and ripple
-        if (n.nd_under_water && !nfx.nx_no_particles && App::GetGameContext()->GetTerrain()->getWater() != nullptr)
+        if (n.nd_under_water && !nfx.nx_no_particles)
         {
-            // Follow the rendered wave (CalcWavesHeight() is the static level if the sea is flat)
-            const float surface_height = App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(n.AbsPosition);
-            if ((surface_height - n.AbsPosition.y < 0.2f) && (n.Velocity.squaredLength() > 4.f))
+            const float surface_height = App::GetGameContext()->GetTerrain()->GetWaterHeightAt(n.AbsPosition); // Follow the rendered wave
+            const Ogre::Vector3 velocity = n.Velocity - App::GetGameContext()->GetTerrain()->GetCurrentAt(n.AbsPosition); // In the water
+            if ((surface_height - n.AbsPosition.y < 0.2f) && (velocity.squaredLength() > 4.f))
             {
                 if (m_particles_splash)
                 {
-                    m_particles_splash->allocSplash(n.AbsPosition, n.Velocity);
+                    m_particles_splash->allocSplash(n.AbsPosition, velocity);
                 }
                 if (m_particles_ripple)
                 {
-                    m_particles_ripple->allocRipple(n.AbsPosition, n.Velocity);     
+                    m_particles_ripple->allocRipple(n.AbsPosition, velocity);
                 }
             }
         }
@@ -2375,7 +2375,8 @@ void RoR::GfxActor::UpdateAirbrakes()
 
 void RoR::GfxActor::UpdateCParticles()
 {
-    Wavefield* water = (App::GetGameContext()->GetTerrain() != nullptr) ? App::GetGameContext()->GetTerrain()->getWater() : nullptr;
+    const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
+    const bool has_water = terrain != nullptr && terrain->HasWater();
 
     for (CParticle& cparticle: m_cparticles)
     {
@@ -2384,9 +2385,9 @@ void RoR::GfxActor::UpdateCParticles()
 
         // The water particle scripts (e.g. boat jets) have their deflector plane at world y=0: on maps with another water level
         // the spray fell through the sea. Put the plane on the water surface if the emitter is at the water.
-        if (water != nullptr)
+        if (has_water)
         {
-            const float surface = water->CalcWavesHeight(pos);
+            const float surface = terrain->GetWaterHeightAt(pos);
             if (pos.y < surface + 5.f)
             {
                 // Particles born below the plane are not deflected and sink: emit from the surface instead.

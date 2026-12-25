@@ -537,14 +537,46 @@ void RoR::Terrain::UpdateRivers()
     m_river_water->Update(scene);
 }
 
+bool RoR::Terrain::HasWater() const
+{
+    return m_wavefield != nullptr || (m_river_water != nullptr && m_river_water->HasWater());
+}
+
 float RoR::Terrain::GetWaterHeightAt(Ogre::Vector3 const& position)
 {
-    float height = m_wavefield ? m_wavefield->CalcWavesHeight(position) : RiverCourse::NO_WATER;
-    if (m_river_water != nullptr)
-    {
-        for (RiverCourse const& river : m_rivers) { height = std::max(height, river.GetHeight(position.x, position.z)); }
-    }
-    return height;
+    const float sea = m_wavefield ? m_wavefield->CalcWavesHeight(position) : RiverCourse::NO_WATER;
+    const RiverWater::Place river = m_river_water ? m_river_water->Find(position) : RiverWater::Place();
+    return river.is_water ? std::max(sea, river.height) : sea;
+}
+
+float RoR::Terrain::GetStillWaterHeightAt(Ogre::Vector3 const& position)
+{
+    const float sea = m_wavefield ? m_wavefield->GetStaticWaterHeight() : RiverCourse::NO_WATER;
+    const RiverWater::Place river = m_river_water ? m_river_water->Find(position) : RiverWater::Place();
+    return river.is_water ? std::max(sea, river.height) : sea;
+}
+
+bool RoR::Terrain::IsUnderWater(Ogre::Vector3 const& position)
+{
+    if (m_wavefield && m_wavefield->IsUnderWater(position)) // Faster than looking for the height
+        return true;
+    if (m_river_water == nullptr)
+        return false;
+    const RiverWater::Place river = m_river_water->Find(position);
+    return river.is_water && position.y < river.height;
+}
+
+Ogre::Vector3 RoR::Terrain::GetCurrentAt(Ogre::Vector3 const& position) const
+{
+    return m_river_water ? m_river_water->Find(position).current : Ogre::Vector3::ZERO;
+}
+
+Ogre::Vector3 RoR::Terrain::GetWaterVelocityAt(Ogre::Vector3 const& position)
+{
+    const RiverWater::Place river = m_river_water ? m_river_water->Find(position) : RiverWater::Place();
+    if (river.is_water || m_wavefield == nullptr)
+        return river.current;
+    return river.current + m_wavefield->CalcWavesVelocity(position);
 }
 
 void RoR::Terrain::removeWater()
@@ -723,7 +755,7 @@ SoilProperties RoR::Terrain::GetSoilAt(Ogre::Vector3 const& position, bool is_un
     soil.ScaleDepth(std::max(App::sim_ground_max_depth->getFloat(), 0.f) / USUAL_DEPTH);
 
     float wetness = 0.f;
-    if (m_wavefield && position.y < m_wavefield->GetStaticWaterHeight() + 0.1f)
+    if (position.y < this->GetStillWaterHeightAt(position) + 0.1f)
     {
         wetness = 1.f;
     }

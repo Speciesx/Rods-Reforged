@@ -66,6 +66,12 @@ inline float Buoyance::computeVolume(Vec3 o, Vec3 a, Vec3 b, Vec3 c)
     return ((a - o).dotProduct((b - o).crossProduct(c - o))) / 6.0;
 }
 
+/// Of a corner of a triangle whose middle is in the water. The corner itself may be above the bank of a river, where there is none
+static float GetDepth(Vec3 const& position)
+{
+    return std::max(0.f, App::GetGameContext()->GetTerrain()->GetWaterHeightAt(position) - position.y);
+}
+
 //compute pressure and drag force on a submerged triangle
 Vec3 Buoyance::computePressureForceSub(Vec3 a, Vec3 b, Vec3 c, Vec3 vel, int type)
 {
@@ -80,9 +86,9 @@ Vec3 Buoyance::computePressureForceSub(Vec3 a, Vec3 b, Vec3 c, Vec3 vel, int typ
     if (type != BUOY_DRAGONLY)
     {
         //compute pression prism points
-        Vec3 ap = a + (App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(a) - a.y) * 9810 * normal;
-        Vec3 bp = b + (App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(b) - b.y) * 9810 * normal;
-        Vec3 cp = c + (App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(c) - c.y) * 9810 * normal;
+        Vec3 ap = a + GetDepth(a) * 9810 * normal;
+        Vec3 bp = b + GetDepth(b) * 9810 * normal;
+        Vec3 cp = c + GetDepth(c) * 9810 * normal;
         //find centroid
         Vec3 ctd = (a + b + c + ap + bp + cp) / 6.0;
         //compute volume
@@ -99,10 +105,10 @@ Vec3 Buoyance::computePressureForceSub(Vec3 a, Vec3 b, Vec3 c, Vec3 vel, int typ
     if (type != BUOY_DRAGLESS)
     {
         //now, the drag
-        //take in account the wave speed
+        //take in account the speed of the waves and the current
         //compute center
         Vec3 tc = (a + b + c) / 3.0;
-        vel = vel - App::GetGameContext()->GetTerrain()->getWater()->CalcWavesVelocity(tc);
+        vel = vel - App::GetGameContext()->GetTerrain()->GetWaterVelocityAt(tc);
         float vell = vel.length();
         if (vell > 0.01)
         {
@@ -120,13 +126,13 @@ Vec3 Buoyance::computePressureForceSub(Vec3 a, Vec3 b, Vec3 c, Vec3 vel, int typ
                     if (fxdir.y < 0)
                         fxdir.y = -fxdir.y;
 
-                    if (App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(a) - a.y < 0.1)
+                    if (GetDepth(a) < 0.1f)
                         splashp->malloc(a, fxdir);
 
-                    else if (App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(b) - b.y < 0.1)
+                    else if (GetDepth(b) < 0.1f)
                         splashp->malloc(b, fxdir);
 
-                    else if (App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(c) - c.y < 0.1)
+                    else if (GetDepth(c) < 0.1f)
                         splashp->malloc(c, fxdir);
                 }
             }
@@ -145,7 +151,7 @@ Vec3 Buoyance::computePressureForceSub(Vec3 a, Vec3 b, Vec3 c, Vec3 vel, int typ
 //compute pressure and drag forces on a random triangle
 Vec3 Buoyance::computePressureForce(Vec3 a, Vec3 b, Vec3 c, Vec3 vel, int type)
 {
-    float wha = App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight((a + b + c) / 3.0);
+    float wha = App::GetGameContext()->GetTerrain()->GetWaterHeightAt((a + b + c) / 3.0);
     //check if fully emerged
     if (a.y > wha && b.y > wha && c.y > wha)
         return Vec3();
@@ -199,9 +205,9 @@ Vec3 Buoyance::computePressureForce(Vec3 a, Vec3 b, Vec3 c, Vec3 vel, int type)
 
 void Buoyance::computeNodeForce(BuoyCachedNode* a, BuoyCachedNode* b, BuoyCachedNode* c, int type, float timeshift)
 {
-    if (a->AbsPosition.y > App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(a->AbsPosition) &&
-        b->AbsPosition.y > App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(b->AbsPosition) &&
-        c->AbsPosition.y > App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(c->AbsPosition))
+    if (a->AbsPosition.y > App::GetGameContext()->GetTerrain()->GetWaterHeightAt(a->AbsPosition) &&
+        b->AbsPosition.y > App::GetGameContext()->GetTerrain()->GetWaterHeightAt(b->AbsPosition) &&
+        c->AbsPosition.y > App::GetGameContext()->GetTerrain()->GetWaterHeightAt(c->AbsPosition))
         return;
 
     //compute center

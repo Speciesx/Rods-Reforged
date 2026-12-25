@@ -35,6 +35,7 @@ using namespace RoR;
 
 static const uint64_t REBUILD_DELAY = 200;    //!< Milliseconds, while the ground is being shaped
 static const int   CHUNK_CELLS = 32;
+static const int   ROW = CHUNK_CELLS + 1;    //!< Corners of them
 static const float MIN_CELL = 1.f, MAX_CELL = 2.f; //!< Meters. Large when there is a lot of water ...
 static const float MAX_VERTICES = 250000.f;  //!< ... more than this
 static const float BANK_MARGIN = 2.5f;       //!< Meters. The water goes on into the bank, so that the shore isn't seen at its edge
@@ -297,11 +298,15 @@ RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surf
         is_beyond_bank = is_beyond_bank && here.beside < -SHORE_STEP;
     }
     float depth = height - ground;
-    if (cover <= 0.f || (is_beyond_bank && depth > 0.f)) // Behind the bank, the ground may be lower than the water
+    if (is_beyond_bank && depth > 0.f) // Behind the bank, the ground may be lower than the water
+    {
+        cover = 0.f;
+    }
+    if (cover <= 0.f)
     {
         depth = NOT_HERE;
+        height = ground;
     }
-    if (cover <= 0.f) { height = ground; }
     return { Vector3f(place.x, height, place.y), { flow.x, flow.y, depth, cover }, { slope, foam, clarity, std::max(slope, seam * SEAM_FOAM) } };
 }
 
@@ -415,6 +420,8 @@ void RiverWater::Rebuild(Scene const& scene)
 {
     m_chunks.clear();
     m_wave_scale = WaveScaleMap();
+    m_square_map = SquareMap();
+    m_squares.clear();
     m_is_outdated = false;
     m_sea_height = scene.sea_height;
 
@@ -454,7 +461,18 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
         }
     }
 
-    static const int ROW = CHUNK_CELLS + 1;
+    if (squares.empty())
+        return;
+
+    SquareMap& map = m_square_map;
+    map.cell = cell;
+    map.first_column = squares.begin()->first.first; // They are sorted by it
+    map.columns = squares.rbegin()->first.first - map.first_column + 1;
+    const auto rows = std::minmax_element(squares.begin(), squares.end(), [](auto const& a, auto const& b) { return a.first.second < b.first.second; });
+    map.first_row = rows.first->first.second;
+    map.rows = rows.second->first.second - map.first_row + 1;
+    map.numbers.assign(static_cast<size_t>(map.columns) * map.rows, -1);
+
     for (auto const& square : squares)
     {
         std::vector<Vertex> grid;
@@ -464,6 +482,7 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
             const Vector2 place(static_cast<float>(square.first.first * CHUNK_CELLS + i % ROW), static_cast<float>(square.first.second * CHUNK_CELLS + i / ROW));
             grid.push_back(this->MakeVertex(place * cell, surfaces, square.second, scene));
         }
+        this->AddSquare(square.first.first, square.first.second, grid, scene);
 
         // Only the triangles with water
         std::vector<Vertex> vertices;
@@ -546,6 +565,68 @@ void RiverWater::CalmSea(std::vector<Surface> const& surfaces, float sea_height)
             }
         }
     }
+}
+
+void RiverWater::AddSquare(int column, int row, std::vector<Vertex> const& grid, Scene const& scene)
+{
+    std::vector<Sample> samples;
+    samples.reserve(grid.size());
+    for (Vertex const& vertex : grid)
+    {
+        Sample sample;
+        sample.height = vertex.position.y;
+        sample.ground = scene.get_ground(vertex.position.x, vertex.position.z);
+        sample.cover = vertex.flow[3];
+        sample.clarity = vertex.look[2];
+        const float speed = std::sqrt(vertex.flow[0] * vertex.flow[0] + vertex.flow[1] * vertex.flow[1]);
+        sample.current = Vector3(vertex.flow[0], -vertex.look[0] * speed, vertex.flow[1]) * sample.cover;
+        samples.push_back(sample);
+    }
+    m_square_map.numbers[static_cast<size_t>(row - m_square_map.first_row) * m_square_map.columns + column - m_square_map.first_column] = static_cast<int>(m_squares.size());
+    m_squares.push_back(std::move(samples));
+}
+
+RiverWater::Place RiverWater::Find(Vector3 const& position) const
+{
+    static const float BELOW_BED = 2.f; // Meters. Wheels may be in soft ground
+
+    Place place;
+    SquareMap const& map = m_square_map;
+    const float x = position.x / (map.cell * CHUNK_CELLS) - map.first_column, z = position.z / (map.cell * CHUNK_CELLS) - map.first_row;
+    if (!(x >= 0.f && z >= 0.f && x < map.columns && z < map.rows)) // Also if there is none, or for NaN
+        return place;
+
+    const int column = static_cast<int>(x), row = static_cast<int>(z);
+    const int number = map.numbers[static_cast<size_t>(row) * map.columns + column];
+    if (number < 0)
+        return place;
+
+    const float in_x = (x - column) * CHUNK_CELLS, in_z = (z - row) * CHUNK_CELLS;
+    const int cell_x = std::min(static_cast<int>(in_x), CHUNK_CELLS - 1), cell_z = std::min(static_cast<int>(in_z), CHUNK_CELLS - 1);
+    const float part_x = in_x - cell_x, part_z = in_z - cell_z;
+    Sample const* corner = &m_squares[number][static_cast<size_t>(cell_z) * ROW + cell_x];
+    float cover = 0.f, ground = 0.f, height = 0.f, clarity = 0.f, wet_share = 0.f;
+    for (int i = 0; i < 4; i++)
+    {
+        Sample const& sample = corner[(i / 2) * ROW + i % 2];
+        const float share = (i % 2 == 0 ? 1.f - part_x : part_x) * (i / 2 == 0 ? 1.f - part_z : part_z);
+        ground += sample.ground * share;
+        if (sample.cover > 0.f) // The height is only known there
+        {
+            wet_share += share;
+            cover += sample.cover * share;
+            height += sample.height * share;
+            clarity += sample.clarity * share;
+            place.current += sample.current * share;
+        }
+    }
+    if (cover < 0.01f || position.y < ground - BELOW_BED)
+        return Place();
+
+    place.is_water = cover >= 0.5f;
+    place.height = height / wet_share;
+    place.clarity = clarity / wet_share;
+    return place;
 }
 
 float RiverWater::GetWaveScale(float x, float z) const

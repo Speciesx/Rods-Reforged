@@ -252,9 +252,7 @@ float SkyXRainParticles::SurfaceBelow(float x, float z, float top) const
     const float cz = std::min(std::max(z, 0.f), size.z);
 
     float h = terrain->GetCollisions()->getSurfaceHeightBelow(cx, cz, top);
-    if (m_has_water)
-        h = std::max(h, m_water_height);
-    return h;
+    return std::max(h, terrain->GetStillWaterHeightAt(Ogre::Vector3(cx, h, cz)));
 }
 
 bool SkyXRainParticles::InsideOccluder(float x, float y, float z) const
@@ -327,7 +325,8 @@ void SkyXRainParticles::AddSplash(const Drop& d)
     Splash& s = m_splashes[m_next_splash];
     m_next_splash = (m_next_splash + 1) % m_splashes.size(); // overwrites the oldest one if the pool is full
 
-    const bool on_water = m_has_water && d.kill_y <= m_water_height + 0.02f;
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    const bool on_water = (terrain != nullptr) && d.kill_y <= terrain->GetStillWaterHeightAt(Ogre::Vector3(d.pos.x, d.kill_y, d.pos.z)) + 0.02f;
     s.pos = Ogre::Vector3(d.pos.x, d.kill_y + 0.04f, d.pos.z);
     s.age = 0.f;
     s.life = Ogre::Math::RangeRandom(0.3f, 0.5f);
@@ -444,11 +443,6 @@ void SkyXRainParticles::Update(float dt, const Ogre::Vector3& cam_pos, const Ogr
     m_last_cam_pos = cam_pos;
     m_cam_pos = cam_pos;
     m_box_center = Ogre::Vector3(cam_pos.x + m_cam_vel.x * 0.35f, cam_pos.y, cam_pos.z + m_cam_vel.z * 0.35f);
-
-    // --- Water level (static water) ---
-    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
-    m_has_water = (terrain != nullptr) && (terrain->getWater() != nullptr);
-    m_water_height = m_has_water ? terrain->getWaterHeight() : 0.f;
 
     // --- Wind slant (same wind as the screen-space precipitation) ---
     const Ogre::Vector3 drift = GetWindDrift(m_skyx);

@@ -53,12 +53,12 @@ Screwprop::~Screwprop()
 
 void Screwprop::updateForces(int update)
 {
-    const auto water = App::GetGameContext()->GetTerrain()->getWater();
-    if (!water)
+    const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
+    if (!terrain->HasWater())
         return;
 
     // if engine air intake is defined and under water, cut the throttle
-    if (m_air_intake_node != NODENUM_INVALID && water->IsUnderWater(m_actor->ar_nodes[m_air_intake_node].AbsPosition))
+    if (m_air_intake_node != NODENUM_INVALID && terrain->IsUnderWater(m_actor->ar_nodes[m_air_intake_node].AbsPosition))
     {
         this->setThrottle(0);
         return; // drowned!
@@ -67,7 +67,7 @@ void Screwprop::updateForces(int update)
     if (!m_engine_on)
         return; // switched off
 
-    float depth = App::GetGameContext()->GetTerrain()->getWater()->CalcWavesHeight(m_actor->ar_nodes[noderef].AbsPosition) - m_actor->ar_nodes[noderef].AbsPosition.y;
+    float depth = terrain->GetWaterHeightAt(m_actor->ar_nodes[noderef].AbsPosition) - m_actor->ar_nodes[noderef].AbsPosition.y;
     if (depth < 0)
         return; //out of water!
     Vector3 dir = m_actor->ar_nodes[nodeback].RelPosition - m_actor->ar_nodes[noderef].RelPosition;

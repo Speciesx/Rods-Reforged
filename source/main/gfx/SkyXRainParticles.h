@@ -135,8 +135,6 @@ private:
     float m_streak_scale = 1.f;
     float m_shelter = 0.f;
     Ogre::Vector3 m_drift = Ogre::Vector3::ZERO;
-    float m_water_height = 0.f;
-    bool m_has_water = false;
     Ogre::ColourValue m_drop_colour = Ogre::ColourValue::Black;
     Ogre::ColourValue m_splash_colour = Ogre::ColourValue::Black;
 };

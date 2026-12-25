@@ -77,7 +77,7 @@ public:
     SurveyMapEntityVec&     getSurveyMapEntities();
     ProceduralManagerPtr    getProceduralManager();
     // Not exported to script:
-    float                   getWaterHeight() const;
+    float                   getWaterHeight() const; //!< Of the sea, as the map has it
     TerrainGeometryManager* getGeometryManager()          { return m_geometry_manager; }
     TerrainObjectManager*   getObjectManager()            { return m_object_manager; }
     HydraxWater*            getHydraxManager()            { return m_hydrax_water; }
@@ -85,10 +85,21 @@ public:
     RTSSManager*            getRTSSManager()              { return m_rtss_manager; }
     TerrainEditor*          GetTerrainEditor()            { return &m_terrain_editor; }
     Collisions*             GetCollisions()               { return m_collisions; }
-    Wavefield*              getWater()                    { return m_wavefield.get(); }
+    Wavefield*              getWater()                    { return m_wavefield.get(); } //!< The sea. For the water at some place, see "Water"
     IGfxWater*              getGfxWater()                 { return m_gfx_water.get(); }
     RiverWater*             GetRiverWater()               { return m_river_water.get(); } //!< `nullptr` if there are no rivers with water
     GroundDeformation*      GetGroundDeformation()        { return m_ground_deformation.get(); } //!< `nullptr` if the map or render system can't show it
+    /// @}
+
+    /// @name Water
+    /// Of the sea and the rivers. Thread-safe while the physics runs. `position` also has a height: a tunnel below a river is dry.
+    /// @{
+    bool                    HasWater() const; //!< Anywhere
+    float                   GetWaterHeightAt(Ogre::Vector3 const& position); //!< With the waves. `RiverCourse::NO_WATER`, far below everything, if there is none
+    float                   GetStillWaterHeightAt(Ogre::Vector3 const& position); //!< Same without the waves
+    bool                    IsUnderWater(Ogre::Vector3 const& position);
+    Ogre::Vector3           GetCurrentAt(Ogre::Vector3 const& position) const; //!< Of a river, meters per second
+    Ogre::Vector3           GetWaterVelocityAt(Ogre::Vector3 const& position); //!< The current, or how the waves move the water
     /// @}
 
     /// @name Visuals
@@ -108,7 +119,6 @@ public:
     void                    SetRivers(std::vector<RiverCourse> const& courses); //!< Their water
     std::vector<RiverCourse> const& GetRivers() const     { return m_rivers; }
     void                    UpdateRivers();
-    float                   GetWaterHeightAt(Ogre::Vector3 const& position); //!< Of the sea with its waves, or a river. Far below everything if there is none.
     void                    SetWater(bool has_water, float height); //!< Adds, removes or moves the water; it may still be switched off in the settings
     bool                    AddGround(OTCLayer const& layer); //!< See `TerrainGeometryManager::AddGround()`
     void                    RemoveLastGround();

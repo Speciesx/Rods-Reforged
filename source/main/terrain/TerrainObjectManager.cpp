@@ -1315,7 +1315,7 @@ void TerrainObjectManager::LoadPredefinedActors()
             continue; // Skip static objects
         }
 
-        if ((object->special_object_type == TObjSpecialObject::BOAT) && (terrainManager->getWater() == nullptr))
+        if ((object->special_object_type == TObjSpecialObject::BOAT) && !terrainManager->HasWater())
         {
             continue; // Don't spawn boats if there's no water.
         }

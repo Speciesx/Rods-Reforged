@@ -154,7 +154,7 @@ SkyXManager::~SkyXManager()
     mRainShelter.reset();
     mSnowTracks.reset();
     SceneSnow::Set(0.f); // The next map may have no SkyX
-    this->UpdateUnderwaterView(false);
+    this->UpdateUnderwaterView(false, 0.f);
     mWeatherAudio.reset();
     mRainParticles.reset();
     mSnowflakes.reset();
@@ -205,9 +205,9 @@ bool SkyXManager::update(float dt, float audio_dt)
 	// 3D rain (dt = 0 freezes it while paused)
 	const Ogre::Vector3 camPos = App::GetCameraManager()->GetCameraNode()->_getDerivedPosition();
 	const auto water = App::GetGameContext()->GetTerrain()->getWater();
-	const bool camUnderwater = (water != nullptr) && water->IsUnderWater(camPos);
+	const bool camUnderwater = App::GetGameContext()->GetTerrain()->IsUnderWater(camPos);
 	mRainParticles->Update(audio_dt < 0.f ? dt : audio_dt, camPos, mSkyLightColour, camUnderwater);
-	this->UpdateUnderwaterView(camUnderwater);
+	this->UpdateUnderwaterView(camUnderwater, this->GetUnderwaterSight(camPos));
 	if (!mUwActive)
 		this->UpdateAltitudeFog(camPos);
 
@@ -383,7 +383,17 @@ void SkyXManager::UpdateAltitudeFog(const Ogre::Vector3& camPos)
 	sm->setFog(mode, sm->getFogColour(), mAltFogSetDensity, mAltFogSetStart, mAltFogSetEnd);
 }
 
-void SkyXManager::UpdateUnderwaterView(bool camUnderwater)
+float SkyXManager::GetUnderwaterSight(Ogre::Vector3 const& position) const
+{
+	const float SEA_SIGHT = 250.f;
+	const float SIGHT_PER_CLARITY = 5.f; // `RiverWaterSettings::clarity` is the way down and up again, with the bright ground below
+
+	RiverWater const* rivers = App::GetGameContext()->GetTerrain()->GetRiverWater();
+	const RiverWater::Place place = (rivers != nullptr) ? rivers->Find(position) : RiverWater::Place();
+	return place.is_water ? std::max(place.clarity * SIGHT_PER_CLARITY, 1.f) : SEA_SIGHT;
+}
+
+void SkyXManager::UpdateUnderwaterView(bool camUnderwater, float sight)
 {
 	Ogre::Camera* cam = App::GetCameraManager() ? App::GetCameraManager()->GetCamera() : nullptr;
 	Ogre::Viewport* vp = cam ? cam->getViewport() : nullptr;
@@ -406,7 +416,7 @@ void SkyXManager::UpdateUnderwaterView(bool camUnderwater)
 		const Ogre::Vector3 c = this->GetWaterColor();
 		const Ogre::ColourValue water(std::min(c.x, 1.f), std::min(c.y, 1.f), std::min(c.z, 1.f));
 		vp->setBackgroundColour(water);
-		const Ogre::Real end = (mUwSavedFogMode == Ogre::FOG_LINEAR && mUwSavedFogEnd > 0.f) ? std::min<Ogre::Real>(mUwSavedFogEnd, 250.f) : 250.f;
+		const Ogre::Real end = (mUwSavedFogMode == Ogre::FOG_LINEAR && mUwSavedFogEnd > 0.f) ? std::min<Ogre::Real>(mUwSavedFogEnd, sight) : sight;
 		// Keep the fog MODE of the map: RTSS bakes the fog mode into every generated shader,
 		// so changing it invalidates and regenerates all materials (lag on every dive/surface).
 		// Only colour/density/range change here - those are shader constants.

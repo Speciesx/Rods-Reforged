@@ -405,8 +405,7 @@ void SoundManager::Update(const float dt)
     if (!audio_device)
         return;
 
-    const auto water = App::GetGameContext()->GetTerrain()->getWater();
-    m_listener_is_underwater = (water != nullptr ? water->IsUnderWater(m_listener_position) : false);
+    m_listener_is_underwater = App::GetGameContext()->GetTerrain()->IsUnderWater(m_listener_position);
 
     this->UpdateGlobalDopplerFactor();
     this->recomputeAllSources();
@@ -559,8 +558,7 @@ const EFXEAXREVERBPROPERTIES* SoundManager::GetReverbPresetAt(const Ogre::Vector
         }
     }
 
-    const auto water = App::GetGameContext()->GetTerrain()->getWater();
-    bool position_is_underwater = (water != nullptr ? water->IsUnderWater(position) : false);
+    bool position_is_underwater = App::GetGameContext()->GetTerrain()->IsUnderWater(position);
     if (position_is_underwater)
     {
         return this->GetEfxProperties("EFX_REVERB_PRESET_UNDERWATER");

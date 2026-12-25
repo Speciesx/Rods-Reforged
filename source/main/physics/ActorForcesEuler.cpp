@@ -161,8 +161,7 @@ const int BUOYANCY_VISUAL_UPDATE_INTERVAL = 40; // steps (50x per sec)
 
 void Actor::CalcBuoyance(bool doUpdate)
 {
-    auto iwater = App::GetGameContext()->GetTerrain()->getWater();
-    if (!iwater || !ar_num_buoycabs)
+    if (!App::GetGameContext()->GetTerrain()->HasWater() || !ar_num_buoycabs)
     {
         return;
     }
@@ -1626,7 +1625,8 @@ void Actor::CalcBeamsInterActor()
 
 void Actor::CalcNodes()
 {
-    const auto water = App::GetGameContext()->GetTerrain()->getWater();
+    const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
+    const bool has_water = terrain->HasWater();
     const float gravity = App::GetGameContext()->GetTerrain()->getGravity();
     m_water_contact = false;
     m_ground.AddPhysicsStep();
@@ -1706,16 +1706,19 @@ void Actor::CalcNodes()
             ar_nodes[i].Forces += drag;
         }
 
-        if (water)
+        if (has_water)
         {
-            const bool is_under_water = water->IsUnderWater(ar_nodes[i].AbsPosition);
+            const bool is_under_water = terrain->IsUnderWater(ar_nodes[i].AbsPosition);
             if (is_under_water)
             {
                 m_water_contact = true;
                 if (ar_num_buoycabs == 0)
                 {
                     // water drag (turbulent)
-                    ar_nodes[i].Forces -= (DEFAULT_WATERDRAG * approx_speed) * ar_nodes[i].Velocity;
+                    const Vector3 current = terrain->GetCurrentAt(ar_nodes[i].AbsPosition);
+                    const Vector3 velocity = ar_nodes[i].Velocity - current; // In the water
+                    const Real speed = current.isZeroLength() ? approx_speed : approx_sqrt(velocity.squaredLength());
+                    ar_nodes[i].Forces -= (DEFAULT_WATERDRAG * speed) * velocity;
                     // basic buoyance
                     ar_nodes[i].Forces += ar_nodes[i].buoyancy * Vector3::UNIT_Y;
                 }

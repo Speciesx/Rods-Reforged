@@ -389,6 +389,7 @@ public:
     void              calculateAveragePosition();
     void              UpdatePhysicsOrigin();
     void              SoftReset();
+    float             GetHeightAboveWater(); //!< Of the lowest node, below zero in it. The waves don't count
     void              SyncReset(bool reset_position);      //!< this one should be called only synchronously (without physics running in background)
     void              WriteDiagnosticDump(std::string const& filename);
     Ogre::Vector3     GetCameraDir()                    { return (ar_nodes[ar_main_camera_node_pos].RelPosition - ar_nodes[ar_main_camera_node_dir].RelPosition).normalisedCopy(); }
