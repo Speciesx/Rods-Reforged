@@ -37,6 +37,7 @@
 #include "LightReach.h"
 #include "LightSelection.h"
 #include "SceneFog.h"
+#include "SceneWind.h"
 #include "SkyXManager.h"
 #include "Snowflakes.h"
 #include "TerrainGeometryManager.h"
@@ -368,6 +369,7 @@ void GfxScene::UpdateScene(float dt)
            || App::GetGameContext()->GetActorManager()->IsSimulationPaused();
        skyx_man->update(dt, audio_paused ? 0.f : dt); // Light update
     }
+    SceneWind::Update(skyx_man != nullptr ? skyx_man->GetWind() : Ogre::Vector3::ZERO, paused ? 0.f : dt);
     App::GetGameContext()->GetTerrain()->UpdateRivers();
     App::GetGameContext()->GetTerrain()->UpdateGround(App::GetCameraManager()->GetCameraNode()->_getDerivedPosition());
 

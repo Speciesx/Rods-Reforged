@@ -21,7 +21,6 @@
 #include "Application.h"
 #include "ImpostorPage.h"
 #include "PagedD3D11.h"
-#include "PagedLighting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -96,30 +95,40 @@ static void CreateQuad(std::unique_ptr<VertexData>& vertex_data, std::unique_ptr
     index_data->indexBuffer->writeData(0, sizeof(indices), indices, true);
 }
 
-/// The picture is unlit: it gets the light of the scene, with the colours which most of the tree has
-static MaterialPtr CreateMaterial(TexturePtr const& texture, Entity* entity)
+/// The picture is unlit: it gets the light of the scene
+static MaterialPtr CreateMaterial(ImpostorTexture const& picture, Entity* entity)
 {
     static int counter = 0; // Several maps of trees may use the same picture
     MaterialPtr material = MaterialManager::getSingleton().create(
-        "InstancedImpostor" + StringConverter::toString(counter++) + "|" + texture->getName(), "Impostors");
+        "InstancedImpostor" + StringConverter::toString(counter++) + "|" + picture.getTexture()->getName(), "Impostors");
     material->setReceiveShadows(false);
     Pass* pass = material->getTechnique(0)->getPass(0);
-    pass->createTextureUnitState()->setTexture(texture);
+    pass->createTextureUnitState()->setTexture(picture.getTexture());
+    pass->createTextureUnitState()->setTexture(picture.getNormalTexture());
     pass->setAlphaRejectSettings(CMPF_GREATER_EQUAL, 128);
     pass->setCullingMode(CULL_NONE);
 
-    size_t most_indices = 0;
+    // Light and ambient light like the leaves, or like most of what has none
+    const float diffuse_scale = ImpostorTexture::GetDiffuseScale(entity);
+    std::pair<bool, size_t> best(false, 0);
     for (SubEntity* subentity : entity->getSubEntities())
     {
-        const size_t num_indices = subentity->getSubMesh()->indexData->indexCount;
-        if (num_indices > most_indices && ImpostorTexture::CanBeUnlit(*subentity->getMaterial()))
+        if (!ImpostorTexture::CanBeUnlit(*subentity->getMaterial()))
+            continue;
+        Pass const* source = subentity->getMaterial()->getTechnique(0)->getPass(0);
+        const std::pair<bool, size_t> rank(source->getAlphaRejectFunction() != CMPF_ALWAYS_PASS, subentity->getSubMesh()->indexData->indexCount);
+        if (rank > best)
         {
-            most_indices = num_indices;
-            Pass const* source = subentity->getMaterial()->getTechnique(0)->getPass(0);
-            pass->setAmbient(source->getAmbient());
-            pass->setDiffuse(source->getDiffuse());
+            best = rank;
+            ColourValue ambient = source->getAmbient();
+            for (int i = 0; i < 3; i++)
+            {
+                ambient[i] *= diffuse_scale / std::max(source->getDiffuse()[i], 0.01f);
+            }
+            pass->setAmbient(ambient);
         }
     }
+    pass->setDiffuse(ColourValue(diffuse_scale, diffuse_scale, diffuse_scale));
 
     const String vertex_defines = "IMPOSTOR_YAW_ANGLES=" + StringConverter::toString(IMPOSTOR_YAW_ANGLES)
         + ",IMPOSTOR_PITCH_ANGLES=" + StringConverter::toString(IMPOSTOR_PITCH_ANGLES);
@@ -132,12 +141,18 @@ static MaterialPtr CreateMaterial(TexturePtr const& texture, Entity* entity)
     pass->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
     pass->getVertexProgramParameters()->setNamedAutoConstant("camPos", GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
 
-    if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, "ALPHA_TEST,IMPOSTOR,LIGHTING,PAGED_MAX_LIGHTS=1,"))
+    if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, "ALPHA_TEST,IMPOSTOR,LIGHTING,LEAVES,PAGED_MAX_LIGHTS=1,"))
     {
         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl (IMPOSTOR) does not compile, see the log");
     }
-    PagedLighting::SetParameters(pass, 1);
-    pass->getFragmentProgramParameters()->setNamedConstant("pictureSize", Vector4(texture->getWidth(), texture->getHeight(), 0.f, 0.f));
+    for (auto const& constant : { std::make_pair("lightPosition", GpuProgramParameters::ACT_LIGHT_POSITION_OBJECT_SPACE_ARRAY),
+        std::make_pair("lightDiffuseColour", GpuProgramParameters::ACT_DERIVED_LIGHT_DIFFUSE_COLOUR_ARRAY) })
+    {
+        pass->getFragmentProgramParameters()->setNamedAutoConstant(constant.first, constant.second, 1); // Only the sun
+    }
+    pass->getFragmentProgramParameters()->setNamedAutoConstant("lightAmbient", GpuProgramParameters::ACT_DERIVED_AMBIENT_LIGHT_COLOUR);
+    pass->getFragmentProgramParameters()->setNamedAutoConstant("camPos", GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+    pass->getFragmentProgramParameters()->setNamedConstant("pictureSize", Vector4(128.f * IMPOSTOR_YAW_ANGLES, 128.f * IMPOSTOR_PITCH_ANGLES, 0.f, 0.f));
     pass->getFragmentProgramParameters()->setNamedConstant("pictureBackground", ImpostorPage::getImpostorBackgroundColor());
     material->load();
     return material;
@@ -177,7 +192,7 @@ InstancedImpostors::Kind* InstancedImpostors::GetKind(ImpostorPage* impostor_pag
         new_kind->texture = ImpostorTexture::getTexture(impostor_page, entity);
         new_kind->centre = new_kind->texture->getEntityCenter();
         new_kind->radius = new_kind->texture->getEntityRadius();
-        new_kind->material = CreateMaterial(new_kind->texture->getTexture(), entity);
+        new_kind->material = CreateMaterial(*new_kind->texture, entity);
         CreateQuad(new_kind->vertex_data, new_kind->index_data);
         kind = std::move(new_kind);
     }
@@ -257,12 +272,12 @@ void InstancedImpostors::_updateRenderQueue(RenderQueue* queue)
     m_lights.erase(std::remove_if(m_lights.begin(), m_lights.end(),
         [](Light const* light) { return light->getType() != Light::LT_DIRECTIONAL; }), m_lights.end());
 
-    // The picture appears while the tree is still there, see `InstancedTrees`
+    // The picture is complete before the tree dissolves, see `InstancedTrees`
     float near_start = -1.f, near_end = -1.f, far_start = 0.f, far_end = 0.f;
     for (GeometryPageManager const* level : m_paged_geometry->getDetailLevels())
     {
         near_start = far_start;
-        near_end = far_start + 0.5f * (far_end - far_start);
+        near_end = far_start + 0.25f * (far_end - far_start);
         far_start = static_cast<float>(level->getFarRange());
         far_end = far_start + static_cast<float>(level->getTransition());
     }

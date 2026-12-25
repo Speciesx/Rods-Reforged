@@ -68,6 +68,7 @@ public:
 
     /// m/s, how fast the clouds' wind carries drops and flakes along
     static Ogre::Vector3 GetWindDrift(SkyX::SkyX* skyx);
+    static Ogre::Vector3 GetWind(SkyX::SkyX* skyx); //!< Up to 1 for the strongest wind
 
     void SetEnabled(bool enabled) { m_enabled = enabled; }
     bool IsEnabled() const { return m_enabled; }

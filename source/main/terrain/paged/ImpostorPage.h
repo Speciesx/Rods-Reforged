@@ -42,11 +42,6 @@ Permission is granted to anyone to use this software for any purpose, including 
 //from above only.
 #define IMPOSTOR_RENDER_ABOVE_ONLY
 
-//When IMPOSTOR_FILE_SAVE is defined, impostor textures will be read and saved to disc; if not, they will stay
-//in memory and need to be regenerated each time the application is run (remove or comment out the line below if this
-//is desired)
-#define IMPOSTOR_FILE_SAVE
-
 namespace Forests
 {
    // Forward declaration
@@ -308,28 +303,6 @@ namespace Forests
       }
    };
 
-   //--------------------------------------------------------------------------
-   /// Responsible for making sure that the texture is rerendered when the
-   /// texture resource needs to be reloaded.
-   class ImpostorTextureResourceLoader : public Ogre::ManualResourceLoader
-   {
-   public:
-      /**
-      *    Ctor.
-      * @param renderContext The ImpostorTexture to which this instance belongs.
-      */
-      ImpostorTextureResourceLoader(ImpostorTexture& impostorTexture);
-
-
-      /**
-      *    At load time the texture will be rerendered.
-      * @param resource 
-      */
-      virtual void loadResource (Ogre::Resource *resource);
-   protected:
-      ImpostorTexture& texture;
-   };
-
    //-------------------------------------------------------------------------------------
    //This is used internally by ImpostorPage. An ImpostorTexture is actually multiple
    //images of an entity from various rotations. ImpostorTextures are applied
@@ -338,7 +311,6 @@ namespace Forests
    class ImpostorTexture
    {
       friend class ImpostorBatch;
-      friend class ImpostorTextureResourceLoader;
 
    public:
       /** Returns a pointer to an ImpostorTexture for the specified entity. If one does not
@@ -353,8 +325,10 @@ namespace Forests
       static void removeTexture(ImpostorTexture* Texture);
 
       static bool CanBeUnlit(Ogre::Material const& material); //!< Not with own shaders
+      static float GetDiffuseScale(Ogre::Entity* entity); //!< The picture has the diffuse colours of the materials, divided by this
 
       Ogre::TexturePtr const& getTexture() const { return texture; }
+      Ogre::TexturePtr const& getNormalTexture() const { return normalTexture; } //!< Only if instanced
       Ogre::Vector3 const& getEntityCenter() const { return entityCenter; }
       float getEntityRadius() const { return static_cast<float>(entityRadius); }
 
@@ -367,6 +341,7 @@ namespace Forests
       ImpostorTexture(ImpostorPage *group, Ogre::Entity *entity);
 
       void renderTextures(bool force);	// Renders the impostor texture grid
+      void renderPicture(Ogre::Camera* camera, Ogre::uint viewSize, Ogre::ColourValue const& background, Ogre::String const& path);
       void updateMaterials();				// Updates the materials to use the latest rendered impostor texture grid
 
       static std::map<Ogre::String, ImpostorTexture *> selfList;
@@ -377,6 +352,7 @@ namespace Forests
 
       Ogre::MaterialPtr material[IMPOSTOR_PITCH_ANGLES][IMPOSTOR_YAW_ANGLES];
       Ogre::TexturePtr texture;
+      Ogre::TexturePtr normalTexture;
 
       Ogre::ResourceHandle sourceMesh;
       Ogre::AxisAlignedBox boundingBox;
@@ -388,9 +364,6 @@ namespace Forests
       {
          return prefix + Ogre::StringConverter::toString(++GUID);
       }
-
-      //This will only be used when IMPOSTOR_FILE_SAVE is set to 0
-      std::unique_ptr<ImpostorTextureResourceLoader> loader;
    };
 
 

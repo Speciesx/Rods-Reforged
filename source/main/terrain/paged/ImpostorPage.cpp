@@ -32,7 +32,7 @@ using namespace Ogre;
 using namespace Forests;
 
 // static members initialization
-Ogre::uint  Forests::ImpostorPage::s_nImpostorResolution    = 128;
+Ogre::uint  Forests::ImpostorPage::s_nImpostorResolution    = 256;
 Ogre::uint  Forests::ImpostorPage::s_nSelfInstances         = 0;
 Ogre::uint  Forests::ImpostorPage::s_nUpdateInstanceID      = 0;
 ColourValue Forests::ImpostorPage::s_clrImpostorBackground  = ColourValue(0.0f, 0.3f, 0.0f, 0.0f);
@@ -388,14 +388,49 @@ bool ImpostorTexture::CanBeUnlit(Material const& material)
 	return material.getNumTechniques() > 0 && material.getTechnique(0)->getNumPasses() > 0;
 }
 
-/// Only the texture: whatever the time of day is when the picture is made, it can be shown in any light
-static MaterialPtr CreateUnlitMaterial(SubEntity* subentity)
+float ImpostorTexture::GetDiffuseScale(Entity* entity)
 {
-	Pass const* source = subentity->getMaterial()->getTechnique(0)->getPass(0);
-	const bool has_colours = (subentity->getSubMesh()->useSharedVertices ? subentity->getSubMesh()->parent->sharedVertexData
-		: subentity->getSubMesh()->vertexData)->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != nullptr;
+	float scale = 0.01f;
+	for (SubEntity* subentity : entity->getSubEntities())
+	{
+		if (CanBeUnlit(*subentity->getMaterial()))
+		{
+			ColourValue const& diffuse = subentity->getMaterial()->getTechnique(0)->getPass(0)->getDiffuse();
+			scale = std::max(scale, std::max(diffuse.r, std::max(diffuse.g, diffuse.b)));
+		}
+	}
+	return scale;
+}
 
-	MaterialPtr material = MaterialManager::getSingleton().create("UnlitImpostor|" + subentity->getMaterial()->getName(), "Impostors");
+/// What a view of the picture shows. The light comes when the picture is shown, so it suits any time of day
+enum class PictureContent
+{
+	COLOURS,
+	NORMALS //!< Of the mesh: they tell where the light falls
+};
+
+static MaterialPtr CreatePictureMaterial(SubEntity* subentity, MaterialPtr const& original, PictureContent content, float diffuseScale)
+{
+	Pass const* source = original->getTechnique(0)->getPass(0);
+	VertexDeclaration const* declaration = (subentity->getSubMesh()->useSharedVertices ? subentity->getSubMesh()->parent->sharedVertexData
+		: subentity->getSubMesh()->vertexData)->vertexDeclaration;
+	const bool has_colours = declaration->findElementBySemantic(VES_DIFFUSE) != nullptr;
+	const bool has_normals = declaration->findElementBySemantic(VES_NORMAL) != nullptr;
+
+	String vertex_defines = has_colours ? "VERTEXCOLOUR," : "";
+	String fragment_defines = (source->getAlphaRejectFunction() != CMPF_ALWAYS_PASS) ? "ALPHA_TEST," : "";
+	if (content == PictureContent::NORMALS)
+	{
+		vertex_defines += has_normals ? "LIGHTING," : "";
+		fragment_defines += has_normals ? "PICTURE_NORMALS," : "PICTURE_NORMALS,NO_NORMALS,";
+	}
+	else
+	{
+		fragment_defines += "PICTURE_COLOURS,";
+	}
+
+	MaterialPtr material = MaterialManager::getSingleton().create(
+		(content == PictureContent::NORMALS ? "ImpostorNormals|" : "ImpostorColours|") + original->getName(), "Impostors");
 	material->setReceiveShadows(false);
 	Pass* pass = material->getTechnique(0)->getPass(0);
 	pass->setLightingEnabled(false);
@@ -405,37 +440,24 @@ static MaterialPtr CreateUnlitMaterial(SubEntity* subentity)
 	if (source->getNumTextureUnitStates() > 0)
 		pass->addTextureUnitState(OGRE_NEW TextureUnitState(pass, *source->getTextureUnitState(0)));
 
-	const String vertex_defines = has_colours ? "VERTEXCOLOUR" : "";
-	HighLevelGpuProgramPtr program = PagedD3D11::GetUnifiedProgram("UnlitImpostor_vp" + vertex_defines, "BatchPage_vp.glsl",
+	HighLevelGpuProgramPtr program = PagedD3D11::GetUnifiedProgram("ImpostorPicture_vp_" + vertex_defines, "BatchPage_vp.glsl",
 		vertex_defines, GPT_VERTEX_PROGRAM);
-	const String fragment_defines = String("UNLIT,") + (source->getAlphaRejectFunction() != CMPF_ALWAYS_PASS ? "ALPHA_TEST," : "");
 	if (program == nullptr)
 	{
-		OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "BatchPage_vp.glsl does not compile, see the log");
+		OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "BatchPage_vp.glsl (" + vertex_defines + ") does not compile, see the log");
 	}
 	pass->setVertexProgram(program->getName());
 	pass->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
 	if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, fragment_defines))
 	{
-		OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl (UNLIT) does not compile, see the log");
+		OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl (" + fragment_defines + ") does not compile, see the log");
+	}
+	if (content == PictureContent::COLOURS)
+	{
+		pass->getFragmentProgramParameters()->setNamedConstant("materialColour", source->getDiffuse() / diffuseScale);
 	}
 	material->load();
 	return material;
-}
-
-//-------------------------------------------------------------------------------------
-
-
-ImpostorTextureResourceLoader::ImpostorTextureResourceLoader(ImpostorTexture& impostorTexture)
-: texture(impostorTexture)
-{
-}
-
-void ImpostorTextureResourceLoader::loadResource (Ogre::Resource *resource)
-{
-	if (resource->getLoadingState() == Ogre::Resource::LOADSTATE_UNLOADED) {
-		texture.regenerate();
-	}
 }
 
 //-------------------------------------------------------------------------------------
@@ -446,8 +468,7 @@ unsigned long ImpostorTexture::GUID = 0;
 
 //Do not use this constructor yourself - instead, call getTexture()
 //to get/create an ImpostorTexture for an Entity.
-ImpostorTexture::ImpostorTexture(ImpostorPage *group, Entity *entity) :
-loader(nullptr)
+ImpostorTexture::ImpostorTexture(ImpostorPage *group, Entity *entity)
 {
 	//Store scene manager and entity
    ImpostorTexture::sceneMgr = group->getParentPagedGeometry()->getSceneManager();
@@ -514,8 +535,13 @@ ImpostorTexture::~ImpostorTexture()
 {
 	//Delete textures
 	if (TextureManager::getSingletonPtr())
+	{
 		TextureManager::getSingleton().remove(texture);
+		if (normalTexture != nullptr)
+			TextureManager::getSingleton().remove(normalTexture);
+	}
 	texture.reset();
+	normalTexture.reset();
 
 	//Delete materials
 	for (int o = 0; o < IMPOSTOR_YAW_ANGLES; ++o){
@@ -533,8 +559,13 @@ ImpostorTexture::~ImpostorTexture()
 void ImpostorTexture::regenerate()
 {
 	if (TextureManager::getSingletonPtr())
+	{
 		TextureManager::getSingleton().remove(texture);
+		if (normalTexture != nullptr)
+			TextureManager::getSingleton().remove(normalTexture);
+	}
 	texture.reset();
+	normalTexture.reset();
 	renderTextures(true);
 	updateMaterials();
 }
@@ -547,47 +578,99 @@ void ImpostorTexture::regenerateAll()
 	}
 }
 
+static TexturePtr LoadPicture(String const& fileName)
+{
+	for (const char* extension : { ".dds", ".png" })
+	{
+		if (ResourceGroupManager::getSingleton().resourceExists("Impostors", fileName + extension))
+			return TextureManager::getSingleton().load(fileName + extension, "Impostors", TEX_TYPE_2D, MIP_UNLIMITED);
+	}
+	return TexturePtr();
+}
+
+/// All views of the entity in one file
+void ImpostorTexture::renderPicture(Camera* camera, uint viewSize, ColourValue const& background, String const& path)
+{
+	TexturePtr renderTexture = TextureManager::getSingleton().createManual(getUniqueID("ImpostorTexture"), "Impostors",
+		TEX_TYPE_2D, viewSize * IMPOSTOR_YAW_ANGLES, viewSize * IMPOSTOR_PITCH_ANGLES, 0, PF_BYTE_RGBA, TU_RENDERTARGET);
+	RenderTexture* renderTarget = renderTexture->getBuffer()->getRenderTarget();
+	renderTarget->setAutoUpdated(false);
+	Viewport* renderViewport = renderTarget->addViewport(camera);
+	renderViewport->setOverlaysEnabled(false);
+	renderViewport->setShadowsEnabled(false);
+	renderViewport->setBackgroundColour(background);
+
+	//Clear only once, with an empty picture: Direct3D 11 clears the whole texture and not just the viewport
+	renderViewport->setClearEveryFrame(true);
+	entity->setVisible(false);
+	renderTarget->update();
+	entity->setVisible(true);
+	renderViewport->setClearEveryFrame(false);
+
+	const float xDivFactor = 1.0f / IMPOSTOR_YAW_ANGLES;
+	const float yDivFactor = 1.0f / IMPOSTOR_PITCH_ANGLES;
+	for (int o = 0; o < IMPOSTOR_PITCH_ANGLES; ++o){ //4 pitch angle renders
+#ifdef IMPOSTOR_RENDER_ABOVE_ONLY
+		Radian pitch = Degree((90.0f * o) * yDivFactor); //0, 22.5, 45, 67.5
+#else
+		Radian pitch = Degree((180.0f * o) * yDivFactor - 90.0f);
+#endif
+
+		for (int i = 0; i < IMPOSTOR_YAW_ANGLES; ++i){ //8 yaw angle renders
+			Radian yaw = Degree((360.0f * i) * xDivFactor); //0, 45, 90, 135, 180, 225, 270, 315
+
+			//Position camera
+			SceneNode* camNode = camera->getParentSceneNode();
+			camNode->setPosition(0, 0, 0);
+			camNode->setOrientation(Quaternion(yaw, Vector3::UNIT_Y) * Quaternion(-pitch, Vector3::UNIT_X));
+			camNode->translate(Vector3(0, 0, entityRadius * 100), Node::TS_LOCAL);
+
+			//Render the impostor
+			renderViewport->setDimensions((float)(i) * xDivFactor, (float)(o) * yDivFactor, xDivFactor, yDivFactor);
+			renderTarget->update();
+		}
+	}
+
+	renderTarget->writeContentsToFile(path);
+	renderTarget->removeViewport(0);
+	TextureManager::getSingleton().remove(renderTexture);
+}
+
 void ImpostorTexture::renderTextures(bool force)
 {
-#ifdef IMPOSTOR_FILE_SAVE
-	TexturePtr renderTexture;
-#else
-	TexturePtr renderTexture(texture);
-	//if we're not using a file image we need to set up a resource loader, so that the texture is regenerated if it's ever unloaded (such as switching between fullscreen and the desktop in win32)
-	loader = std::unique_ptr<ImpostorTextureResourceLoader>(new ImpostorTextureResourceLoader(*this));
-#endif
-	RenderTexture *renderTarget;
-	Camera *renderCamera;
-	Viewport *renderViewport;
-	SceneNode *camNode;
+	//Calculate the filename hash used to uniquely identity this render
+	// Files without this version may only have one of their pictures (Direct3D 11 clears the whole texture)
+	const String fileKey = entityKey + (group->isInstanced() ? "|v3 unlit" : "|v2");
+	const uint32 key = FastHash(fileKey.c_str(), fileKey.size(), 0);
+	const uint viewSize = ImpostorPage::getImpostorResolution();
+	const String fileName = StringUtil::format("Impostor.%08X.%d", key, viewSize);
+	const String normalFileName = fileName + ".normals";
+	const String tempdir = this->group->getParentPagedGeometry()->getTempdir();
+	// Add the location only once: every addResourceLocation() appends another entry for the *same* Archive object,
+	// and removeResourceLocation() below destroys that archive while the other entries still point to it ->
+	// the next resource lookup in any group (e.g. a sound file) crashes in OgreMain.
+	ResourceGroupManager& resourceGroups = ResourceGroupManager::getSingleton();
+	if (!resourceGroups.resourceLocationExists(tempdir, "Impostors"))
+		resourceGroups.addResourceLocation(tempdir, "FileSystem", "Impostors");
 
-	//Set up RTT texture
-   Ogre::uint textureSize = ImpostorPage::getImpostorResolution();
-	if (!renderTexture)
-   {
-	renderTexture = TextureManager::getSingleton().createManual(getUniqueID("ImpostorTexture"), "Impostors",
-				TEX_TYPE_2D, textureSize * IMPOSTOR_YAW_ANGLES, textureSize * IMPOSTOR_PITCH_ANGLES, 0, PF_BYTE_RGBA, TU_RENDERTARGET, loader.get());
+	//Attempt to load the pre-render files if allowed
+	if (!force)
+	{
+		texture = LoadPicture(fileName);
+		normalTexture = group->isInstanced() ? LoadPicture(normalFileName) : TexturePtr();
+		if (texture != nullptr && (normalTexture != nullptr || !group->isInstanced()))
+			return;
 	}
-	renderTexture->setNumMipmaps(MIP_UNLIMITED);
-	
-	//Set up render target
-	renderTarget = renderTexture->getBuffer()->getRenderTarget(); 
-	renderTarget->setAutoUpdated(false);
-	
+
 	//Set up camera
-	camNode = sceneMgr->getSceneNode("ImpostorPage::cameraNode");
-	renderCamera = sceneMgr->createCamera(getUniqueID("ImpostorCam"));
+	SceneNode* camNode = sceneMgr->getSceneNode("ImpostorPage::cameraNode");
+	Camera* renderCamera = sceneMgr->createCamera(getUniqueID("ImpostorCam"));
 	camNode->attachObject(renderCamera);
 	renderCamera->setLodBias(1000.0f);
-	renderViewport = renderTarget->addViewport(renderCamera);
-	renderViewport->setOverlaysEnabled(false);
-	renderViewport->setClearEveryFrame(true);
-	renderViewport->setShadowsEnabled(false);
-	renderViewport->setBackgroundColour(ImpostorPage::getImpostorBackgroundColor());
-	
+
 	//Set up scene node
 	SceneNode* node = sceneMgr->getSceneNode("ImpostorPage::renderNode");
-	
+
 	Ogre::SceneNode* oldSceneNode = entity->getParentSceneNode();
 	if (oldSceneNode) {
 		oldSceneNode->detachObject(entity);
@@ -598,14 +681,11 @@ void ImpostorTexture::renderTextures(bool force)
 
 	//Set up camera FOV
 	const Real objDist = entityRadius * 100;
-	const Real nearDist = objDist - (entityRadius + 1); 
-	const Real farDist = objDist + (entityRadius + 1);
-	
 	renderCamera->setAspectRatio(1.0f);
 	renderCamera->setFOVy(Math::ATan(entityDiameter / objDist));
-	renderCamera->setNearClipDistance(nearDist);
-	renderCamera->setFarClipDistance(farDist);
-	
+	renderCamera->setNearClipDistance(objDist - (entityRadius + 1));
+	renderCamera->setFarClipDistance(objDist + (entityRadius + 1));
+
 	//Disable mipmapping (without this, masked textures look bad)
 	MaterialManager *mm = MaterialManager::getSingletonPtr();
 	FilterOptions oldMinFilter = mm->getDefaultTextureFiltering(FT_MIN);
@@ -620,127 +700,63 @@ void ImpostorTexture::renderTextures(bool force)
 	Real oldFogStart = sceneMgr->getFogStart();
 	Real oldFogEnd = sceneMgr->getFogEnd();
 	sceneMgr->setFog(FOG_NONE);
-	
-	// Get current status of the queue mode
-	Ogre::SceneManager::SpecialCaseRenderQueueMode OldSpecialCaseRenderQueueMode = sceneMgr->getSpecialCaseRenderQueueMode();
+
 	//Only render the entity
-	sceneMgr->setSpecialCaseRenderQueueMode(Ogre::SceneManager::SCRQM_INCLUDE); 
-   sceneMgr->addSpecialCaseRenderQueue(group->getParentPagedGeometry()->getRenderQueue() + 1);
+	const uint8 renderQueue = group->getParentPagedGeometry()->getRenderQueue() + 1;
+	Ogre::SceneManager::SpecialCaseRenderQueueMode oldSpecialCaseRenderQueueMode = sceneMgr->getSpecialCaseRenderQueueMode();
+	sceneMgr->setSpecialCaseRenderQueueMode(Ogre::SceneManager::SCRQM_INCLUDE);
+	sceneMgr->addSpecialCaseRenderQueue(renderQueue);
 
 	uint8 oldRenderQueueGroup = entity->getRenderQueueGroup();
-	entity->setRenderQueueGroup(group->getParentPagedGeometry()->getRenderQueue() + 1);
+	entity->setRenderQueueGroup(renderQueue);
 	bool oldVisible = entity->getVisible();
-	entity->setVisible(true);
-    Ogre::Real oldMaxDistance = entity->getRenderingDistance();
+	Ogre::Real oldMaxDistance = entity->getRenderingDistance();
 	entity->setRenderingDistance(0);
 
-	bool needsRegen = true;
-#ifdef IMPOSTOR_FILE_SAVE
-	//Calculate the filename hash used to uniquely identity this render
-	// Files without this version may only have one of their pictures (Direct3D 11 clears the whole texture)
-	const String fileKey = entityKey + (group->isInstanced() ? "|v2 unlit" : "|v2");
-	uint32 key = FastHash(fileKey.c_str(), fileKey.size(), 0);
-	String tempdir = this->group->getParentPagedGeometry()->getTempdir();
-	// Add the location only once: every addResourceLocation() appends another entry for the *same* Archive object,
-	// and removeResourceLocation() below destroys that archive while the other entries still point to it ->
-	// the next resource lookup in any group (e.g. a sound file) crashes in OgreMain.
-	if (!ResourceGroupManager::getSingleton().resourceLocationExists(tempdir, "Impostors"))
-		ResourceGroupManager::getSingleton().addResourceLocation(tempdir, "FileSystem", "Impostors");
+	if (group->isInstanced())
+	{
+		std::vector<MaterialPtr> materials;
+		for (SubEntity* subentity : entity->getSubEntities())
+			materials.push_back(subentity->getMaterial());
 
-	String fileName = StringUtil::format("Impostor.%08X.%d", key, textureSize);
-
-	//Attempt to load the pre-render file if allowed
-	needsRegen = force;
-	if (!needsRegen){
-		try{
-			texture = TextureManager::getSingleton().load(fileName+".dds", "Impostors", TEX_TYPE_2D, MIP_UNLIMITED);
-		}
-		catch (Exception&){
-			try{
-				texture = TextureManager::getSingleton().load(fileName+".png", "Impostors", TEX_TYPE_2D, MIP_UNLIMITED);
+		const float diffuseScale = GetDiffuseScale(entity);
+		for (PictureContent content : { PictureContent::COLOURS, PictureContent::NORMALS })
+		{
+			const bool has_colours = content == PictureContent::COLOURS;
+			for (size_t i = 0; i < materials.size(); ++i)
+			{
+				if (!has_colours || CanBeUnlit(*materials[i]))
+					entity->getSubEntity(i)->setMaterial(CreatePictureMaterial(entity->getSubEntity(i), materials[i], content, diffuseScale));
 			}
-			catch (Exception&){
-				needsRegen = true;
+
+			// What has no tree has no direction. The shape needs fewer pixels than the colours
+			this->renderPicture(renderCamera, has_colours ? viewSize : viewSize / 2,
+				has_colours ? ImpostorPage::getImpostorBackgroundColor() : ColourValue(0.5f, 0.5f, 0.5f, 0.f),
+				tempdir + (has_colours ? fileName : normalFileName) + ".png");
+
+			for (size_t i = 0; i < materials.size(); ++i)
+			{
+				SubEntity* subentity = entity->getSubEntity(i);
+				if (subentity->getMaterial() != materials[i])
+				{
+					MaterialManager::getSingleton().remove(subentity->getMaterial());
+					subentity->setMaterial(materials[i]);
+				}
 			}
 		}
 	}
-#endif
-
-	if (needsRegen){
-		std::vector<MaterialPtr> litMaterials;
-		if (group->isInstanced())
-		{
-			for (SubEntity* subentity : entity->getSubEntities())
-			{
-				litMaterials.push_back(subentity->getMaterial());
-				if (CanBeUnlit(*subentity->getMaterial()))
-					subentity->setMaterial(CreateUnlitMaterial(subentity));
-			}
-		}
-
-		//Clear only once, with an empty picture: Direct3D 11 clears the whole texture and not just the viewport
-		entity->setVisible(false);
-		renderTarget->update();
-		entity->setVisible(true);
-		renderViewport->setClearEveryFrame(false);
-
-		//If this has not been pre-rendered, do so now
-		const float xDivFactor = 1.0f / IMPOSTOR_YAW_ANGLES;
-		const float yDivFactor = 1.0f / IMPOSTOR_PITCH_ANGLES;
-		for (int o = 0; o < IMPOSTOR_PITCH_ANGLES; ++o){ //4 pitch angle renders
-#ifdef IMPOSTOR_RENDER_ABOVE_ONLY
-			Radian pitch = Degree((90.0f * o) * yDivFactor); //0, 22.5, 45, 67.5
-#else
-			Radian pitch = Degree((180.0f * o) * yDivFactor - 90.0f);
-#endif
-
-			for (int i = 0; i < IMPOSTOR_YAW_ANGLES; ++i){ //8 yaw angle renders
-				Radian yaw = Degree((360.0f * i) * xDivFactor); //0, 45, 90, 135, 180, 225, 270, 315
-					
-				//Position camera
-				camNode->setPosition(0, 0, 0);
-                camNode->setOrientation(Quaternion(yaw, Vector3::UNIT_Y) * Quaternion(-pitch, Vector3::UNIT_X));
-                camNode->translate(Vector3(0, 0, objDist), Node::TS_LOCAL);
-						
-				//Render the impostor
-				renderViewport->setDimensions((float)(i) * xDivFactor, (float)(o) * yDivFactor, xDivFactor, yDivFactor);
-				renderTarget->update();
-			}
-		}
-
-		for (size_t i = 0; i < litMaterials.size(); ++i)
-		{
-			SubEntity* subentity = entity->getSubEntity(i);
-			if (subentity->getMaterial() != litMaterials[i])
-			{
-				MaterialManager::getSingleton().remove(subentity->getMaterial());
-				subentity->setMaterial(litMaterials[i]);
-			}
-		}
-
-#ifdef IMPOSTOR_FILE_SAVE
-		//Save RTT to file with respecting the temp dir
-		renderTarget->writeContentsToFile(tempdir + fileName+".png");
-        // force re-index (safe: the location exists exactly once, see above)
-        if (ResourceGroupManager::getSingleton().resourceLocationExists(tempdir, "Impostors"))
-            ResourceGroupManager::getSingleton().removeResourceLocation(tempdir, "Impostors");
-        ResourceGroupManager::getSingleton().addResourceLocation(tempdir, "FileSystem", "Impostors");
-
-		//Load the render into the appropriate texture view
-		texture = TextureManager::getSingleton().load(fileName+".png", "Impostors", TEX_TYPE_2D, MIP_UNLIMITED);
-#else
-		texture = renderTexture;
-#endif
+	else
+	{
+		this->renderPicture(renderCamera, viewSize, ImpostorPage::getImpostorBackgroundColor(), tempdir + fileName + ".png");
 	}
-	
 
 	entity->setVisible(oldVisible);
 	entity->setRenderQueueGroup(oldRenderQueueGroup);
 	entity->setRenderingDistance(oldMaxDistance);
 
-	sceneMgr->removeSpecialCaseRenderQueue(group->getParentPagedGeometry()->getRenderQueue() + 1);
 	// Restore original state
-	sceneMgr->setSpecialCaseRenderQueueMode(OldSpecialCaseRenderQueueMode); 
+	sceneMgr->removeSpecialCaseRenderQueue(renderQueue);
+	sceneMgr->setSpecialCaseRenderQueueMode(oldSpecialCaseRenderQueueMode);
 
 	//Re-enable mipmapping
 	mm->setDefaultTextureFiltering(oldMinFilter, oldMagFilter, oldMipFilter);
@@ -749,22 +765,24 @@ void ImpostorTexture::renderTextures(bool force)
 	sceneMgr->setFog(oldFogMode, oldFogColor, oldFogDensity, oldFogStart, oldFogEnd);
 
 	//Delete camera
-	renderTarget->removeViewport(0);
-	renderCamera->getSceneManager()->destroyCamera(renderCamera);
-	
+	sceneMgr->destroyCamera(renderCamera);
+
 	//Delete scene node
 	node->detachAllObjects();
 	if (oldSceneNode) {
 		oldSceneNode->attachObject(entity);
 	}
 
-#ifdef IMPOSTOR_FILE_SAVE
-	//Delete RTT texture
-	assert(renderTexture);
+	// force re-index (safe: the location exists exactly once, see above)
+	resourceGroups.removeResourceLocation(tempdir, "Impostors");
+	resourceGroups.addResourceLocation(tempdir, "FileSystem", "Impostors");
 
-	if (TextureManager::getSingletonPtr())
-		TextureManager::getSingleton().remove(renderTexture);
-#endif
+	texture = LoadPicture(fileName);
+	normalTexture = group->isInstanced() ? LoadPicture(normalFileName) : TexturePtr();
+	if (texture == nullptr || (normalTexture == nullptr && group->isInstanced()))
+	{
+		OGRE_EXCEPT(Exception::ERR_FILE_NOT_FOUND, "The pictures of distant trees can't be saved in " + tempdir);
+	}
 }
 
 void ImpostorTexture::removeTexture(ImpostorTexture* Texture)

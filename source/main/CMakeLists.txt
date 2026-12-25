@@ -51,6 +51,7 @@ set(SOURCE_FILES
         gfx/RainShelter.{h,cpp}
         gfx/SceneFog.h
         gfx/SceneSnow.h
+        gfx/SceneWind.h
         gfx/SimBuffers.{h,cpp}
         gfx/Skidmark.{h,cpp}
         gfx/SkyLight.{h,cpp}

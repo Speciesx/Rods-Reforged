@@ -124,6 +124,7 @@ public:
 	float GetNightBrightness() const { return mNightBrightness; }
 
 	/// The sky as a light source for physically based materials, created with the first one
+	Ogre::Vector3 GetWind() const; //!< Up to 1 for a storm
 	SkyLight& GetSkyLight();
 	/// Where rain and snow don't get to, created on first use
 	RainShelter& GetRainShelter();

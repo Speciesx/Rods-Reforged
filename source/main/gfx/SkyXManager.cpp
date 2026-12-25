@@ -246,6 +246,11 @@ bool SkyXManager::update(float dt, float audio_dt)
 	return true;
 }
 
+Ogre::Vector3 SkyXManager::GetWind() const
+{
+	return SkyXRainParticles::GetWind(mSkyX);
+}
+
 SkyLight& SkyXManager::GetSkyLight()
 {
 	if (mSkyLight == nullptr)

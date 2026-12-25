@@ -14,6 +14,11 @@ uniform float invisibleDist;
 #ifdef ANIMATE
 uniform float time;
 #endif
+
+#ifdef WIND
+uniform mat4 world;
+uniform vec4 wind; // x and z of its direction * strength (0 - 1), seconds (shared parameter set 'SceneWind', see gfx/SceneWind.h)
+#endif
 OGRE_UNIFORMS_END
 
 MAIN_PARAMETERS
@@ -56,7 +61,7 @@ MAIN_DECLARATION
     oColour = vec4(1.0, 1.0, 1.0, 1.0);
 #endif
 #ifdef INSTANCED
-    oColour.rgb *= uv7.rgb;
+    oColour *= uv7; // Alpha: how much of the tree is there
     vec4 position = vec4(dot(uv4, vertex), dot(uv5, vertex), dot(uv6, vertex), 1.0);
 #else
     vec4 position = vertex;
@@ -76,6 +81,30 @@ MAIN_DECLARATION
 #endif
 
     oUV = uv0;
+#ifdef INSTANCED
+    vec3 root = vec3(uv4.w, uv5.w, uv6.w);
+    vec3 fromRoot = position.xyz - root;
+    oUV.zw = vec2(fromRoot.x + 0.7 * fromRoot.z, fromRoot.y); // For dissolving
+#endif
+#ifdef WIND
+    // The whole tree bends and sways, more at its top. Then the branches go up and down, and the leaves tremble.
+    // Gusts run over the land: trees which stand together move together, but each at its own pace.
+    vec3 place = mul(world, vec4(root, 1.0)).xyz;
+    float strength = max(length(wind.xy), 0.0001);
+    vec2 direction = wind.xy / strength;
+    float phase = 6.2831853 * fract(0.137 * place.x + 0.291 * place.z);
+    float gust = 0.6 + 0.4 * sin(0.05 * dot(place.xz, direction) - 0.8 * wind.z);
+    float height = max(fromRoot.y, 0.0);
+    float bend = 0.004 * height * height / (1.0 + 0.08 * height) * strength;
+    position.xz += direction * (bend * (gust + 0.45 * sin(1.6 * wind.z + phase)));
+    float reach = min(length(fromRoot.xz), 6.0);
+    position.y += 0.035 * reach * strength * gust * sin(2.3 * wind.z + phase + 0.7 * (fromRoot.x + fromRoot.z));
+#ifdef LEAVES
+    float tremble = 0.07 * strength * gust * min(reach, 1.0);
+    vec3 along = fromRoot * 3.0 + vec3(0.0, 2.0, 4.0) + 6.0 * wind.z;
+    position.xyz += tremble * vec3(sin(along.y + phase), sin(along.z + phase), sin(along.x + phase));
+#endif
+#endif
 	vec4 tmpPos = position;
 #ifdef ANIMATE
     vec4 params = uv1;

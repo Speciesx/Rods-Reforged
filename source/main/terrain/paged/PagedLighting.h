@@ -57,10 +57,11 @@ inline Ogre::String Defines()
     return "PAGED_MAX_LIGHTS=" + Ogre::StringConverter::toString(MaxLights()) + ",";
 }
 
-/// Auto constants of the lighting uniforms. `max_lights`: PAGED_MAX_LIGHTS of the program.
-inline void SetParameters(Ogre::Pass* pass, int max_lights = MaxLights())
+/// Auto constants of the lighting uniforms.
+inline void SetParameters(Ogre::Pass* pass)
 {
     using Ogre::GpuProgramParameters;
+    const int max_lights = MaxLights();
     // Lit per pixel by the unified shaders, per vertex by the generated ones
     Ogre::GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();
     if (pass->hasFragmentProgram() && pass->getFragmentProgramParameters()->_findNamedConstantDefinition("lightPosition") != nullptr)

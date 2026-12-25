@@ -24,6 +24,7 @@
 #include "PagedLighting.h"
 #include "PagedShadows.h"
 #include "RTSSManager.h"
+#include "SceneWind.h"
 
 #include <fmt/format.h>
 
@@ -46,13 +47,14 @@ struct InstancedTrees::InstanceBuffer
 
     size_t GetNumTrees() const { return data.size() / INSTANCE_FLOATS; }
 
-    void Add(Tree const& tree, Vector3 const& origin)
+    /// @param presence How much of the tree is there, 0 - 1
+    void Add(Tree const& tree, Vector3 const& origin, float presence)
     {
         for (int i = 0; i < 3; i++)
         {
             data.insert(data.end(), { tree.rows[i][0], tree.rows[i][1], tree.rows[i][2], tree.rows[i][3] - static_cast<float>(origin[i]) });
         }
-        data.insert(data.end(), { tree.colour.r, tree.colour.g, tree.colour.b, 1.f });
+        data.insert(data.end(), { tree.colour.r, tree.colour.g, tree.colour.b, presence });
     }
 
     void Upload()
@@ -301,7 +303,13 @@ static void SetVertexProgram(Pass* pass, String const& defines)
         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "BatchPage_vp.glsl (INSTANCED," + defines + ") does not compile, see the log");
     }
     pass->setVertexProgram(program->getName());
-    pass->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
+    GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();
+    params->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
+    if (params->_findNamedConstantDefinition("world") != nullptr)
+    {
+        params->setNamedAutoConstant("world", GpuProgramParameters::ACT_WORLD_MATRIX);
+        RoR::SceneWind::Attach(params);
+    }
 }
 
 static void SetFragmentProgram(Pass* pass, String const& defines)
@@ -311,12 +319,28 @@ static void SetFragmentProgram(Pass* pass, String const& defines)
     {
         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl (" + defines + ") does not compile, see the log");
     }
+    GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
+    if (params->_findNamedConstantDefinition("textureSizes") != nullptr)
+    {
+        params->setNamedAutoConstant("textureSizes", GpuProgramParameters::ACT_TEXTURE_SIZE, 0);
+    }
+}
+
+static bool HasLeaves(Material const& material)
+{
+    return material.getTechnique(0)->getPass(0)->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
+}
+
+/// @param is_flexible What has no leaves is a rock or dead wood: the wind doesn't move it
+static String GetWindDefines(Material const& material, bool is_flexible)
+{
+    return !is_flexible ? "" : HasLeaves(material) ? "WIND,LEAVES," : "WIND,";
 }
 
 /// Texture and alpha test, nothing else
-static MaterialPtr GetCaster(Material const& material)
+static MaterialPtr GetCaster(Material const& material, bool is_flexible)
 {
-    const String name = "InstancedTree|" + material.getName() + RoR::RTSSManager::ALPHA_CASTER_SUFFIX;
+    const String name = "InstancedTree|" + material.getName() + (is_flexible ? "|wind" : "") + RoR::RTSSManager::ALPHA_CASTER_SUFFIX;
     MaterialPtr caster = MaterialManager::getSingleton().getByName(name, material.getGroup());
     if (caster != nullptr)
         return caster;
@@ -334,26 +358,27 @@ static MaterialPtr GetCaster(Material const& material)
     {
         pass->addTextureUnitState(OGRE_NEW TextureUnitState(pass, *source->getTextureUnitState(0)));
     }
-    SetVertexProgram(pass, "");
+    SetVertexProgram(pass, GetWindDefines(material, is_flexible)); // The shadow moves with the tree
     SetFragmentProgram(pass, "");
     caster->load();
     return caster;
 }
 
-static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours)
+static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours, bool is_flexible)
 {
     const bool is_lit = IsLit(material);
-    const String name = fmt::format("InstancedTree|{}|{}{}", material.getName(), is_lit ? PagedShadows::GetSignature() : String(),
-        has_vertex_colours ? "colours" : "");
+    const String name = fmt::format("InstancedTree|{}|{}{}{}", material.getName(), is_lit ? PagedShadows::GetSignature() : String(),
+        has_vertex_colours ? "colours" : "", is_flexible ? "wind" : "");
     MaterialPtr result = MaterialManager::getSingleton().getByName(name, material.getGroup());
     if (result != nullptr)
         return result;
 
-    String vertex_defines, fragment_defines;
+    String vertex_defines = GetWindDefines(material, is_flexible);
+    String fragment_defines = "DISSOLVE,";
     if (is_lit)
     {
         vertex_defines += "LIGHTING,";
-        fragment_defines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines();
+        fragment_defines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines() + (HasLeaves(material) ? "LEAVES," : "");
     }
     if (has_vertex_colours)
     {
@@ -361,7 +386,7 @@ static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours
     }
 
     result = RoR::RTSSManager::CloneMaterial(material, name, material.getGroup());
-    const MaterialPtr caster = GetCaster(material);
+    const MaterialPtr caster = GetCaster(material, is_flexible);
     for (Technique* technique : result->getTechniques())
     {
         technique->setShadowCasterMaterial(caster);
@@ -373,6 +398,10 @@ static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours
             {
                 PagedShadows::SetupReceiver(pass);
                 PagedLighting::SetParameters(pass);
+                if (HasLeaves(material))
+                {
+                    pass->getFragmentProgramParameters()->setNamedAutoConstant("camPos", GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+                }
             }
         }
     }
@@ -443,20 +472,22 @@ InstancedTrees::Kind* InstancedTrees::GetKind(Entity* entity)
     kind.reset(new Kind());
     kind->centre = entity->getMesh()->getBounds().getCenter();
     kind->radius = entity->getMesh()->getBounds().getHalfSize().length();
-    for (SubEntity* subentity : entity->getSubEntities())
+    const std::vector<SubEntity*>& subentities = entity->getSubEntities();
+    const bool is_flexible = std::any_of(subentities.begin(), subentities.end(),
+        [](SubEntity* subentity) { return HasLeaves(*subentity->getMaterial()); });
+    for (SubEntity* subentity : subentities)
     {
         SubMesh* submesh = subentity->getSubMesh();
         Material const& material = *subentity->getMaterial();
         const bool has_colours = GetVertexData(submesh)->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != nullptr;
-        const MaterialPtr instanced_material = GetMaterial(material, has_colours);
+        const MaterialPtr instanced_material = GetMaterial(material, has_colours, is_flexible);
 
         Part part;
         part.full.reset(new Item(this, &kind->full_trees, instanced_material, ShareVertexData(submesh), submesh->indexData->clone(false)));
 
         std::unique_ptr<VertexData> vertex_data;
         std::unique_ptr<IndexData> index_data;
-        const bool is_alpha_tested = material.getTechnique(0)->getPass(0)->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
-        if (!is_alpha_tested || !MakeSimpleLeaves(submesh, vertex_data, index_data))
+        if (!HasLeaves(material) || !MakeSimpleLeaves(submesh, vertex_data, index_data))
         {
             vertex_data.reset(ShareVertexData(submesh));
             index_data.reset(submesh->indexData->clone(false));
@@ -539,9 +570,10 @@ void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
     const Vector3 viewer = m_paged_geometry->getCamera()->getDerivedPosition(); // Also for shadow maps and mirrors
     m_origin = Vector3(std::floor(viewer.x), std::floor(viewer.y), std::floor(viewer.z));
 
-    // Halfway through the transition, the picture of the tree is complete and takes over
+    // First its picture appears (see `InstancedImpostors`), then the tree dissolves
     GeometryPageManager const* detail_level = m_paged_geometry->getDetailLevels().front();
     const float tree_distance = detail_level->getFarRange() + 0.5f * detail_level->getTransition();
+    const float dissolve_length = 0.25f * detail_level->getTransition();
     const float full_distance = is_shadow_map ? static_cast<float>(RoR::App::gfx_tree_shadow_distance->getInt()) : tree_distance;
     if (!is_shadow_map)
     {
@@ -575,7 +607,8 @@ void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
                 const float distance = Math::Sqrt(Math::Sqr(tree.rows[0][3] - viewer.x) + Math::Sqr(tree.rows[2][3] - viewer.z));
                 if (distance < tree_distance && m_camera->isVisible(tree.bounds))
                 {
-                    (distance < full_distance ? kind->full_trees : kind->simple_trees).Add(tree, m_origin);
+                    const float presence = is_shadow_map ? 1.f : std::min((tree_distance - distance) / dissolve_length, 1.f);
+                    (distance < full_distance ? kind->full_trees : kind->simple_trees).Add(tree, m_origin, presence);
                 }
             }
         }

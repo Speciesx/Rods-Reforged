@@ -42,6 +42,7 @@
 #include "RoRVersion.h"
 #include "SceneFog.h"
 #include "SceneSnow.h"
+#include "SceneWind.h"
 #include "OverlayWrapper.h"
 #include "Terrain.h"
 
@@ -266,6 +267,7 @@ bool AppContext::SetUpRendering()
     m_ogre_root = new Ogre::Root("", cfg_filepath, log_filepath);
     RoR::SceneFog::CreateSharedParameters(); // before any material script refers to it
     RoR::SceneSnow::CreateSharedParameters();
+    RoR::SceneWind::CreateSharedParameters();
 
     // OGRE 14.6 only loads mesh format 1.8+ by default; many mods still ship older meshes
     // (e.g. "[MeshSerializer_v1.41]") which OGRE 14.1 still accepted.

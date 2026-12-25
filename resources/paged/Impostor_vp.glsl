@@ -22,7 +22,7 @@ OUT(vec4 oUV, TEXCOORD0)
 OUT(vec4 oColour, TEXCOORD1)
 OUT(float oFogCoord, TEXCOORD2)
 OUT(vec4 oPosition, TEXCOORD3)
-OUT(vec3 oNormal, TEXCOORD4)
+OUT(vec3 oNormal, TEXCOORD4) // Not a normal: sine and cosine of the turn, for those in the texture
 MAIN_DECLARATION
 {
     const float TWO_PI = 6.2831853;
@@ -43,7 +43,7 @@ MAIN_DECLARATION
     vec3 position = uv4.xyz + right * (vertex.x * uv5.x) + up * (vertex.y * uv5.y);
 
     oColour = uv6;
-    oNormal = 1.6 * (right * vertex.x + up * vertex.y) + back; // Round like the crown of a tree
+    oNormal = vec3(sin(uv4.w * TWO_PI), cos(uv4.w * TWO_PI), 0.0);
     gl_Position = mul(worldViewProj, vec4(position, 1.0));
     oFogCoord = gl_Position.z;
     oPosition = vec4(position, gl_Position.w);

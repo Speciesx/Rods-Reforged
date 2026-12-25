@@ -334,7 +334,7 @@ void SkyXRainParticles::AddSplash(const Drop& d)
     s.active = true;
 }
 
-Ogre::Vector3 SkyXRainParticles::GetWindDrift(SkyX::SkyX* skyx)
+Ogre::Vector3 SkyXRainParticles::GetWind(SkyX::SkyX* skyx)
 {
     SkyX::VCloudsManager* vcm = skyx->getVCloudsManager();
     if (vcm == nullptr || !vcm->isCreated() || vcm->getVClouds() == nullptr)
@@ -342,7 +342,12 @@ Ogre::Vector3 SkyXRainParticles::GetWindDrift(SkyX::SkyX* skyx)
 
     const Ogre::Vector3 wd = vcm->getVClouds()->getPrecipitationWindDirectionV3() * -1.f;
     const float strength = std::min(std::max(vcm->getWindSpeed() / 200.f, 0.f), 1.f);
-    return Ogre::Vector3(wd.x, 0.f, wd.z) * (strength * MAX_WIND_DRIFT);
+    return Ogre::Vector3(wd.x, 0.f, wd.z) * strength;
+}
+
+Ogre::Vector3 SkyXRainParticles::GetWindDrift(SkyX::SkyX* skyx)
+{
+    return GetWind(skyx) * MAX_WIND_DRIFT;
 }
 
 void SkyXRainParticles::SetActive(bool active)
