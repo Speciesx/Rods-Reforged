@@ -991,6 +991,11 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         for (std::string& snd_name : odef->sounds)
         {
             SoundScriptInstancePtr sound = App::GetSoundScriptManager()->createInstance(snd_name, SoundScriptInstance::ACTOR_ID_TERRAIN_OBJECT);
+            if (sound == nullptr)
+            {
+                LOG("[ODEF] sound '" + snd_name + "' in odef file '" + odefname + "' could not be created, the object stays silent");
+                continue; // Unknown soundscript or too many sounds
+            }
             sound->setPosition(tenode->getPosition());
             sound->start();
             m_object_sounds.push_back(std::make_pair(object.GetRef(), sound));
