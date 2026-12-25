@@ -632,6 +632,7 @@ void TerrainEditorPanel::DrawPaintWindow()
 
             const std::vector<GameGround> missing = painter.GetMissingGrounds();
             if (!missing.empty()) { ImGui::TextUnformatted(_LC("TerrainEditor", "Not in this map yet")); }
+            else if (painter.IsFull()) { ImGui::TextDisabled("%s", _LC("TerrainEditor", "This map has no room for more grounds")); }
             for (GameGround const& ground : missing)
             {
                 if (draw_ground(ground.GetLayer().diffusespecular_filename, false, _LC("TerrainEditor", "click to add"))) { painter.AddGround(ground); }

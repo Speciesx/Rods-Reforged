@@ -64,6 +64,7 @@ public:
 
     /// Grounds of the game which the map doesn't have yet, empty if there is no room for more
     std::vector<GameGround> GetMissingGrounds() const;
+    bool IsFull() const; //!< Physically based, but without room for more
     void AddGround(GameGround const& ground); //!< Selects it, too. One undo step
 
     typedef std::pair<Ogre::Terrain*, int> MapKey; //!< Page and layer (1 and up)

@@ -57,6 +57,9 @@ public:
     Ogre::TexturePtr const& GetTextureArray(TextureKind kind) const { return m_arrays[kind]; }
     int GetSlice(const Ogre::Terrain* terrain, int layer) const; //!< Position in the arrays
 
+    /// How many the editor puts into a map. The material can show some more, but without the deep tracks: they need a texture, too
+    static int GetMaxEditedLayers();
+
     bool HasFailed() const { return m_has_failed; } //!< Uses OGRE's material
     /// For another layer of the terrain, the materials must be generated again afterwards. Throws if its textures don't fit to the others.
     void AddTextures(OTCLayer const& layer, std::string const& resource_group);

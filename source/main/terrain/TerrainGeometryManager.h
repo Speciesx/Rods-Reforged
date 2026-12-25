@@ -67,6 +67,7 @@ public:
     void RegenerateMaterials();
     /// Room for another ground texture. Only with physically based layers, OGRE's material has hardly any left.
     bool CanAddGround();
+    bool HasPbrMaterial() { return this->getPbrMaterial() != nullptr; }
     /// Above the others and invisible until it's painted. The materials must be generated again afterwards. False if its textures can't be used.
     bool AddGround(RoR::OTCLayer const& layer);
     void RemoveLastGround(); //!< Same here

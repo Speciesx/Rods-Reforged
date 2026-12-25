@@ -730,10 +730,11 @@ void TerrainEditorMapSelector::DrawGroundCards()
         { "gravel", _LC("TerrainEditor", "Gravel") }, { "mud", _LC("TerrainEditor", "Mud") }, { "snow", _LC("TerrainEditor", "Snow") },
         { "ice", _LC("TerrainEditor", "Ice") }, { "asphalt", _LC("TerrainEditor", "Asphalt") }, { "concrete", _LC("TerrainEditor", "Concrete") },
         { "field", _LC("TerrainEditor", "Field") }, { "scree", _LC("TerrainEditor", "Scree") }, { "pebbles", _LC("TerrainEditor", "Pebbles") },
-        { "wetsand", _LC("TerrainEditor", "Wet sand") }, { "moss", _LC("TerrainEditor", "Moss") }, { "clay", _LC("TerrainEditor", "Clay") } };
+        { "wetsand", _LC("TerrainEditor", "Wet sand") }, { "moss", _LC("TerrainEditor", "Moss") }, { "clay", _LC("TerrainEditor", "Clay") },
+        { "cobble", _LC("TerrainEditor", "Cobbles") }, { "ballast", _LC("TerrainEditor", "Ballast") }, { "autumn", _LC("TerrainEditor", "Autumn") } };
     const float em = ImGui::GetFontSize();
     const int count = static_cast<int>(std::size(grounds));
-    const int columns = (count + 1) / 2; // In two rows
+    const int columns = (count + 2) / 3; // In three rows
     const ImVec2 size(ColumnWidth(columns), em * 4.6f);
     for (int i = 0; i < count; i++)
     {

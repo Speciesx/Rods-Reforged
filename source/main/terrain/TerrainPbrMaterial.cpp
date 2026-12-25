@@ -390,6 +390,13 @@ static int CountTextures(int num_layers)
     return 1 + (num_layers + 2) / 4 + TerrainPbrMaterial::TEXTURE_KIND_COUNT + 3 + MAX_SHADOW_MAPS; // Normal map of the terrain, blend maps for 4 layers each, sky, rain shelter, snow tracks
 }
 
+static int FindMaxLayers(int num_other_textures)
+{
+    int num_layers = 1;
+    while (CountTextures(num_layers + 1) + num_other_textures <= OGRE_MAX_TEXTURE_LAYERS) { num_layers++; }
+    return num_layers;
+}
+
 TerrainPbrMaterial::TerrainPbrMaterial(OTCDocument const& spec, std::string const& resource_group)
 {
     this->setLightmapEnabled(false);
@@ -547,9 +554,12 @@ int TerrainPbrMaterial::GetSlice(const Ogre::Terrain* terrain, int layer) const
 
 Ogre::uint8 TerrainPbrMaterial::getMaxLayers(const Ogre::Terrain* terrain) const
 {
-    int num_layers = 1;
-    while (CountTextures(num_layers + 1) <= OGRE_MAX_TEXTURE_LAYERS) { num_layers++; }
-    return static_cast<Ogre::uint8>(num_layers);
+    return static_cast<Ogre::uint8>(FindMaxLayers(0));
+}
+
+int TerrainPbrMaterial::GetMaxEditedLayers()
+{
+    return FindMaxLayers(1); // See `GroundPatches::ShaderInputs::AddTexture()`
 }
 
 void TerrainPbrMaterial::requestOptions(Ogre::Terrain* terrain)

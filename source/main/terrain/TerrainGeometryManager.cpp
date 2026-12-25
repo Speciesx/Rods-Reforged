@@ -489,7 +489,7 @@ bool TerrainGeometryManager::CanAddGround()
     return std::all_of(m_spec->pages.begin(), m_spec->pages.end(), [this](OTCPage const& page)
     {
         Ogre::Terrain* terrain = m_ogre_terrain_group->getTerrain(page.pos_x, page.pos_z);
-        return terrain != nullptr && terrain->isLoaded() && terrain->getLayerCount() > 0 && terrain->getLayerCount() < terrain->getMaxLayers();
+        return terrain != nullptr && terrain->isLoaded() && terrain->getLayerCount() > 0 && terrain->getLayerCount() < TerrainPbrMaterial::GetMaxEditedLayers();
     });
 }
 
