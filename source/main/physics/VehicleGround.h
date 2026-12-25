@@ -58,6 +58,7 @@ private:
         Ogre::Vector3 velocity = Ogre::Vector3::ZERO; //!< Smooth and level, without the trembling of the nodes
         float load = 0.f;    //!< Smooth, N. For everything but wheels, which have their own
         float length = 0.f;  //!< Of what lies on the ground next to it, along the vehicle
+        float carried_length = 0.f; //!< To what else touches the ground next to it
         int   blade = -1;    //!< Which it's a part of
     };
     struct Wheel

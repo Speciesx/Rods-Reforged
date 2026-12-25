@@ -96,14 +96,15 @@ public:
         Ogre::Vector3 axis = Ogre::Vector3::UNIT_X;  //!< Level
         float width = 0.2f;
         float radius = 0.3f;                         //!< 0 = flat below
+        float depth = 0.f;                           //!< Of its lowest point, below the ground of the map. It can't dig in what is out of its reach
         float load = 0.f;                            //!< N
         float friction_energy = 0.f;                 //!< J, by slipping
         bool  has_free_left = true;                  //!< Nothing lies on the ground there, which would vanish below the bulge
         bool  has_free_right = true;                 //!< On the side `axis` points to
     };
     void Roll(Roller const& roller, SoilProperties const& soil, float dt);
-    /// Something which isn't round lies or slides there
-    void Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float load, float friction_energy, SoilProperties const& soil, float dt);
+    /// Something which isn't round lies or slides there. `depth`: like that of `Roller`. `pressure`: Pa
+    void Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float depth, float pressure, float friction_energy, SoilProperties const& soil, float dt);
     /// Something which isn't round moves on and takes away what is in front of it
     struct Cutter
     {

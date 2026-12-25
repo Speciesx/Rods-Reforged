@@ -150,6 +150,7 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
         }
 
         const bool is_rolling = last.age < MAX_GAP && last.position.squaredDistance(position) < MAX_STEP * MAX_STEP;
+        const float ground_height = terrain.getHeightAt(position.x, position.z);
         GroundDeformation::Roller roller;
         roller.from = is_rolling ? last.position : position;
         roller.to = position;
@@ -157,6 +158,7 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
         roller.width = std::max(axle.length(), 0.1f);
         roller.radius = std::max(wheel.wh_radius, 0.1f);
         roller.load = last.load;
+        roller.depth = ground_height - lowest;
         // The nodes of a rolling wheel don't stand still either, but together they do
         roller.friction_energy = std::max(0.f, sum.slip.length() - MIN_SLIP * sum.impulse);
         last.position = position;
@@ -171,7 +173,6 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
         }
 
         // Nothing comes up below roads and what else lies on the ground
-        const float ground_height = terrain.getHeightAt(position.x, position.z);
         const Ogre::Vector3 beside = roller.axis.normalisedCopy() * (0.5f * roller.width + 0.2f);
         auto is_free = [&terrain](Ogre::Vector3 const& place)
         {
@@ -183,7 +184,7 @@ void VehicleGround::PressWheels(Actor& actor, Terrain& terrain, float dt)
 
         if (model != nullptr && model->solid_ground_level != 0.f)
         {
-            ground.Displace(roller, ground_height - lowest, soil); // It has a resistance of its own
+            ground.Displace(roller, roller.depth, soil); // It has a resistance of its own
             last.resistance = 0.f;
             continue;
         }
@@ -215,6 +216,7 @@ void VehicleGround::MeasureContacts(Actor& actor, float dt)
         contact.velocity = is_valid ? contact.velocity + (velocity - contact.velocity) * std::min(1.f, BODY_SMOOTHING * dt) : Ogre::Vector3::ZERO;
         contact.load += (contact.impulse / dt - contact.load) * std::min(1.f, BODY_SMOOTHING * dt);
         contact.length = 0.f;
+        contact.carried_length = 0.f;
         contact.blade = -1;
     }
 
@@ -226,13 +228,15 @@ void VehicleGround::MeasureContacts(Actor& actor, float dt)
         const Ogre::Vector2 between(node2.AbsPosition.x - node1.AbsPosition.x, node2.AbsPosition.z - node1.AbsPosition.z);
         const float distance = between.length();
         const bool is_level = std::abs(node2.AbsPosition.y - node1.AbsPosition.y) < MAX_SLOPE * distance;
-        if (!is_level && !(m_contacts[node1.pos].load > MIN_LOAD && m_contacts[node2.pos].load > MIN_LOAD))
+        const bool is_down = m_contacts[node1.pos].load > MIN_LOAD && m_contacts[node2.pos].load > MIN_LOAD;
+        if (!is_level && !is_down)
             return;
 
         for (NodeNum_t node : { node1.pos, node2.pos })
         {
             const float length = std::abs(forward.dotProduct(between));
             m_contacts[node].length = std::max(m_contacts[node].length, (length > MAX_TURN * distance) ? length : 0.f);
+            if (is_down) { m_contacts[node].carried_length = std::max(m_contacts[node].carried_length, distance); }
         }
     };
     for (int i = 0; i < actor.ar_num_cabs; i++)
@@ -453,6 +457,7 @@ void VehicleGround::AddBladeForces(Actor& actor)
 void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
 {
     const float SIZE = 0.3f; // Meters, which one node stands for
+    const float MAX_LENGTH = 1.5f; // Meters. What is between nodes which touch the ground carries the vehicle, too
     const float MIN_SLIP = 0.5f; // Meters per second
     const float DIGGING = 0.25f; // Compared to wheels, bodies and crawler tracks are long and smooth
 
@@ -467,14 +472,16 @@ void VehicleGround::PressNodes(Actor& actor, Terrain& terrain, float dt)
         if (!soil.IsHard())
         {
             const Ogre::Vector3 way = Ogre::Vector3(node.Velocity.x, 0.f, node.Velocity.z) * std::min(dt, 0.05f);
-            terrain.GetGroundDeformation()->Press(node.AbsPosition - way, node.AbsPosition, SIZE, m_contacts[i].load,
+            const float depth = terrain.getHeightAt(node.AbsPosition.x, node.AbsPosition.z) - node.AbsPosition.y;
+            const float pressure = m_contacts[i].load / (SIZE * Ogre::Math::Clamp(m_contacts[i].carried_length, SIZE, MAX_LENGTH));
+            terrain.GetGroundDeformation()->Press(node.AbsPosition - way, node.AbsPosition, SIZE, depth, pressure,
                 DIGGING * std::max(0.f, m_contacts[i].slip.length() - MIN_SLIP * m_contacts[i].impulse), soil, dt);
 
             GroundDeformation::Cutter cutter;
             cutter.position = node.AbsPosition;
             cutter.velocity = m_contacts[i].velocity;
             cutter.width = SIZE;
-            cutter.depth = terrain.getHeightAt(node.AbsPosition.x, node.AbsPosition.z) - node.AbsPosition.y;
+            cutter.depth = depth;
             terrain.GetGroundDeformation()->Cut(cutter, soil, dt);
         }
     }

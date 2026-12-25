@@ -28,6 +28,7 @@
 using namespace RoR;
 
 static const float SINK_TIME = 0.1f;        //!< Seconds, a fast wheel is gone before the ground has given way
+static const float GIVE = 0.03f;            //!< Meters, how far something digs below itself at once. It has to follow first
 static const float MAX_SINK_SPEED = 0.6f;   //!< Meters per second
 static const float CUT_STEEPNESS = 4.f;     //!< Of the ground in front of something which cuts into it
 static const float CUT_AHEAD = 0.25f;       //!< Meters, it must be gone before the vehicle gets there
@@ -491,7 +492,10 @@ void GroundDeformation::RollOver(Roller const& roller, SoilProperties const& soi
     }
 
     // Down
-    float pressed_volume = 0.f;
+    const std::vector<float> heights_before = m_area.heights;
+    const std::vector<float> solid_before = m_area.solid;
+    float dug_volume = 0.f;
+    float pressed_volume = 0.f; // Both
     float deepest = 0.f;
     for (int z = m_area.min_z; z < m_area.min_z + m_area.size_z; z++)
     {
@@ -517,7 +521,9 @@ void GroundDeformation::RollOver(Roller const& roller, SoilProperties const& soi
             const float lowest = -(soil.dig_depth - round);
             if (lowest < height)
             {
-                height -= std::min(height - lowest, digging * coverage);
+                const float dug = std::min(height - lowest, digging * coverage);
+                height -= dug;
+                dug_volume += dug * POINT * POINT;
             }
             pressed_volume += (before - height) * POINT * POINT;
             deepest = std::max(deepest, -height);
@@ -560,12 +566,29 @@ void GroundDeformation::RollOver(Roller const& roller, SoilProperties const& soi
         }
     }
 
+    const std::vector<float> heights_dug = m_area.heights;
     this->Collapse(soil);
+
+    // What falls down from the walls gets in the way of what digs, that must be moved as well
+    float fallen_volume = 0.f;
+    for (size_t i = 0; i < heights_dug.size(); i++) { fallen_volume += (heights_dug[i] - m_area.heights[i]) * POINT * POINT; }
+    fallen_volume *= dug_volume / pressed_volume;
+    if (fallen_volume > 0.f)
+    {
+        const float part_done = pressed_volume / (pressed_volume + fallen_volume);
+        for (size_t i = 0; i < heights_before.size(); i++)
+        {
+            m_area.heights[i] = heights_before[i] + (m_area.heights[i] - heights_before[i]) * part_done;
+            m_area.solid[i] = solid_before[i] + (m_area.solid[i] - solid_before[i]) * part_done;
+        }
+    }
     this->Store();
 }
 
-void GroundDeformation::Roll(Roller const& roller, SoilProperties const& soil, float dt)
+void GroundDeformation::Roll(Roller const& roller, SoilProperties const& kind_of_soil, float dt)
 {
+    SoilProperties soil = kind_of_soil;
+    soil.dig_depth = std::min(soil.dig_depth, std::max(roller.depth, 0.f) + GIVE);
     if (soil.IsHard() || roller.load <= 0.f || dt <= 0.f)
         return;
 
@@ -594,15 +617,17 @@ void GroundDeformation::Displace(Roller const& roller, float depth, SoilProperti
     this->RollOver(roller, soil, contact_length, std::min(depth, soil.max_depth), 1.f, soil.max_depth, 0.f);
 }
 
-void GroundDeformation::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float load, float friction_energy,
-    SoilProperties const& soil, float dt)
+void GroundDeformation::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to, float size, float depth, float pressure, float friction_energy,
+    SoilProperties const& kind_of_soil, float dt)
 {
-    if (soil.IsHard() || load <= 0.f || dt <= 0.f)
+    SoilProperties soil = kind_of_soil;
+    soil.dig_depth = std::min(soil.dig_depth, std::max(depth, 0.f) + GIVE);
+    if (soil.IsHard() || pressure <= 0.f || dt <= 0.f)
         return;
 
     const float way = Ogre::Vector2(to.x - from.x, to.z - from.z).length();
     const float duration = dt * size / (size + way);
-    const float sinkage = ComputeSinkage(soil, load / (size * size));
+    const float sinkage = ComputeSinkage(soil, pressure);
     const float digging = std::min(soil.digging * 1.0e-6f * friction_energy / (size * (size + way)), MAX_SINK_SPEED * duration);
     if (IsSettled(this->GetDepth(to.x, to.z), sinkage, digging))
         return;
@@ -612,7 +637,6 @@ void GroundDeformation::Press(Ogre::Vector3 const& from, Ogre::Vector3 const& to
     roller.to = to;
     roller.width = size;
     roller.radius = 0.f;
-    roller.load = load;
     if (way > 0.02f)
     {
         roller.axis = Ogre::Vector3(from.z - to.z, 0.f, to.x - from.x);
@@ -684,7 +708,7 @@ float GroundDeformation::Push(Blade const& blade, SoilProperties const& soil, fl
         float sinkage = point.depth;
         if (point.load > 0.f) // See `Cut()`
         {
-            const float carried = this->GetDepth(point.position.x, point.position.y);
+            const float carried = std::min(this->GetDepth(point.position.x, point.position.y), point.depth + GIVE);
             sinkage = std::max(std::min(point.depth, carried), this->GetDiggingDepth(carried, point.load / (width_of_point * EDGE), soil));
         }
         sinkage = std::min(sinkage, std::max(soil.max_depth, this->GetDepth(point.position.x, point.position.y)));
