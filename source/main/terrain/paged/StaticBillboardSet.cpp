@@ -131,7 +131,7 @@ mFadeInvisibleDist      (0.f)
                "	oUv.y += vScroll; \n"
 
                //Fog
-               "	oFog = oPosition.z; \n"
+               "	oFog = oPosition.w; \n"
                "}";
          }
          else     // OpenGL GLSL
@@ -157,7 +157,7 @@ mFadeInvisibleDist      (0.f)
                "	gl_TexCoord[0].y += vScroll; \n"
 
                //Fog
-               "	gl_FogFragCoord = gl_Position.z; \n"
+               "	gl_FogFragCoord = gl_Position.w; \n"
                "}";
          }
 
@@ -238,7 +238,7 @@ mFadeInvisibleDist      (0.f)
                "	oUv.y += vScroll; \n"
 
                //Fog
-               "	oFog = oPosition.z; \n"
+               "	oFog = oPosition.w; \n"
                "}";
          }
          else        // OpenGL GLSL
@@ -271,7 +271,7 @@ mFadeInvisibleDist      (0.f)
                "	gl_TexCoord[0].y += vScroll; \n"
 
                //Fog
-               "	gl_FogFragCoord = gl_Position.z; \n"
+               "	gl_FogFragCoord = gl_Position.w; \n"
                "}";
          }
 

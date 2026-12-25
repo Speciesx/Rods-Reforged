@@ -390,7 +390,7 @@ void BatchPage::_updateShaders()
 
 				vertexProgSource +=
 					"	oPosition = mul(worldViewProj, iPosition);  \n"
-					"	oFog = oPosition.z; \n"
+					"	oFog = oPosition.w; \n"
 					"}";
 			}
 
@@ -458,7 +458,7 @@ void BatchPage::_updateShaders()
 
 				vertexProgSource +=
 					"   gl_Position = worldViewProj * gl_Vertex;  \n"
-					"   gl_FogFragCoord = gl_Position.z; \n"
+					"   gl_FogFragCoord = gl_Position.w; \n"
 					"}";
 			}
 

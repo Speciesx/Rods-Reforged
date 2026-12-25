@@ -1,0 +1,26 @@
+// OpenGL 3+ with a reversed depth buffer (gfx_reversed_z), see GfxScene::SetupFloatDepth().
+// The window can't have a depth buffer with floating point numbers there, only a texture can.
+
+compositor RoR/FloatDepth
+{
+    technique
+    {
+        texture rt_scene target_width target_height PF_A8R8G8B8
+
+        target rt_scene
+        {
+            input previous
+        }
+
+        target_output
+        {
+            input none
+
+            pass render_quad
+            {
+                material RoR/HeatHaze/Copy
+                input 0 rt_scene
+            }
+        }
+    }
+}

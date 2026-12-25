@@ -1278,7 +1278,7 @@ void GrassLayer::_updateShaders()
 
 						vertexProgSource +=
 							"	oPosition = mul(worldViewProj, position);  \n"
-							"	oFog = oPosition.z; \n";
+							"	oFog = oPosition.w; \n";
 
 						vertexProgSource +=
 							"	oUV = iUV;\n"
@@ -1391,7 +1391,7 @@ void GrassLayer::_updateShaders()
 						"    gl_Position = worldViewProj * position; \n"
 						"    gl_FrontColor = color; \n"
 						"    gl_TexCoord[0] = gl_MultiTexCoord0; \n"
-						"    gl_FogFragCoord = gl_Position.z; \n"
+						"    gl_FogFragCoord = gl_Position.w; \n"
 						"}";
 					}
 

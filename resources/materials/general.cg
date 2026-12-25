@@ -180,7 +180,7 @@ VOut diffuse_sh_vs(VIn IN,
 {
 	VOut OUT;  OUT.uv = IN.uv;
 	OUT.wp = mul(wMat, IN.p);
-	OUT.p = mul(wvpMat, IN.p);	OUT.uv.z = OUT.p.z;
+	OUT.p = mul(wvpMat, IN.p);	OUT.uv.z = OUT.p.w;
 	OUT.n = IN.n;  OUT.t = IN.t;  OUT.b = cross(IN.t, IN.n);
 	OUT.c = IN.c;  //clr
 
@@ -189,6 +189,13 @@ VOut diffuse_sh_vs(VIn IN,
 	oLightPosition2 = mul(texWVPMat2, IN.p);
 	return OUT;
 }
+
+///  the depth of the shadow maps goes from 1 to 0 with "Reversed Z-Buffer"
+#ifdef OGRE_REVERSED_Z
+#define IS_LIT(depth, stored) ((depth) >= (stored))
+#else
+#define IS_LIT(depth, stored) ((depth) <= (stored))
+#endif
 
 ///  PCF  -------------------------------------------------
 float shadowPCF(sampler2D shadowMap, float4 shadowMapPos, float2 offset)
@@ -200,10 +207,10 @@ float shadowPCF(sampler2D shadowMap, float4 shadowMapPos, float2 offset)
 	///  bias =  -0.99f  -1 no shadow  0 all shadowed
 	float shPos = shadowMapPos.z /*+ 0.0f*/;
 	//return (shPos <= tex2D(shadowMap, uv.xy).r) ? 1 : 0;  // no PCF
-	float c = (shPos <= tex2D(shadowMap, uv.xy - o.xy).r) ? 1 : 0; // top left
-		 c += (shPos <= tex2D(shadowMap, uv.xy + o.xy).r) ? 1 : 0; // bottom right
-		 c += (shPos <= tex2D(shadowMap, uv.xy + o.zy).r) ? 1 : 0; // bottom left
-		 c += (shPos <= tex2D(shadowMap, uv.xy - o.zy).r) ? 1 : 0; // top right
+	float c = IS_LIT(shPos, tex2D(shadowMap, uv.xy - o.xy).r) ? 1 : 0; // top left
+		 c += IS_LIT(shPos, tex2D(shadowMap, uv.xy + o.xy).r) ? 1 : 0; // bottom right
+		 c += IS_LIT(shPos, tex2D(shadowMap, uv.xy + o.zy).r) ? 1 : 0; // bottom left
+		 c += IS_LIT(shPos, tex2D(shadowMap, uv.xy - o.zy).r) ? 1 : 0; // top right
 	return c / 4;  /**/
 }
 

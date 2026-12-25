@@ -134,6 +134,41 @@ static bool IsHeatHazeEnabled()
     return App::gfx_heathaze->getBool() && App::gfx_particles_mode->getInt() != 0;
 }
 
+void GfxScene::SetupFloatDepth()
+{
+    // From far to near, the depth is only more exact as a floating point number. Other render systems give one to the window, too.
+    Ogre::RenderSystem* const render_system = App::GetAppContext()->GetOgreRoot()->getRenderSystem();
+    Ogre::Viewport* const vp = App::GetAppContext()->GetViewport();
+    if (m_float_depth_compositor != nullptr || vp == nullptr || !render_system->isReverseDepthBufferEnabled()
+        || render_system->getName().find("OpenGL 3+") == Ogre::String::npos)
+    {
+        return;
+    }
+
+    m_float_depth_compositor = Ogre::CompositorManager::getSingleton().addCompositor(vp, "RoR/FloatDepth");
+    if (m_float_depth_compositor == nullptr)
+    {
+        LOG("[RoR|FloatDepth] Compositor 'RoR/FloatDepth' not available, surfaces may flicker in the distance");
+    }
+}
+
+void GfxScene::UpdateFloatDepth()
+{
+    if (m_float_depth_compositor == nullptr)
+    {
+        return;
+    }
+
+    // All other compositors render the scene into a texture anyway
+    const auto& compositors = m_float_depth_compositor->getChain()->getCompositorInstances();
+    const bool is_needed = std::none_of(compositors.begin(), compositors.end(),
+        [this](Ogre::CompositorInstance* c) { return c != m_float_depth_compositor && c->getEnabled(); });
+    if (is_needed != m_float_depth_compositor->getEnabled())
+    {
+        m_float_depth_compositor->setEnabled(is_needed);
+    }
+}
+
 void GfxScene::SetupHeatHaze()
 {
     if (m_heathaze_compositor || !IsHeatHazeEnabled())
@@ -277,6 +312,10 @@ void GfxScene::ClearScene()
     m_heathaze_psys.clear();
     if (m_heathaze_compositor)
         m_heathaze_compositor->setEnabled(false);
+    if (m_float_depth_compositor)
+    {
+        m_float_depth_compositor->setEnabled(false);
+    }
 
     // Delete game elements
     m_all_gfx_actors.clear();
@@ -322,6 +361,7 @@ void GfxScene::UpdateScene(float dt)
     App::GetCameraManager()->GetCamera()->setLodBias(Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f) * view_distance * view_distance);
 
     this->UpdateHeatHaze();
+    this->UpdateFloatDepth(); // After all other compositors
 
     // Actors - start threaded tasks
     const Ogre::Vector3 last_camera_position = App::GetCameraManager()->GetCamera()->getDerivedPosition();

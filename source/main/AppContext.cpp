@@ -340,6 +340,14 @@ bool AppContext::SetUpRendering()
     }
     App::app_rendersys_override->setStr("");
 
+    // The depth buffer from far to near: exact at any distance instead of only right before the camera.
+    // Set here and not in 'ogre.cfg', which has a "No" from the time before RoR supported it.
+    Ogre::RenderSystem* const render_system = m_ogre_root->getRenderSystem();
+    if (render_system->getConfigOptions().count("Reversed Z-Buffer") != 0)
+    {
+        render_system->setConfigOption("Reversed Z-Buffer", App::gfx_reversed_z->getBool() ? "Yes" : "No");
+    }
+
     // Start the renderer
     LOG(fmt::format("[RoR|Startup|Rendering] Starting renderer '{}' (without auto-creating render window)", m_ogre_root->getRenderSystem()->getName()));
     m_ogre_root->initialise(/*createWindow=*/false);

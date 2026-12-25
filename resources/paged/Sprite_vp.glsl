@@ -48,5 +48,5 @@ MAIN_DECLARATION
 	oUV.y += vScroll;
 
     //Fog
-	oFogCoord = gl_Position.z;
+	oFogCoord = gl_Position.w;
 }

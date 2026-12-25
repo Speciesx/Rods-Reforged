@@ -55,6 +55,7 @@ public:
     /// @name Particles
     /// @{
     void           CreateDustPools();
+    void           SetupFloatDepth(); //!< OpenGL 3+: renders the main viewport into a texture, for gfx_reversed_z. Once.
     void           SetupHeatHaze(); //!< Adds the heat haze compositor to the main viewport (gfx_heathaze), once.
     Ogre::ParticleSystem* CreateHeatHazeParticle(std::string const& name, std::string const& templ); //!< nullptr if heat haze is off
     Ogre::AxisAlignedBox GetHeatHazeBounds() const;
@@ -106,6 +107,9 @@ private:
     DrawCallBreakdown                 m_draw_call_breakdown;
     FlexbodyGpu*                      m_flexbody_gpu = nullptr; //!< Not deleted when quitting, OGRE is gone then
     bool                              m_was_flexbody_gpu_tried = false;
+
+    void                              UpdateFloatDepth();
+    Ogre::CompositorInstance*         m_float_depth_compositor = nullptr;
 
     // Heat haze (exhaust shimmer behind jet/turboprop engines):
     void                              UpdateHeatHaze();

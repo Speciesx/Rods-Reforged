@@ -76,7 +76,7 @@
 
 // Shader microcode cache: compiled GPU programs (HLSL, Cg compiled as HLSL on D3D11, ...) are stored on exit
 // and reused on the next start, so they are not compiled again. OGRE identifies the entries by a hash of the
-// program source, changed shaders are recompiled. One file per render system (the microcode differs).
+// program source, changed shaders are recompiled. One file per render system and depth direction (the microcode differs).
 static std::string GetShaderMicrocodeCachePath()
 {
     std::string rs = RoR::App::GetAppContext()->GetOgreRoot()->getRenderSystem()->getName();
@@ -84,6 +84,10 @@ static std::string GetShaderMicrocodeCachePath()
     {
         if (!isalnum((unsigned char)c))
             c = '_';
+    }
+    if (RoR::App::GetAppContext()->GetOgreRoot()->getRenderSystem()->isReverseDepthBufferEnabled())
+    {
+        rs += "_reversed_z"; // Same sources, but OGRE compiles them with 'OGRE_REVERSED_Z' defined
     }
     return RoR::PathCombine(RoR::App::sys_cache_dir->getStr(), "shader_microcode_" + rs + ".cache");
 }

@@ -89,7 +89,7 @@ MAIN_DECLARATION
     gl_Position = mul(worldViewProj, position);
     oColour = color;
     oUV = uv0;
-    oFogCoord = gl_Position.z;
+    oFogCoord = gl_Position.w;
 #ifdef LIGHTING
     oPosition = vec4(vertex.xyz, gl_Position.w);
 #endif

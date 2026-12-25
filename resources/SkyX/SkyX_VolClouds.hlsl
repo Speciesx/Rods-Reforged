@@ -45,7 +45,11 @@ void main_vp(
 	oPosition   = mul(uWorldViewProj, iPosition);
 	// Never clip at the far plane: Hydrax renders reflection/refraction with an oblique near clip plane,
 	// which tilts the far plane and cut holes into the sky (water-coloured "black spots").
+#ifdef OGRE_REVERSED_Z
+	oPosition.z = max(oPosition.z, 0.0);
+#else
 	oPosition.z = min(oPosition.z, oPosition.w * 0.99999);
+#endif
 
 	// 3D coords
 	o3DCoord = i3DCoord;

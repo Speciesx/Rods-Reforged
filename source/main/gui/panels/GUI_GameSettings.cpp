@@ -178,7 +178,8 @@ void GameSettings::DrawRenderSystemSettings()
 
     const auto config_options = ogre_root->getRenderSystem()->getConfigOptions();
     std::set<std::string> filter = {"Allow NVPerfHUD", "Colour Depth", "Fixed Pipeline Enabled",
-        "Floating-point mode", "Resource Creation Policy", "VSync Interval", "sRGB Gamma Conversion"};
+        "Floating-point mode", "Resource Creation Policy", "VSync Interval", "sRGB Gamma Conversion",
+        "Reversed Z-Buffer" /* gfx_reversed_z */};
     for (auto opt : config_options)
     {
         auto co = opt.second;
@@ -216,6 +217,11 @@ void GameSettings::DrawRenderSystemSettings()
                 }
             }
         }
+    }
+
+    if (config_options.count("Reversed Z-Buffer") != 0)
+    {
+        DrawGCheckbox(App::gfx_reversed_z, _LC("GameSettings", "Exact depth at any distance, against flickering surfaces (Reversed Z)"));
     }
 }
 

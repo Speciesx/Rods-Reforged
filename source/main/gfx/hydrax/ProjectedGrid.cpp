@@ -785,11 +785,12 @@ namespace Hydrax{namespace Module
 		mTmpRndrngCamera->getParentSceneNode()->setOrientation(mRenderingCamera->getDerivedOrientation());
 		mTmpRndrngCamera->getParentSceneNode()->setPosition(0, mRenderingCamera->getDerivedPosition().y - mHydrax->getPosition().y, 0);
 
-		Ogre::Matrix4 invviewproj = (mTmpRndrngCamera->getProjectionMatrixWithRSDepth()*mTmpRndrngCamera->getViewMatrix()).inverse();
-		frustum[0] = invviewproj * Ogre::Vector3(-1,-1,0);
-		frustum[1] = invviewproj * Ogre::Vector3(+1,-1,0);
-		frustum[2] = invviewproj * Ogre::Vector3(-1,+1,0);
-		frustum[3] = invviewproj * Ogre::Vector3(+1,+1,0);
+		// The depth goes from -1 (near) to 1 (far) here, whatever the render system uses
+		Ogre::Matrix4 invviewproj = (mTmpRndrngCamera->getProjectionMatrix()*mTmpRndrngCamera->getViewMatrix()).inverse();
+		frustum[0] = invviewproj * Ogre::Vector3(-1,-1,-1);
+		frustum[1] = invviewproj * Ogre::Vector3(+1,-1,-1);
+		frustum[2] = invviewproj * Ogre::Vector3(-1,+1,-1);
+		frustum[3] = invviewproj * Ogre::Vector3(+1,+1,-1);
 		frustum[4] = invviewproj * Ogre::Vector3(-1,-1,+1);
 		frustum[5] = invviewproj * Ogre::Vector3(+1,-1,+1);
 		frustum[6] = invviewproj * Ogre::Vector3(-1,+1,+1);
@@ -906,7 +907,7 @@ namespace Hydrax{namespace Module
 			// Project the point onto the surface plane
 			proj_points[i] = proj_points[i] - mBasePlane.normal*mBasePlane.getDistance(proj_points[i]);
 			proj_points[i] = mProjectingCamera->getViewMatrix() * proj_points[i];
-			proj_points[i] = mProjectingCamera->getProjectionMatrixWithRSDepth() * proj_points[i];
+			proj_points[i] = mProjectingCamera->getProjectionMatrix() * proj_points[i];
 		}
 
 		// Get max/min x & y-values to determine how big the "projection window" must be
@@ -931,7 +932,7 @@ namespace Hydrax{namespace Module
 				               0,			0,				1,		0,
 				               0,			0,				0,		1);
 
-			Ogre::Matrix4 invviewproj = (mProjectingCamera->getProjectionMatrixWithRSDepth()*mProjectingCamera->getViewMatrix()).inverse();
+			Ogre::Matrix4 invviewproj = (mProjectingCamera->getProjectionMatrix()*mProjectingCamera->getViewMatrix()).inverse();
 			*range = invviewproj * pack;
 
 			return true;

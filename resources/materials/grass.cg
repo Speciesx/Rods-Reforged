@@ -31,7 +31,7 @@ void main_vp(
 	}
 	oPosition = mul(worldViewProj, position);
 	oUV = iUV;
-	oUV.z = oPosition.z;
+	oUV.z = oPosition.w;
 
 	// Calculate the position of vertex in light space
 	oLightPosition0 = mul(texWorldViewProjMatrix0, position);
@@ -40,6 +40,13 @@ void main_vp(
 }
 
 
+///  the depth of the shadow maps goes from 1 to 0 with "Reversed Z-Buffer"
+#ifdef OGRE_REVERSED_Z
+#define IS_LIT(depth, stored) ((depth) >= (stored))
+#else
+#define IS_LIT(depth, stored) ((depth) <= (stored))
+#endif
+
 ///
 float shadowPCF(sampler2D shadowMap, float4 shadowMapPos, float2 offset)
 {
@@ -47,14 +54,11 @@ float shadowPCF(sampler2D shadowMap, float4 shadowMapPos, float2 offset)
 	float2 uv = shadowMapPos.xy;
 	float3 o = float3(offset, -offset.x) * 0.3f;
 
-	///  temp* =  -0.99f  -1 no shadow  0 all shadowed
-	float bias = -0.0f;
-	//return (shadowMapPos.z+bias <= tex2D(shadowMap, uv.xy).r) ? 1 : 0;
 	// Note: We using 2x2 PCF. Good enough and is alot faster.
-	float c = (shadowMapPos.z+bias <= tex2D(shadowMap, uv.xy - o.xy).r) ? 1 : 0; // top left
-		 c += (shadowMapPos.z+bias <= tex2D(shadowMap, uv.xy + o.xy).r) ? 1 : 0; // bottom right
-		 c += (shadowMapPos.z+bias <= tex2D(shadowMap, uv.xy + o.zy).r) ? 1 : 0; // bottom left
-		 c += (shadowMapPos.z+bias <= tex2D(shadowMap, uv.xy - o.zy).r) ? 1 : 0; // top right
+	float c = IS_LIT(shadowMapPos.z, tex2D(shadowMap, uv.xy - o.xy).r) ? 1 : 0; // top left
+		 c += IS_LIT(shadowMapPos.z, tex2D(shadowMap, uv.xy + o.xy).r) ? 1 : 0; // bottom right
+		 c += IS_LIT(shadowMapPos.z, tex2D(shadowMap, uv.xy + o.zy).r) ? 1 : 0; // bottom left
+		 c += IS_LIT(shadowMapPos.z, tex2D(shadowMap, uv.xy - o.zy).r) ? 1 : 0; // top right
 	return c / 4;  /**/
 }
 

@@ -133,7 +133,7 @@ MAIN_DECLARATION
 #endif
 
     gl_Position = mul(worldViewProj, tmpPos);
-    oFogCoord = gl_Position.z;
+    oFogCoord = gl_Position.w;
 #ifdef LIGHTING
     oPosition = vec4(position.xyz, gl_Position.w);
 #endif

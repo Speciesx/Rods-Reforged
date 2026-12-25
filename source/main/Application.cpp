@@ -258,6 +258,7 @@ CVar* gfx_water_mode;
 CVar* gfx_anisotropy;
 CVar* gfx_water_waves;
 CVar* gfx_heathaze;
+CVar* gfx_reversed_z;
 CVar* gfx_particles_mode;
 CVar* gfx_enable_videocams;
 CVar* gfx_window_videocams;

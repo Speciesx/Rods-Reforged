@@ -45,6 +45,6 @@ MAIN_DECLARATION
     oColour = uv6;
     oNormal = vec3(sin(uv4.w * TWO_PI), cos(uv4.w * TWO_PI), 0.0);
     gl_Position = mul(worldViewProj, vec4(position, 1.0));
-    oFogCoord = gl_Position.z;
+    oFogCoord = gl_Position.w;
     oPosition = vec4(position, gl_Position.w);
 }
