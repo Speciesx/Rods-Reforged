@@ -49,7 +49,7 @@ SurveyMapTextureCreator::~SurveyMapTextureCreator()
         mRttTex->removeAllViewports();
     if (mCamera)
         App::GetGfxScene()->GetSceneManager()->destroyCamera(mCamera);
-    for (Ogre::ManualObject* object : { mWaterPlane, mTrees })
+    for (Ogre::ManualObject* object : { mWaterPlane, mRivers, mTrees })
     {
         if (!object)
             continue;
@@ -58,7 +58,7 @@ SurveyMapTextureCreator::~SurveyMapTextureCreator()
         if (node)
             App::GetGfxScene()->GetSceneManager()->destroySceneNode(node);
     }
-    for (Ogre::MaterialPtr const& material : { mWaterPlaneMat, mTreeMaterials[0], mTreeMaterials[1] })
+    for (Ogre::MaterialPtr const& material : { mWaterPlaneMat, mRiverMaterial, mTreeMaterials[0], mTreeMaterials[1] })
     {
         if (material)
             Ogre::MaterialManager::getSingleton().remove(material);
@@ -118,6 +118,7 @@ bool SurveyMapTextureCreator::init(int res, int fsaa)
     mViewport->setSkiesEnabled(false);
 
     this->createHydraxStandIn();
+    this->createRiverStandIn();
     this->createTreeSymbols();
 
     // Neutral daylight for the map, from above and slightly from the side so the relief shows
@@ -191,6 +192,46 @@ static Ogre::MaterialPtr CreateFlatMaterial(std::string const& name, Ogre::Colou
     pass->setSpecular(Ogre::ColourValue::Black);
     pass->setSelfIllumination(colour);
     return material;
+}
+
+void SurveyMapTextureCreator::createRiverStandIn()
+{
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    if (!terrain->GetRiverWater())
+        return;
+
+    Ogre::Vector3 colour(0.089f, 0.204f, 0.239f); // That of HydraxDefault.hdx
+    HydraxWater* hydrax = terrain->getHydraxManager();
+    if (hydrax && hydrax->GetHydrax())
+        colour = hydrax->GetHydrax()->getWaterColor();
+    mRiverMaterial = CreateFlatMaterial("MapRttRiverMat-" + TOSTRING(counter), Ogre::ColourValue(colour.x, colour.y, colour.z));
+    mRiverMaterial->setCullingMode(Ogre::CULL_NONE); // The inside of a tight bend is upside down
+
+    Ogre::SceneManager* scm = App::GetGfxScene()->GetSceneManager();
+    mRivers = scm->createManualObject("MapRttRivers-" + TOSTRING(counter));
+    mRivers->begin(mRiverMaterial->getName(), Ogre::RenderOperation::OT_TRIANGLE_LIST, mRiverMaterial->getGroup());
+    Ogre::uint32 row = 0;
+    for (RiverCourse const& course : terrain->GetRivers())
+    {
+        const int last = static_cast<int>(course.sections.size()) - 1;
+        for (int i = 0; i <= last && last > 0; i++, row++)
+        {
+            RiverCourse::Section const& section = course.sections[i];
+            const Ogre::Vector3 way = course.sections[std::min(i + 1, last)].surface - course.sections[std::max(i - 1, 0)].surface;
+            const Ogre::Vector3 left = Ogre::Vector3(way.z, 0.f, -way.x).normalisedCopy();
+            // The ends in the banks are hidden by the ground
+            for (Ogre::Vector3 const& shore : { section.surface + left * section.reach[0], section.surface - left * section.reach[1] })
+            {
+                mRivers->position(shore);
+                mRivers->normal(Ogre::Vector3::UNIT_Y);
+            }
+            if (i > 0) { mRivers->quad(row * 2 - 2, row * 2 - 1, row * 2 + 1, row * 2); }
+        }
+    }
+    mRivers->end();
+    mRivers->setCastShadows(false);
+    mRivers->setVisible(false); // only while the map is rendered
+    scm->getRootSceneNode()->createChildSceneNode()->attachObject(mRivers);
 }
 
 void SurveyMapTextureCreator::createTreeSymbols()
@@ -328,8 +369,11 @@ void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt
     this->hideMovingObjects(App::GetGfxScene()->GetSceneManager()->getRootSceneNode());
     this->applyMapLighting();
     this->clearShadows();
-    if (mTrees)
-        mTrees->setVisible(true);
+    for (Ogre::ManualObject* object : { mRivers, mTrees })
+    {
+        if (object)
+            object->setVisible(true);
+    }
 
     // Trees/grass (PagedGeometry) face the camera - seen from straight above they are stretched into long streaks.
     // See `createTreeSymbols()`
@@ -364,8 +408,11 @@ void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt
 void SurveyMapTextureCreator::postRenderTargetUpdate(const RenderTargetEvent &evt)
 {
     this->restoreSceneLighting();
-    if (mTrees)
-        mTrees->setVisible(false);
+    for (Ogre::ManualObject* object : { mRivers, mTrees })
+    {
+        if (object)
+            object->setVisible(false);
+    }
     for (MovableObject* object : mHiddenObjects)
     {
         object->setVisible(true);

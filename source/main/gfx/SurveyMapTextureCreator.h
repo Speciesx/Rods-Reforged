@@ -41,6 +41,7 @@ protected:
     void preRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void postRenderTargetUpdate(const Ogre::RenderTargetEvent &evt);
     void createHydraxStandIn();
+    void createRiverStandIn();
     void createTreeSymbols();
     void clearShadows();
     void hideMovingObjects(Ogre::SceneNode* node); //!< Whatever isn't part of the terrain, below this node
@@ -58,6 +59,10 @@ protected:
     Ogre::ManualObject* mWaterPlane = nullptr;
     Ogre::MaterialPtr mWaterPlaneMat;
     bool mHydraxWasVisible = false;
+
+    // The water of the rivers reflects the sky and lets the ground through, like the sea it is one colour on the map
+    Ogre::ManualObject* mRivers = nullptr;
+    Ogre::MaterialPtr mRiverMaterial;
 
     // The vegetation is only loaded around the player. On the map, each tree is a disc instead.
     Ogre::ManualObject* mTrees = nullptr;
