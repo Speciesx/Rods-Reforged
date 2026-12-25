@@ -19,6 +19,7 @@
 #include "HeightMap.h"
 
 #include "Application.h"
+#include "ExactShapes.h"
 
 using namespace RoR;
 
@@ -39,7 +40,7 @@ HeightMap::HeightMap(std::string const& name, Ogre::SceneManager* scene_manager,
     m_camera = m_scene_manager->createCamera(name + "/Camera");
     m_camera->setProjectionType(Ogre::PT_ORTHOGRAPHIC);
     m_camera->setUseRenderingDistance(false);
-    m_camera->setLodBias(1000.f); // It looks from far away, but needs the exact shapes
+    ShowExactShapes(m_camera);
     m_camera_node = m_scene_manager->getRootSceneNode()->createChildSceneNode();
     m_camera_node->attachObject(m_camera);
 

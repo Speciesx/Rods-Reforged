@@ -19,6 +19,7 @@
 #include "GUI_TerrainEditorThumbnails.h"
 
 #include "Application.h"
+#include "ExactShapes.h"
 #include "GameContext.h"
 #include "GfxScene.h"
 #include "ODefFileFormat.h"
@@ -254,6 +255,7 @@ Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& mesh_name, s
         camera->detachFromParent();
         camera->setAspectRatio(1.f);
         camera->setFOVy(Ogre::Degree(35.f));
+        ShowExactShapes(camera);
         camera_node = scene->getRootSceneNode()->createChildSceneNode();
         camera_node->attachObject(camera);
 

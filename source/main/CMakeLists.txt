@@ -36,6 +36,7 @@ set(SOURCE_FILES
         gfx/DrawCallBreakdown.{h,cpp}
         gfx/DustPool.{h,cpp}
         gfx/EnvironmentMap.{h,cpp}
+        gfx/ExactShapes.h
         gfx/GfxActor.{h,cpp}
         gfx/GfxData.{h,cpp}
         gfx/GfxScene.{h,cpp}

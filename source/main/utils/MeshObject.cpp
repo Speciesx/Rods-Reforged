@@ -33,6 +33,7 @@
 #include <OgreLodConfig.h>
 
 #include <algorithm>
+#include <set>
 
 using namespace Ogre;
 using namespace RoR;
@@ -71,8 +72,10 @@ void MeshObject::setVisible(bool b)
 
 bool MeshObject::AttachLodMeshes(Ogre::MeshPtr mesh)
 {
-    if (mesh->hasManualLodLevel())
-        return true;
+    // Looks for the files only once. Handles are never used again
+    static std::set<Ogre::ResourceHandle> known_meshes;
+    if (!known_meshes.insert(mesh->getHandle()).second)
+        return mesh->hasManualLodLevel();
 
     String basename, ext;
     StringUtil::splitBaseFilename(mesh->getName(), basename, ext);
@@ -142,7 +145,54 @@ bool MeshObject::AttachLodMeshes(Ogre::MeshPtr mesh)
         [](LodLevel const& a, LodLevel const& b) { return a.distance < b.distance; });
     LOG(fmt::format("[RoR|LOD] mesh '{}' (group '{}') has {} LOD meshes", mesh->getName(), mesh->getGroup(), config.levels.size()));
     Ogre::MeshLodGenerator::getSingleton().generateLodLevels(config); // Only notes them, nothing is generated
+    mesh->_dirtyState(); // Entities which exist already (previews in the terrain editor) have to look again
     return true;
+}
+
+void MeshObject::GenerateLodLevels(Ogre::MeshPtr mesh)
+{
+    // OGRE 14 MeshLodGenerator crashes (access violation, not catchable) on meshes it cannot handle.
+    // Only let it work on plain triangle-list meshes, and log before the call so a crash names the mesh.
+    bool lod_safe = true;
+    for (unsigned short si = 0; si < mesh->getNumSubMeshes(); ++si)
+    {
+        Ogre::SubMesh* sub = mesh->getSubMesh(si);
+        if (sub->operationType != Ogre::RenderOperation::OT_TRIANGLE_LIST
+            || sub->indexData == nullptr || sub->indexData->indexCount < 3
+            || sub->indexData->indexBuffer->getType() == Ogre::HardwareIndexBuffer::IT_32BIT // suspected crash cause in the OGRE 14 LOD generator (e.g. Desert Trails LJDT_VisitorMap)
+            || (!sub->useSharedVertices && (sub->vertexData == nullptr || sub->vertexData->vertexCount == 0)))
+        {
+            lod_safe = false;
+        }
+    }
+    if (mesh->getNumSubMeshes() == 0 || (mesh->sharedVertexData != nullptr && mesh->sharedVertexData->vertexCount == 0))
+        lod_safe = false;
+
+    // Automatic LODs only where they pay off: skip small meshes (dashboard needles, lights - the generator
+    // crashed on the Tatra T813 't813_dash_light.mesh'). Fewer than 1000 vertices gain nothing from LODs.
+    size_t total_verts = 0;
+    auto inspect = [&](const Ogre::VertexData* vd)
+    {
+        if (!vd) return;
+        total_verts += vd->vertexCount;
+    };
+    inspect(mesh->sharedVertexData);
+    for (unsigned short si = 0; si < mesh->getNumSubMeshes(); ++si)
+    {
+        if (!mesh->getSubMesh(si)->useSharedVertices)
+            inspect(mesh->getSubMesh(si)->vertexData);
+    }
+    const bool auto_lod_worth = (total_verts >= 1000);
+
+    if (lod_safe && App::gfx_auto_lod->getBool() && auto_lod_worth)
+    {
+        LOG(fmt::format("[RoR|LOD] generating LOD levels for mesh '{}' (group '{}')", mesh->getName(), mesh->getGroup()));
+        Ogre::MeshLodGenerator::getSingleton().generateAutoconfiguredLodLevels(mesh);
+    }
+    else if (!lod_safe)
+    {
+        LOG(fmt::format("[RoR|LOD] skipping LOD generation for mesh '{}': unsupported layout", mesh->getName()));
+    }
 }
 
 void MeshObject::createEntity(Ogre::String meshName, Ogre::String entityRG, Ogre::String entityName)
@@ -152,58 +202,13 @@ void MeshObject::createEntity(Ogre::String meshName, Ogre::String entityRG, Ogre
 
     try
     {
-        m_mesh = Ogre::MeshManager::getSingleton().getByName(meshName, entityRG);
+        const bool is_loaded = Ogre::MeshManager::getSingleton().getByName(meshName, entityRG) != nullptr;
+        m_mesh = Ogre::MeshManager::getSingleton().load(meshName, entityRG);
 
-        // Mesh hasn't been loaded yet
-        if (m_mesh == nullptr)
+        // important: you need to add the LODs before creating the entity
+        if (!AttachLodMeshes(m_mesh) && !is_loaded) // Else there are copies already, for example of flexbodies
         {
-            m_mesh = Ogre::MeshManager::getSingleton().load(meshName, entityRG);
-
-            // important: you need to add the LODs before creating the entity
-            const bool lod_available = AttachLodMeshes(m_mesh);
-
-            // OGRE 14 MeshLodGenerator crashes (access violation, not catchable) on meshes it cannot handle.
-            // Only let it work on plain triangle-list meshes, and log before the call so a crash names the mesh.
-            bool lod_safe = true;
-            for (unsigned short si = 0; si < m_mesh->getNumSubMeshes(); ++si)
-            {
-                Ogre::SubMesh* sub = m_mesh->getSubMesh(si);
-                if (sub->operationType != Ogre::RenderOperation::OT_TRIANGLE_LIST
-                    || sub->indexData == nullptr || sub->indexData->indexCount < 3
-                    || sub->indexData->indexBuffer->getType() == Ogre::HardwareIndexBuffer::IT_32BIT // suspected crash cause in the OGRE 14 LOD generator (e.g. Desert Trails LJDT_VisitorMap)
-                    || (!sub->useSharedVertices && (sub->vertexData == nullptr || sub->vertexData->vertexCount == 0)))
-                {
-                    lod_safe = false;
-                }
-            }
-            if (m_mesh->getNumSubMeshes() == 0 || (m_mesh->sharedVertexData != nullptr && m_mesh->sharedVertexData->vertexCount == 0))
-                lod_safe = false;
-
-            // Automatic LODs only where they pay off: skip small meshes (dashboard needles, lights - the generator
-            // crashed on the Tatra T813 't813_dash_light.mesh'). Fewer than 1000 vertices gain nothing from LODs.
-            size_t total_verts = 0;
-            auto inspect = [&](const Ogre::VertexData* vd)
-            {
-                if (!vd) return;
-                total_verts += vd->vertexCount;
-            };
-            inspect(m_mesh->sharedVertexData);
-            for (unsigned short si = 0; si < m_mesh->getNumSubMeshes(); ++si)
-            {
-                if (!m_mesh->getSubMesh(si)->useSharedVertices)
-                    inspect(m_mesh->getSubMesh(si)->vertexData);
-            }
-            const bool auto_lod_worth = (total_verts >= 1000);
-
-            if (lod_safe && !lod_available && App::gfx_auto_lod->getBool() && auto_lod_worth)
-            {
-                LOG(fmt::format("[RoR|LOD] generating LOD levels for mesh '{}' (group '{}')", meshName, entityRG));
-                Ogre::MeshLodGenerator::getSingleton().generateAutoconfiguredLodLevels(m_mesh);
-            }
-            else if (!lod_safe)
-            {
-                LOG(fmt::format("[RoR|LOD] skipping LOD generation for mesh '{}': unsupported layout", meshName));
-            }
+            GenerateLodLevels(m_mesh);
         }
 
         // now create an entity around the mesh and attach it to the scene graph

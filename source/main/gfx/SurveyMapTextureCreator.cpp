@@ -22,6 +22,7 @@
 
 #include "Actor.h"
 #include "Application.h"
+#include "ExactShapes.h"
 #include "GameContext.h"
 #include "GfxScene.h"
 #include "HydraxWater.h"
@@ -104,7 +105,7 @@ bool SurveyMapTextureCreator::init(int res, int fsaa)
     // (the map camera picks LOD per tile from its distance, and the coarser the levels, the more streaks).
     // LOD bias also scales OGRE's terrain pixel error, so a large bias selects the full-detail level everywhere.
     // It is a one-off render, the extra triangles don't matter.
-    mCamera->setLodBias(1000.f);
+    ShowExactShapes(mCamera);
 
     Ogre::SceneNode* mCamera_snode = App::GetGfxScene()->GetSceneManager()->getRootSceneNode()->createChildSceneNode();
     mCamera_snode->attachObject(mCamera);

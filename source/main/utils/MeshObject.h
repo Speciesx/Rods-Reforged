@@ -45,7 +45,7 @@ public:
     inline Ogre::MeshPtr    getLoadedMesh() { return m_mesh; }
 
     /// Simpler shapes for the distance are separate files: 'Oak_clod_45.mesh' replaces 'Oak.mesh' from 45 meters on, and
-    /// 'Oak_lod1.mesh' to 'Oak_lod4.mesh' at distances which depend on the sight range. Call before creating the first entity.
+    /// 'Oak_lod1.mesh' to 'Oak_lod4.mesh' at distances which depend on the sight range. It doesn't matter who loaded the mesh.
     /// @return False if there are none
     static bool AttachLodMeshes(Ogre::MeshPtr mesh);
 
@@ -56,6 +56,7 @@ protected:
     bool m_cast_shadows = false;
 
     void createEntity(Ogre::String meshName, Ogre::String entityRG, Ogre::String entityName);
+    static void GenerateLodLevels(Ogre::MeshPtr mesh); //!< For large meshes, if the user wants that ('gfx_auto_lod')
 };
 
 /// @} // @addtogroup Gfx

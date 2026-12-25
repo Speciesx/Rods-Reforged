@@ -25,6 +25,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include <OgreTechnique.h>
 
 #include "ImpostorPage.h"
+#include "ExactShapes.h"
 #include "PagedD3D11.h"
 #include "StaticBillboardSet.h"
 
@@ -666,7 +667,7 @@ void ImpostorTexture::renderTextures(bool force)
 	SceneNode* camNode = sceneMgr->getSceneNode("ImpostorPage::cameraNode");
 	Camera* renderCamera = sceneMgr->createCamera(getUniqueID("ImpostorCam"));
 	camNode->attachObject(renderCamera);
-	renderCamera->setLodBias(1.0e9f); // It looks from far away, but needs the exact shape. OGRE compares squared distances
+	RoR::ShowExactShapes(renderCamera);
 
 	//Set up scene node
 	SceneNode* node = sceneMgr->getSceneNode("ImpostorPage::renderNode");
