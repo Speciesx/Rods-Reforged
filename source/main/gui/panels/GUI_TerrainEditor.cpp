@@ -496,6 +496,8 @@ void TerrainEditorPanel::DrawRiverSettings()
             ImGui::SliderInt("##delta_arms", &settings.delta_arms, RiverSettings::MIN_DELTA_ARMS, RiverSettings::MAX_DELTA_ARMS);
             ImGui::PopItemWidth();
             is_changed |= ImGui::IsItemDeactivatedAfterEdit();
+            is_changed |= Slider(_LC("TerrainEditor", "Length of the delta"), "##delta_length", settings.delta_length,
+                RiverSettings::MIN_DELTA_LENGTH, RiverSettings::MAX_DELTA_LENGTH, "%.0f m");
         }
     }
     if (is_changed)

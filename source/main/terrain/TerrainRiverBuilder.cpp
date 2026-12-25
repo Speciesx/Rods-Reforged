@@ -339,9 +339,8 @@ void TerrainRiverBuilder::UpdatePreview(TerrainEditorInput const& input)
 // File
 
 static const char* const RIVER_FILE = "editor_rivers.dat";
-static const uint32_t RIVER_FILE_MAGIC = 0x52565233; // Last digit: version
-static const uint32_t RIVER_FILE_MAGIC_NO_DELTA = 0x52565232;
-static const uint32_t RIVER_FILE_MAGIC_DRY = 0x52565231; // Before there was water
+static const uint32_t RIVER_FILE_MAGIC = 0x52565230; // The version is added to it
+static const uint32_t RIVER_FILE_VERSION = 4; // 2: water, 3: delta, 4: its length
 
 template <class T>
 static void WriteValue(std::ostream& stream, T const& value)
@@ -479,7 +478,7 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group, std::string co
             return true; // Nor did the water change
 
         std::ostringstream stream(std::ios::binary);
-        WriteValue(stream, RIVER_FILE_MAGIC);
+        WriteValue(stream, RIVER_FILE_MAGIC + RIVER_FILE_VERSION);
         WriteValue(stream, m_next_seed);
         WriteValue(stream, static_cast<uint32_t>(rivers.size()));
         for (RiverPtr const& river : rivers)
@@ -491,6 +490,7 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group, std::string co
             WriteValue(stream, static_cast<int32_t>(s.water.exists));
             WriteValue(stream, std::array<float, 4>{ s.water.level, s.water.speed, s.water.clarity, s.water.foam });
             WriteValue(stream, std::array<int32_t, 2>{ s.has_delta, s.delta_arms });
+            WriteValue(stream, s.delta_length);
             WriteValue(stream, state.seed);
             WriteValue(stream, static_cast<uint32_t>(state.points.size()));
             for (size_t i = 0; i < state.points.size(); i++) { WriteValue(stream, std::array<float, 3>{ state.points[i].x, state.points[i].y, state.marks[i] }); }
@@ -591,12 +591,12 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
     {
         std::istringstream stream(resources.openResource(RIVER_FILE, resource_group)->getAsString(), std::ios::binary);
         uint32_t magic = 0, count = 0;
-        if (!ReadValue(stream, magic) || (magic != RIVER_FILE_MAGIC && magic != RIVER_FILE_MAGIC_NO_DELTA && magic != RIVER_FILE_MAGIC_DRY)
+        if (!ReadValue(stream, magic) || magic <= RIVER_FILE_MAGIC || magic > RIVER_FILE_MAGIC + RIVER_FILE_VERSION
             || !ReadValue(stream, next_seed) || !ReadValue(stream, count))
             return false;
 
-        const bool has_water = magic != RIVER_FILE_MAGIC_DRY;
-        const bool has_arms = magic == RIVER_FILE_MAGIC;
+        const uint32_t version = magic - RIVER_FILE_MAGIC;
+        const bool has_water = version >= 2, has_arms = version >= 3, has_delta_length = version >= 4;
         for (uint32_t r = 0; r < count; r++)
         {
             RiverPtr river = std::make_shared<River>();
@@ -611,6 +611,7 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
             if (!ReadValue(stream, values) || !ReadValue(stream, choices)
                 || (has_water && (!ReadValue(stream, is_filled) || !ReadValue(stream, look)))
                 || (has_arms && !ReadValue(stream, delta))
+                || (has_delta_length && !ReadValue(stream, state.settings.delta_length))
                 || !ReadValue(stream, state.seed) || !ReadValue(stream, num_points)
                 || num_points < 2 || num_points > MAX_POINTS)
                 return false;
@@ -816,19 +817,20 @@ private:
     std::map<TerrainPainter::MapKey, std::unordered_map<int, float>> m_values;
 };
 
-std::vector<TerrainRiverBuilder::RiverPtr> TerrainRiverBuilder::GetAffectedRivers(RiverShape const& new_course) const
+std::vector<TerrainRiverBuilder::RiverPtr> TerrainRiverBuilder::GetAffectedRivers(RiverShape const& new_course, RiverSettings const& new_settings) const
 {
-    static const float MARGIN = 40.f; // The course doesn't know its banks and its delta yet
+    static const float BANK_MARGIN = 40.f; // The course doesn't know its banks and its delta yet
+    const float margin = BANK_MARGIN + (new_settings.has_delta ? new_settings.delta_length : 0.f);
 
     struct Area { Vector2 min, max; };
     std::vector<Area> areas;
-    auto add_area = [&areas](RiverShape const& shape)
+    auto add_area = [&areas, margin](RiverShape const& shape)
     {
         if (shape.GetSections().empty())
             return;
         Area area;
         shape.GetArea(area.min, area.max);
-        areas.push_back({ area.min - Vector2(MARGIN), area.max + Vector2(MARGIN) });
+        areas.push_back({ area.min - Vector2(margin), area.max + Vector2(margin) });
     };
     add_area(new_course);
     if (m_river->state.shape) { add_area(*m_river->state.shape); }
@@ -868,7 +870,7 @@ void TerrainRiverBuilder::Commit(PointList const& points, std::vector<float> con
         surroundings.get_ground = nullptr;
         course = RiverShape(points, new_settings, changed.seed, marks, surroundings);
     }
-    const std::vector<RiverPtr> affected = this->GetAffectedRivers(course);
+    const std::vector<RiverPtr> affected = this->GetAffectedRivers(course, new_settings);
     rivers.insert(rivers.end(), affected.begin(), affected.end());
 
     m_sculptor.EndStroke();

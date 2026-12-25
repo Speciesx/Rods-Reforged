@@ -72,13 +72,16 @@ struct RiverSettings
     RiverWaterSettings water;
     bool       has_delta = false;      //!< At the end, unless it flows into other water
     int        delta_arms = 5;
-    static constexpr int MIN_DELTA_ARMS = 2, MAX_DELTA_ARMS = 8;
+    float      delta_length = 50.f;    //!< Meters, of the longest arm
+    static constexpr int   MIN_DELTA_ARMS = 2, MAX_DELTA_ARMS = 8;
+    static constexpr float MIN_DELTA_LENGTH = 20.f, MAX_DELTA_LENGTH = 300.f;
 
     bool operator==(RiverSettings const& other) const
     {
         return width == other.width && depth == other.depth && angle == other.angle && soft_edge == other.soft_edge
             && only_downhill == other.only_downhill && bed_layer == other.bed_layer && bank_layer == other.bank_layer
-            && water == other.water && has_delta == other.has_delta && delta_arms == other.delta_arms;
+            && water == other.water && has_delta == other.has_delta && delta_arms == other.delta_arms
+            && delta_length == other.delta_length;
     }
 };
 

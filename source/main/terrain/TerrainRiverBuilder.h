@@ -144,7 +144,7 @@ private:
     };
 
     Ogre::Vector2 SnapToRiver(Ogre::Vector2 const& place, bool& is_snapped) const; //!< To the middle of another river
-    std::vector<RiverPtr> GetAffectedRivers(RiverShape const& new_course) const;   //!< Dug later than the current one, and touching it
+    std::vector<RiverPtr> GetAffectedRivers(RiverShape const& new_course, RiverSettings const& new_settings) const; //!< Dug later than the current one, and touching it
     static void MarkEnd(PointList const& points, std::vector<float>& marks, bool is_front);
     void Commit(PointList const& points, std::vector<float> const& marks, RiverSettings const& new_settings);
     Edits TakeOut(State const& state, PaintBuffer& paint); //!< Leaves the ground as it was before the river

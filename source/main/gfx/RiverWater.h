@@ -36,7 +36,8 @@ namespace RoR {
 /// @addtogroup Gfx
 /// @{
 
-/// A band of water along each river. How deep it is comes from the terrain, so the water ends where the banks come out of it.
+/// One surface for the water of all rivers, a grid along them. How deep it is comes from the terrain, so the water ends where the banks
+/// come out of it. Where rivers meet, their heights and currents go over into each other.
 /// The shaders (RoRRiver_vp.glsl, RoRRiver_fp.glsl) move the waves along with the current.
 ///
 /// Where a river gets down to the sea it fades away, and the waves of the sea are calm there: see `GetWaveScale()`.
@@ -68,6 +69,7 @@ public:
 
 private:
     class Chunk;
+    struct Vertex;
     struct Surface; //!< A river on its way to the graphics card
     /// `GetWaveScale()` for a part of the world, in between it's interpolated
     struct WaveScaleMap
@@ -79,7 +81,8 @@ private:
     };
 
     void Rebuild(Scene const& scene);
-    void AddChunks(Surface const& surface);
+    void MakeChunks(std::vector<Surface> const& surfaces, Scene const& scene);
+    Vertex MakeVertex(Ogre::Vector2 const& place, std::vector<Surface> const& surfaces, std::vector<size_t> const& near_surfaces, Scene const& scene) const;
     void CalmSea(std::vector<Surface> const& surfaces, float sea_height);
 
     Ogre::SceneManager*                 m_scene_manager;

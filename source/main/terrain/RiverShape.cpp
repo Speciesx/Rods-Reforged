@@ -650,7 +650,7 @@ void RiverShape::MakeDelta(RiverSettings const& settings, uint32_t seed, GetHeig
 
     const int num_arms = Math::Clamp(settings.delta_arms, RiverSettings::MIN_DELTA_ARMS, RiverSettings::MAX_DELTA_ARMS);
     const int num_stems = std::max(std::min(num_arms, 3), (num_arms + 1) / 2);
-    const float length = Math::Clamp(half_width * (5.5f + 0.5f * num_arms), 20.f, 120.f);
+    const float length = Math::Clamp(settings.delta_length, RiverSettings::MIN_DELTA_LENGTH, RiverSettings::MAX_DELTA_LENGTH);
     const float spread = Math::DegreesToRadians(std::min(16.f + 8.f * num_arms, 60.f)); // To both sides
     const float stem_width = half_width * std::min(1.8f / num_stems, 0.8f);
 
