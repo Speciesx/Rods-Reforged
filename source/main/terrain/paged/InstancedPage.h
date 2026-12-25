@@ -33,7 +33,8 @@ class BatchPage;
 /// Trees drawn with hardware instancing: whatever their number, all trees of one kind need one draw call per material and
 /// view, and their mesh is in memory only once. Each view (also each shadow map) gets just the trees it can see.
 /// Trees which are drawn as a picture by the next detail level throw no shadow.
-/// From 'gfx_tree_shadow_distance' on, a simpler shape does for the shadow.
+/// Meshes with manual LOD levels (see `MeshObject::AttachLodMeshes()`) change to a simpler shape in the distance, each tree on its own.
+/// From 'gfx_tree_shadow_distance' on, the simplest shape does for the shadow.
 class InstancedTrees: public Ogre::MovableObject
 {
 public:
@@ -74,9 +75,10 @@ public:
 private:
     struct InstanceBuffer;
     class  Item;
-    struct Part;
+    struct Level;
 
     Kind* GetKind(Ogre::Entity* entity);
+    std::unique_ptr<Level> CreateLevel(Ogre::Entity* entity, bool is_flexible, bool has_normal_maps, bool has_simple_leaves);
 
     PagedGeometry*                                 m_paged_geometry;
     Ogre::SceneManager*                            m_scene_manager;

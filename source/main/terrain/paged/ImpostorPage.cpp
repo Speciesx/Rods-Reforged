@@ -666,7 +666,7 @@ void ImpostorTexture::renderTextures(bool force)
 	SceneNode* camNode = sceneMgr->getSceneNode("ImpostorPage::cameraNode");
 	Camera* renderCamera = sceneMgr->createCamera(getUniqueID("ImpostorCam"));
 	camNode->attachObject(renderCamera);
-	renderCamera->setLodBias(1000.0f);
+	renderCamera->setLodBias(1.0e9f); // It looks from far away, but needs the exact shape. OGRE compares squared distances
 
 	//Set up scene node
 	SceneNode* node = sceneMgr->getSceneNode("ImpostorPage::renderNode");

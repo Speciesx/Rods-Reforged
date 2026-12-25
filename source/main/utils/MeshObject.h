@@ -44,6 +44,11 @@ public:
     inline Ogre::SceneNode* GetSceneNode() { return m_scene_node; }
     inline Ogre::MeshPtr    getLoadedMesh() { return m_mesh; }
 
+    /// Simpler shapes for the distance are separate files: 'Oak_clod_45.mesh' replaces 'Oak.mesh' from 45 meters on, and
+    /// 'Oak_lod1.mesh' to 'Oak_lod4.mesh' at distances which depend on the sight range. Call before creating the first entity.
+    /// @return False if there are none
+    static bool AttachLodMeshes(Ogre::MeshPtr mesh);
+
 protected:
     Ogre::SceneNode* m_scene_node = nullptr;
     Ogre::Entity* m_entity = nullptr;

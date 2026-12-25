@@ -316,6 +316,13 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
     m_tobj_grouping_node = nullptr;
 }
 
+static Ogre::Entity* CreateTreeEntity(std::string const& name, std::string const& mesh_name)
+{
+    const Ogre::MeshPtr mesh = Ogre::MeshManager::getSingleton().load(mesh_name, Ogre::RGN_AUTODETECT);
+    MeshObject::AttachLodMeshes(mesh);
+    return App::GetGfxScene()->GetSceneManager()->createEntity(name, mesh);
+}
+
 /// The nearest one: with their real shape
 static void AddTreeDetailLevel(PagedGeometry* geom, float range, float transition)
 {
@@ -415,7 +422,7 @@ void TerrainObjectManager::ProcessTree(
         treeLoader->setColorMap(ColorMap);
     }
 
-    Entity* curTree = App::GetGfxScene()->GetSceneManager()->createEntity(String("paged_") + treemesh + TOSTRING(m_paged_geometry.size()), treemesh);
+    Entity* curTree = CreateTreeEntity(String("paged_") + treemesh + TOSTRING(m_paged_geometry.size()), treemesh);
 
     if (gridspacing > 0)
     {
@@ -2072,7 +2079,7 @@ Ogre::Entity* TerrainObjectManager::FetchTreeEntity(std::string const& mesh)
         {
             this->CreatePaintedVegetation();
         }
-        entity = App::GetGfxScene()->GetSceneManager()->createEntity(fmt::format("editor_tree_{}", m_tree_entities.size()), mesh);
+        entity = CreateTreeEntity(fmt::format("editor_tree_{}", m_tree_entities.size()), mesh);
         m_tree_entities[mesh] = entity;
     }
     return entity;

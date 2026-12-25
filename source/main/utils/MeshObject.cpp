@@ -32,6 +32,8 @@
 #include <OgreMeshLodGenerator.h>
 #include <OgreLodConfig.h>
 
+#include <algorithm>
+
 using namespace Ogre;
 using namespace RoR;
 
@@ -67,6 +69,82 @@ void MeshObject::setVisible(bool b)
         m_entity->setVisible(b);
 }
 
+bool MeshObject::AttachLodMeshes(Ogre::MeshPtr mesh)
+{
+    if (mesh->hasManualLodLevel())
+        return true;
+
+    String basename, ext;
+    StringUtil::splitBaseFilename(mesh->getName(), basename, ext);
+    Ogre::LodConfig config(mesh);
+
+    // the classic LODs
+    FileInfoListPtr files = ResourceGroupManager::getSingleton().findResourceFileInfo(mesh->getGroup(), basename + "_lod*.mesh");
+    for (FileInfoList::iterator iterFiles = files->begin(); iterFiles != files->end(); ++iterFiles)
+    {
+        String format = basename + "_lod%d.mesh";
+        int i = -1;
+        int r = sscanf(iterFiles->filename.c_str(), format.c_str(), &i);
+
+        if (r <= 0 || i < 0)
+            continue;
+
+        float distance = 3;
+
+        // we need to tune this according to our sightrange
+        if (App::gfx_sight_range->getInt() > Terrain::UNLIMITED_SIGHTRANGE)
+        {
+            // unlimited
+            if (i == 1)
+                distance = 200;
+            else if (i == 2)
+                distance = 600;
+            else if (i == 3)
+                distance = 2000;
+            else if (i == 4)
+                distance = 5000;
+        }
+        else
+        {
+            // limited
+            int sightrange = App::gfx_sight_range->getInt();
+            if (i == 1)
+                distance = std::max(20.0f, sightrange * 0.1f);
+            else if (i == 2)
+                distance = std::max(20.0f, sightrange * 0.2f);
+            else if (i == 3)
+                distance = std::max(20.0f, sightrange * 0.3f);
+            else if (i == 4)
+                distance = std::max(20.0f, sightrange * 0.4f);
+        }
+        config.createManualLodLevel(distance, iterFiles->filename);
+    }
+
+    // the custom LODs
+    FileInfoListPtr files2 = ResourceGroupManager::getSingleton().findResourceFileInfo(mesh->getGroup(), basename + "_clod_*.mesh");
+    for (FileInfoList::iterator iterFiles = files2->begin(); iterFiles != files2->end(); ++iterFiles)
+    {
+        // and custom LODs
+        String format = basename + "_clod_%d.mesh";
+        int i = -1;
+        int r = sscanf(iterFiles->filename.c_str(), format.c_str(), &i);
+        if (r <= 0 || i < 0)
+            continue;
+
+        config.createManualLodLevel(i, iterFiles->filename);
+    }
+
+    if (config.levels.empty())
+        return false;
+
+    // The files come sorted by name ('_clod_110' before '_clod_45'), but OGRE needs the nearest first
+    std::sort(config.levels.begin(), config.levels.end(),
+        [](LodLevel const& a, LodLevel const& b) { return a.distance < b.distance; });
+    LOG(fmt::format("[RoR|LOD] mesh '{}' (group '{}') has {} LOD meshes", mesh->getName(), mesh->getGroup(), config.levels.size()));
+    Ogre::MeshLodGenerator::getSingleton().generateLodLevels(config); // Only notes them, nothing is generated
+    return true;
+}
+
 void MeshObject::createEntity(Ogre::String meshName, Ogre::String entityRG, Ogre::String entityName)
 {
     if (!m_scene_node)
@@ -82,70 +160,7 @@ void MeshObject::createEntity(Ogre::String meshName, Ogre::String entityRG, Ogre
             m_mesh = Ogre::MeshManager::getSingleton().load(meshName, entityRG);
 
             // important: you need to add the LODs before creating the entity
-            // now find possible LODs, needs to be done before calling createEntity()
-            String basename, ext;
-            StringUtil::splitBaseFilename(meshName, basename, ext);
-
-            bool lod_available = false;
-            Ogre::LodConfig config(m_mesh);
-
-            // the classic LODs
-            FileInfoListPtr files = ResourceGroupManager::getSingleton().findResourceFileInfo(entityRG, basename + "_lod*.mesh");
-            for (FileInfoList::iterator iterFiles = files->begin(); iterFiles != files->end(); ++iterFiles)
-            {
-                String format = basename + "_lod%d.mesh";
-                int i = -1;
-                int r = sscanf(iterFiles->filename.c_str(), format.c_str(), &i);
-
-                if (r <= 0 || i < 0)
-                    continue;
-
-                float distance = 3;
-
-                // we need to tune this according to our sightrange
-                if (App::gfx_sight_range->getInt() > Terrain::UNLIMITED_SIGHTRANGE)
-                {
-                    // unlimited
-                    if (i == 1)
-                        distance = 200;
-                    else if (i == 2)
-                        distance = 600;
-                    else if (i == 3)
-                        distance = 2000;
-                    else if (i == 4)
-                        distance = 5000;
-                }
-                else
-                {
-                    // limited
-                    int sightrange = App::gfx_sight_range->getInt();
-                    if (i == 1)
-                        distance = std::max(20.0f, sightrange * 0.1f);
-                    else if (i == 2)
-                        distance = std::max(20.0f, sightrange * 0.2f);
-                    else if (i == 3)
-                        distance = std::max(20.0f, sightrange * 0.3f);
-                    else if (i == 4)
-                        distance = std::max(20.0f, sightrange * 0.4f);
-                }
-                config.createManualLodLevel(distance, iterFiles->filename);
-                lod_available = true;
-            }
-
-            // the custom LODs
-            FileInfoListPtr files2 = ResourceGroupManager::getSingleton().findResourceFileInfo(entityRG, basename + "_clod_*.mesh");
-            for (FileInfoList::iterator iterFiles = files2->begin(); iterFiles != files2->end(); ++iterFiles)
-            {
-                // and custom LODs
-                String format = basename + "_clod_%d.mesh";
-                int i = -1;
-                int r = sscanf(iterFiles->filename.c_str(), format.c_str(), &i);
-                if (r <= 0 || i < 0)
-                    continue;
-
-                config.createManualLodLevel(i, iterFiles->filename);
-                lod_available = true;
-            }
+            const bool lod_available = AttachLodMeshes(m_mesh);
 
             // OGRE 14 MeshLodGenerator crashes (access violation, not catchable) on meshes it cannot handle.
             // Only let it work on plain triangle-list meshes, and log before the call so a crash names the mesh.
@@ -180,17 +195,10 @@ void MeshObject::createEntity(Ogre::String meshName, Ogre::String entityRG, Ogre
             }
             const bool auto_lod_worth = (total_verts >= 1000);
 
-            if (lod_safe && (lod_available || (App::gfx_auto_lod->getBool() && auto_lod_worth)))
+            if (lod_safe && !lod_available && App::gfx_auto_lod->getBool() && auto_lod_worth)
             {
-                LOG(fmt::format("[RoR|LOD] generating LOD levels for mesh '{}' (group '{}', manual LODs: {})", meshName, entityRG, lod_available));
-                if (lod_available)
-                {
-                    Ogre::MeshLodGenerator::getSingleton().generateLodLevels(config);
-                }
-                else
-                {
-                    Ogre::MeshLodGenerator::getSingleton().generateAutoconfiguredLodLevels(m_mesh);
-                }
+                LOG(fmt::format("[RoR|LOD] generating LOD levels for mesh '{}' (group '{}')", meshName, entityRG));
+                Ogre::MeshLodGenerator::getSingleton().generateAutoconfiguredLodLevels(m_mesh);
             }
             else if (!lod_safe)
             {

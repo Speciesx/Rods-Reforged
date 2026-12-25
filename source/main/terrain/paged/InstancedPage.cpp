@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <tuple>
 
@@ -118,21 +119,38 @@ private:
     unsigned short              m_instance_source;
 };
 
-/// A submesh
-struct InstancedTrees::Part
+/// One shape of a tree
+struct InstancedTrees::Level
 {
-    std::unique_ptr<Item> full;
-    std::unique_ptr<Item> simple; //!< Only for shadows
+    float                              distance = 0.f; //!< Where it begins
+    std::vector<std::unique_ptr<Item>> parts;          //!< The submeshes
+    InstanceBuffer                     trees;
 };
 
 struct InstancedTrees::Kind
 {
-    std::vector<Part> parts;
-    InstanceBuffer    full_trees;
-    InstanceBuffer    simple_trees; //!< Only for shadows
-    Vector3           centre;       //!< Of the mesh
-    float             radius = 0.f;
+    std::vector<std::unique_ptr<Level>> levels;       //!< The nearest first
+    std::unique_ptr<Level>              shadow_level; //!< For distant shadows, if there is just one level
+    Vector3                             centre;       //!< Of the mesh
+    float                               radius = 0.f;
+
+    std::vector<Level*> GetAllLevels() const
+    {
+        std::vector<Level*> all;
+        for (std::unique_ptr<Level> const& level : levels) { all.push_back(level.get()); }
+        if (shadow_level != nullptr) { all.push_back(shadow_level.get()); }
+        return all;
+    }
 };
+
+/// How much of a level is there, 0 - 1: first the next one appears, then this one dissolves
+static float GetPresence(float distance, float begin, float end)
+{
+    const float CHANGE_LENGTH = 0.05f; // For each of both, part of the distance
+    const float appears = (begin <= 0.f) ? 1.f : (distance - (1.f - 2.f * CHANGE_LENGTH) * begin) / (CHANGE_LENGTH * begin);
+    const float vanishes = (end - distance) / (CHANGE_LENGTH * end);
+    return Math::Clamp(std::min(appears, vanishes), 0.f, 1.f);
+}
 
 // ------------------------------------------------ Geometry -------------------------------------------------------------
 
@@ -364,11 +382,24 @@ static MaterialPtr GetCaster(Material const& material, bool is_flexible)
     return caster;
 }
 
-static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours, bool is_flexible)
+/// The normal map is the last texture, after the shadow maps
+static void SetupNormalMap(Pass* pass, TextureUnitState const& normal_map)
+{
+    pass->addTextureUnitState(OGRE_NEW TextureUnitState(pass, normal_map));
+    GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
+    if (params->_findNamedConstantDefinition("bumpMap") != nullptr) // OpenGL
+    {
+        params->setNamedConstant("bumpMap", static_cast<int>(pass->getNumTextureUnitStates()) - 1);
+    }
+}
+
+/// @param has_normal_map Use the texture unit named 'normalMap', if there is one
+static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours, bool is_flexible, bool has_normal_map)
 {
     const bool is_lit = IsLit(material);
-    const String name = fmt::format("InstancedTree|{}|{}{}{}", material.getName(), is_lit ? PagedShadows::GetSignature() : String(),
-        has_vertex_colours ? "colours" : "", is_flexible ? "wind" : "");
+    TextureUnitState const* normal_map = (is_lit && has_normal_map) ? material.getTechnique(0)->getPass(0)->getTextureUnitState("normalMap") : nullptr;
+    const String name = fmt::format("InstancedTree|{}|{}{}{}{}", material.getName(), is_lit ? PagedShadows::GetSignature() : String(),
+        has_vertex_colours ? "colours" : "", is_flexible ? "wind" : "", (normal_map != nullptr) ? "bumps" : "");
     MaterialPtr result = MaterialManager::getSingleton().getByName(name, material.getGroup());
     if (result != nullptr)
         return result;
@@ -378,7 +409,8 @@ static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours
     if (is_lit)
     {
         vertex_defines += "LIGHTING,";
-        fragment_defines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines() + (HasLeaves(material) ? "LEAVES," : "");
+        fragment_defines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines() + (HasLeaves(material) ? "LEAVES," : "")
+            + ((normal_map != nullptr) ? "NORMALMAP," : "");
     }
     if (has_vertex_colours)
     {
@@ -394,9 +426,17 @@ static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours
         {
             SetVertexProgram(pass, vertex_defines);
             SetFragmentProgram(pass, fragment_defines);
+            while (pass->getNumTextureUnitStates() > 1) // The shader only knows the first one
+            {
+                pass->removeTextureUnitState(1);
+            }
             if (is_lit)
             {
                 PagedShadows::SetupReceiver(pass);
+                if (normal_map != nullptr)
+                {
+                    SetupNormalMap(pass, *normal_map);
+                }
                 PagedLighting::SetParameters(pass);
                 if (HasLeaves(material))
                 {
@@ -475,27 +515,42 @@ InstancedTrees::Kind* InstancedTrees::GetKind(Entity* entity)
     const std::vector<SubEntity*>& subentities = entity->getSubEntities();
     const bool is_flexible = std::any_of(subentities.begin(), subentities.end(),
         [](SubEntity* subentity) { return HasLeaves(*subentity->getMaterial()); });
-    for (SubEntity* subentity : subentities)
+    kind->levels.push_back(this->CreateLevel(entity, is_flexible, /*has_normal_maps:*/true, /*has_simple_leaves:*/false));
+    for (size_t i = 0; i < entity->getNumManualLodLevels(); i++)
+    {
+        Entity* lod_entity = entity->getManualLodLevel(i);
+        if (CanBeInstanced(lod_entity))
+        {
+            kind->levels.push_back(this->CreateLevel(lod_entity, is_flexible, /*has_normal_maps:*/false, /*has_simple_leaves:*/false));
+            kind->levels.back()->distance = static_cast<float>(entity->getMesh()->getLodLevel(static_cast<ushort>(i + 1)).userValue);
+        }
+    }
+    if (kind->levels.size() == 1)
+    {
+        kind->shadow_level = this->CreateLevel(entity, is_flexible, /*has_normal_maps:*/false, /*has_simple_leaves:*/true);
+    }
+    return kind.get();
+}
+
+std::unique_ptr<InstancedTrees::Level> InstancedTrees::CreateLevel(Entity* entity, bool is_flexible, bool has_normal_maps, bool has_simple_leaves)
+{
+    std::unique_ptr<Level> level(new Level());
+    for (SubEntity* subentity : entity->getSubEntities())
     {
         SubMesh* submesh = subentity->getSubMesh();
         Material const& material = *subentity->getMaterial();
         const bool has_colours = GetVertexData(submesh)->vertexDeclaration->findElementBySemantic(VES_DIFFUSE) != nullptr;
-        const MaterialPtr instanced_material = GetMaterial(material, has_colours, is_flexible);
-
-        Part part;
-        part.full.reset(new Item(this, &kind->full_trees, instanced_material, ShareVertexData(submesh), submesh->indexData->clone(false)));
-
         std::unique_ptr<VertexData> vertex_data;
         std::unique_ptr<IndexData> index_data;
-        if (!HasLeaves(material) || !MakeSimpleLeaves(submesh, vertex_data, index_data))
+        if (!has_simple_leaves || !HasLeaves(material) || !MakeSimpleLeaves(submesh, vertex_data, index_data))
         {
             vertex_data.reset(ShareVertexData(submesh));
             index_data.reset(submesh->indexData->clone(false));
         }
-        part.simple.reset(new Item(this, &kind->simple_trees, instanced_material, vertex_data.release(), index_data.release()));
-        kind->parts.push_back(std::move(part));
+        level->parts.push_back(std::unique_ptr<Item>(new Item(this, &level->trees,
+            GetMaterial(material, has_colours, is_flexible, has_normal_maps), vertex_data.release(), index_data.release())));
     }
-    return kind.get();
+    return level;
 }
 
 void InstancedTrees::AddTree(Page& page, Entity* entity, Vector3 const& position, Quaternion const& rotation,
@@ -594,9 +649,13 @@ void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
 
     for (auto& pair : m_kinds)
     {
-        pair.second->full_trees.data.clear();
-        pair.second->simple_trees.data.clear();
+        for (Level* level : pair.second->GetAllLevels())
+        {
+            level->trees.data.clear();
+        }
     }
+    // The same factors as for objects. OGRE compares squared distances
+    const float lod_factor = 1.f / std::sqrt(static_cast<float>(m_paged_geometry->getCamera()->getLodBias()));
     for (auto const& pair : pages)
     {
         for (auto const& group : pair.second->trees)
@@ -605,10 +664,29 @@ void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
             for (Tree const& tree : group.second)
             {
                 const float distance = Math::Sqrt(Math::Sqr(tree.rows[0][3] - viewer.x) + Math::Sqr(tree.rows[2][3] - viewer.z));
-                if (distance < tree_distance && m_camera->isVisible(tree.bounds))
+                if (distance >= tree_distance || !m_camera->isVisible(tree.bounds))
+                    continue;
+
+                if (distance >= full_distance) // Only shadows
                 {
-                    const float presence = is_shadow_map ? 1.f : std::min((tree_distance - distance) / dissolve_length, 1.f);
-                    (distance < full_distance ? kind->full_trees : kind->simple_trees).Add(tree, m_origin, presence);
+                    Level* level = (kind->shadow_level != nullptr) ? kind->shadow_level.get() : kind->levels.back().get();
+                    level->trees.Add(tree, m_origin, 1.f);
+                    continue;
+                }
+
+                // From an airplane, the trees below are far away, too
+                const float lod_distance = lod_factor * std::hypot(distance, tree.rows[1][3] - static_cast<float>(viewer.y));
+                const float presence = std::min((tree_distance - distance) / dissolve_length, 1.f);
+                for (size_t i = 0; i < kind->levels.size(); i++)
+                {
+                    const float begin = kind->levels[i]->distance;
+                    const float end = (i + 1 < kind->levels.size()) ? kind->levels[i + 1]->distance : std::numeric_limits<float>::max();
+                    const float level_presence = is_shadow_map ? ((lod_distance >= begin && lod_distance < end) ? 1.f : 0.f)
+                        : std::min(presence, GetPresence(lod_distance, begin, end));
+                    if (level_presence > 0.f)
+                    {
+                        kind->levels[i]->trees.Add(tree, m_origin, level_presence);
+                    }
                 }
             }
         }
@@ -616,18 +694,14 @@ void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
 
     for (auto& pair : m_kinds)
     {
-        Kind& kind = *pair.second;
-        kind.full_trees.Upload();
-        kind.simple_trees.Upload();
-        for (Part& part : kind.parts)
+        for (Level* level : pair.second->GetAllLevels())
         {
-            if (kind.full_trees.GetNumTrees() > 0)
+            if (level->trees.GetNumTrees() == 0)
+                continue;
+            level->trees.Upload();
+            for (std::unique_ptr<Item> const& part : level->parts)
             {
-                queue->addRenderable(part.full.get(), RENDER_QUEUE_MAIN);
-            }
-            if (kind.simple_trees.GetNumTrees() > 0)
-            {
-                queue->addRenderable(part.simple.get(), RENDER_QUEUE_MAIN);
+                queue->addRenderable(part.get(), RENDER_QUEUE_MAIN);
             }
         }
     }
@@ -637,10 +711,12 @@ void InstancedTrees::visitRenderables(Renderable::Visitor* visitor, bool debug_r
 {
     for (auto& pair : m_kinds)
     {
-        for (Part& part : pair.second->parts)
+        for (Level* level : pair.second->GetAllLevels())
         {
-            visitor->visit(part.full.get(), 0, false);
-            visitor->visit(part.simple.get(), 0, false);
+            for (std::unique_ptr<Item> const& part : level->parts)
+            {
+                visitor->visit(part.get(), 0, false);
+            }
         }
     }
 }

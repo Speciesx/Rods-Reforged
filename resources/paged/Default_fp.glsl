@@ -46,6 +46,19 @@ SAMPLER2D(texMap, 0);
 SAMPLER2D(normalMap, 1);
 #endif
 
+#ifdef NORMALMAP
+// After the shadow maps, see PagedShadows.glsl
+#if !defined(SHADOWS)
+SAMPLER2D(bumpMap, 1);
+#elif PSSM_NUM_SPLITS > 3
+SAMPLER2D(bumpMap, 5);
+#elif PSSM_NUM_SPLITS > 2
+SAMPLER2D(bumpMap, 4);
+#else
+SAMPLER2D(bumpMap, 3);
+#endif
+#endif
+
 #define SNOW_COLOUR vec3(0.88, 0.91, 0.95) // See RoRLib_Water.glsl
 
 #if defined(LIGHTING) && !defined(IMPOSTOR) // Pictures only get the sun
@@ -69,6 +82,25 @@ float dissolveNoise(vec2 cell)
 {
     return 0.02 + 0.96 * fract(52.9829189 * fract(0.06711056 * cell.x + 0.00583715 * cell.y));
 }
+
+#ifdef NORMALMAP
+// Along which directions the texture runs comes from the neighbour pixels, so that no tangents have to be calculated for every tree
+vec3 bumpNormal(vec3 normal, vec3 position, vec2 uv)
+{
+    vec3 bump = 2.0 * texture2D(bumpMap, uv).xyz - 1.0;
+    vec3 positionX = dFdx(position);
+    vec2 uvX = dFdx(uv);
+    vec2 uvY = dFdy(uv);
+    vec3 acrossX = cross(dFdy(position), normal);
+    vec3 acrossY = cross(normal, positionX);
+    vec3 tangent = acrossX * uvX.x + acrossY * uvY.x;
+    vec3 bitangent = acrossX * uvX.y + acrossY * uvY.y;
+    float side = (dot(positionX, acrossX) < 0.0) ? -1.0 : 1.0;
+    float scale = side / sqrt(max(max(dot(tangent, tangent), dot(bitangent, bitangent)), 1.0e-20));
+    vec3 result = normal * bump.z + (tangent * bump.x + bitangent * bump.y) * scale;
+    return result / max(length(result), 0.0001);
+}
+#endif
 
 #if defined(LIGHTING) && defined(LEAVES)
 // Sunlight which comes through the leaves, most when looking towards the sun. `behind`: how much of it falls on their other side
@@ -143,6 +175,9 @@ MAIN_DECLARATION
     vec3 normal = meanNormal / max(length(meanNormal), 0.0001);
 #else
     vec3 normal = oNormal / max(length(oNormal), 0.0001);
+#ifdef NORMALMAP
+    normal = bumpNormal(normal, oPosition.xyz, oUV.xy);
+#endif
 #endif
 #ifdef ALPHA_TEST
     float up = abs(normal.y); // Leaves are thin and often modelled with a second side: what looks down has snow on top
