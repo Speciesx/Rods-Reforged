@@ -636,7 +636,7 @@ void RiverShape::MakeDelta(RiverSettings const& settings, uint32_t seed, GetHeig
 {
     static const std::array<float, 7> DISTANCES = { 0.f, 0.18f, 0.35f, 0.5f, 0.66f, 0.83f, 1.f }; // Parts of the length
     static const int   FORK = 2;          // In `DISTANCES`
-    static const float JITTER = 0.05f, WINDING = 0.045f; // Parts of the length
+    static const float JITTER = 0.05f, SWING = 0.045f; // Parts of the length
     static const float DEPTH = 0.5f;      // Meters
     static const float SHOAL_DEPTH = 0.8f;
     static const float OVERLAP = 8.f;     // The water of the river fades away at its end, that of the arms must be there before
@@ -674,9 +674,9 @@ void RiverShape::MakeDelta(RiverSettings const& settings, uint32_t seed, GetHeig
     {
         const float end = 1.f - 0.2f * std::abs(get_angle(arm)) / spread;
         const float distance = DISTANCES[point] * end + get_random(arm, point, 0) * JITTER;
-        const float winding = ((arm + point) % 2 == 0 ? 1.f : -1.f) * WINDING + get_random(arm, point, 1) * JITTER;
+        const float swing = ((arm + point) % 2 == 0 ? 1.f : -1.f) * SWING + get_random(arm, point, 1) * JITTER;
         const Vector2 direction = forward * std::cos(angle) + right * std::sin(angle);
-        return middle + (direction * distance + Vector2(-direction.y, direction.x) * winding) * length;
+        return middle + (direction * distance + Vector2(-direction.y, direction.x) * swing) * length;
     };
 
     struct Fork { int arm; Vector2 begin, next; float angle; };
