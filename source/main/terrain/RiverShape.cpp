@@ -38,6 +38,7 @@ static const float MAX_BANK_LENGTH = 80.f;   //!< ... and ends here at the lates
 static const float EDGE_MARGIN = 3.f;        //!< The ground isn't known everywhere
 static const float BANK_ROUGHNESS = 0.18f;   //!< Part of the distance to the bed
 static const float MAX_BANK_ROUGHNESS = 2.f;
+static const float BANK_ROUNDING = 0.25f;    //!< How much of the soft edge is missing at the top
 
 /// Where in its pattern the river is; each has its own rhythm
 enum RiverPattern { PATTERN_WIDTH_LEFT, PATTERN_WIDTH_RIGHT, PATTERN_ANGLE_LEFT, PATTERN_ANGLE_RIGHT, PATTERN_COUNT };
@@ -100,6 +101,12 @@ static float GetStretchedLength(float beside) //!< As if the bank had the same s
     return BANK_LENGTH + (beside - BANK_LENGTH) / (1.f - rest);
 }
 
+/// How far the lower bank is above the water, at least
+static float GetFreeboard(float depth)
+{
+    return std::min(depth * 0.25f, 0.5f);
+}
+
 float RiverHit::GetBankHeight() const
 {
     return bed + GetStretchedLength(beside) * slope;
@@ -121,7 +128,7 @@ float RiverHit::Carve(float ground, float soft_edge) const
     const float rounding = std::min(soft_edge * slope, ground - bed); // Doesn't reach down to the bed
     const float part = (rounding > 0.01f) ? std::max(0.f, 1.f - std::abs(ground - bank) / rounding) : 0.f;
     const float bank_part = this->GetBankPart(ground);
-    return bed + (ground - bed) * Math::lerp(bank_part, Smooth(bank_part), ROUNDNESS) - part * part * rounding * 0.25f;
+    return bed + (ground - bed) * Math::lerp(bank_part, Smooth(bank_part), ROUNDNESS) - part * part * rounding * BANK_ROUNDING;
 }
 
 RiverGrid RiverGrid::Crop(float left, float top, float step_x, float step_z, int size, Vector2 const& area_min, Vector2 const& area_max)
@@ -169,6 +176,25 @@ static std::vector<float> SmoothAlong(std::vector<RiverSection> const& sections,
     return smoothed;
 }
 
+/// Lets the values go over into each other, but never above any of them
+static std::vector<float> SmoothBelow(std::vector<RiverSection> const& sections, std::vector<float> const& values)
+{
+    const int count = static_cast<int>(values.size());
+    std::vector<float> lowest = values;
+    for (int i = 0; i < count; i++)
+    {
+        for (int k = i - 1; k >= 0 && sections[i].along - sections[k].along < SMOOTHING_LENGTH; k--) { lowest[i] = std::min(lowest[i], values[k]); }
+        for (int k = i + 1; k < count && sections[k].along - sections[i].along < SMOOTHING_LENGTH; k++) { lowest[i] = std::min(lowest[i], values[k]); }
+    }
+    return SmoothAlong(sections, lowest);
+}
+
+static Vector2 GetPlaceBeside(RiverSection const& section, int side, float distance)
+{
+    const Vector2 outwards = Vector2(section.direction.y, -section.direction.x) * (side == 0 ? 1.f : -1.f);
+    return Vector2(section.position.x, section.position.z) + outwards * distance;
+}
+
 RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const* surroundings)
 {
     this->ComputeCourse(points);
@@ -210,7 +236,7 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
     }
     this->ComputeEdges(settings, surroundings->get_ground);
     this->ComputeWater(settings);
-    this->KeepWaterBetweenBanks(surroundings->get_ground);
+    this->KeepWaterBetweenBanks(settings, surroundings->get_ground);
     for (RiverShape const* main : surroundings->main_rivers)
     {
         this->JoinWater(*main);
@@ -338,10 +364,19 @@ void RiverShape::ComputeHeights(RiverSettings const& settings, GetHeight const& 
     static const float CLEARLY_HIGHER = 0.5f; // On flat ground the river flows as it was drawn
 
     std::vector<float> heights;
-    for (RiverSection& section : m_sections)
+    for (int i = 0; i < static_cast<int>(m_sections.size()); i++)
     {
+        RiverSection& section = m_sections[i];
         section.ground = get_ground(section.position.x, section.position.z);
-        heights.push_back(section.ground);
+        float height = section.ground;
+        for (int side = 0; side < 2 && settings.water.exists; side++) // Across a slope, the bed must be deep enough for the lower bank to hold the water
+        {
+            const float depth = this->GetDepth(settings, i);
+            const float bank_height = std::min(depth, depth * settings.water.level + GetFreeboard(depth) + settings.soft_edge * section.slope[side] * BANK_ROUNDING);
+            const Vector2 edge = GetPlaceBeside(section, side, section.half_width[side] + bank_height / section.slope[side]);
+            height = std::min(height, get_ground(edge.x, edge.y) + depth - bank_height);
+        }
+        heights.push_back(height);
     }
 
     std::vector<float> surface = SmoothAlong(m_sections, heights);
@@ -375,32 +410,36 @@ void RiverShape::ComputeWater(RiverSettings const& settings)
     }
 }
 
-void RiverShape::KeepWaterBetweenBanks(GetHeight const& get_ground)
+void RiverShape::KeepWaterBetweenBanks(RiverSettings const& settings, GetHeight const& get_ground)
 {
-    static const float FREEBOARD = 0.2f, MIN_DEPTH = 0.15f;
+    static const float STEP = 1.f, MIN_DEPTH = 0.15f;
 
     const int count = static_cast<int>(m_sections.size());
+    std::vector<float> depths;
     for (int i = 0; i < count; i++)
     {
         RiverSection const& section = m_sections[i];
-        for (int side = 0; side < 2; side++) // On a slope, one of them is lower than the ground in the middle was
+        float depth = m_water_heights[i] - section.position.y;
+        for (int side = 0; side < 2; side++)
         {
-            const Vector2 to_edge = Vector2(section.direction.y, -section.direction.x) * (side == 0 ? section.edge[0] : -section.edge[1]);
-            const float bank = get_ground(section.position.x + to_edge.x, section.position.z + to_edge.y);
-            m_water_heights[i] = std::min(m_water_heights[i], bank - FREEBOARD);
+            float top = section.position.y; // Of the bank as it will be dug
+            for (float beside = 0.f; beside <= section.edge[side] - section.half_width[side]; beside += STEP)
+            {
+                const Vector2 place = GetPlaceBeside(section, side, section.half_width[side] + beside);
+                const RiverHit hit = { beside, section.position.y, section.slope[side] };
+                top = std::max(top, hit.Carve(get_ground(place.x, place.y), settings.soft_edge));
+            }
+            depth = std::min(depth, top - GetFreeboard(this->GetDepth(settings, i)) - section.position.y);
         }
+        depths.push_back(depth);
     }
-    auto run_downhill = [&]
+    depths = SmoothBelow(m_sections, depths); // No steps
+    for (int i = 0; i < count; i++) { m_water_heights[i] = m_sections[i].position.y + depths[i]; }
+    for (int i = 1; i < count && m_flow != 0; i++)
     {
-        for (int i = 1; i < count && m_flow != 0; i++)
-        {
-            const int here = (m_flow > 0) ? i : count - 1 - i;
-            m_water_heights[here] = std::min(m_water_heights[here], m_water_heights[here - m_flow]);
-        }
-    };
-    run_downhill();
-    m_water_heights = SmoothAlong(m_sections, m_water_heights); // No steps
-    run_downhill();
+        const int here = (m_flow > 0) ? i : count - 1 - i;
+        m_water_heights[here] = std::min(m_water_heights[here], m_water_heights[here - m_flow]);
+    }
     for (int i = 0; i < count; i++)
     {
         m_water_heights[i] = std::max(m_water_heights[i], m_sections[i].position.y + MIN_DEPTH);
@@ -506,12 +545,11 @@ void RiverShape::ComputeEdges(RiverSettings const& settings, GetHeight const& ge
     {
         for (int side = 0; side < 2; side++)
         {
-            const Vector2 outwards = Vector2(section.direction.y, -section.direction.x) * (side == 0 ? 1.f : -1.f);
             RiverHit hit = { 0.f, section.position.y, section.slope[side] };
             for (; hit.beside < MAX_BANK_LENGTH; hit.beside += STEP)
             {
-                const float distance = section.half_width[side] + hit.beside;
-                const float ground = get_ground(section.position.x + outwards.x * distance, section.position.z + outwards.y * distance);
+                const Vector2 place = GetPlaceBeside(section, side, section.half_width[side] + hit.beside);
+                const float ground = get_ground(place.x, place.y);
                 if (hit.GetBankHeight() >= ground + settings.soft_edge * hit.slope)
                     break;
             }

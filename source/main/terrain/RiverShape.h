@@ -174,7 +174,7 @@ private:
     void ComputeHeights(RiverSettings const& settings, GetHeight const& get_ground);
     void JoinRiver(RiverShape const& main);
     void JoinWater(RiverShape const& main);
-    void KeepWaterBetweenBanks(GetHeight const& get_ground);
+    void KeepWaterBetweenBanks(RiverSettings const& settings, GetHeight const& get_ground);
     std::vector<Place> LocateSections(RiverShape const& main) const;
     void JoinHeights(std::vector<float>& heights, std::vector<Place> const& places, float RiverHit::* main_height) const;
     float GetDepth(RiverSettings const& settings, int section) const;
