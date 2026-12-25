@@ -495,6 +495,7 @@ void RoR::Terrain::initRivers()
 void RoR::Terrain::SetRivers(std::vector<RiverCourse> const& courses)
 {
     m_rivers = courses;
+    m_river_heights = RiverHeights(courses);
     if (App::gfx_water_mode->getEnum<GfxWaterMode>() == GfxWaterMode::NONE || (m_river_water == nullptr && courses.empty()))
         return;
 
@@ -568,12 +569,8 @@ bool RoR::Terrain::IsUnderWater(Ogre::Vector3 const& position)
 
 float RoR::Terrain::GetWaterDepthAt(float x, float z)
 {
-    float height = m_def->has_water ? this->getWaterHeight() : RiverCourse::NO_WATER;
-    for (RiverCourse const& river : m_rivers)
-    {
-        height = std::max(height, river.GetHeight(x, z));
-    }
-    return height - this->getHeightAt(x, z);
+    const float sea = m_def->has_water ? this->getWaterHeight() : RiverCourse::NO_WATER;
+    return std::max(sea, m_river_heights.GetHeight(x, z)) - this->getHeightAt(x, z);
 }
 
 Ogre::Vector3 RoR::Terrain::GetCurrentAt(Ogre::Vector3 const& position) const

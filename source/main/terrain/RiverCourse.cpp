@@ -23,20 +23,63 @@
 #include <OgreMath.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <locale>
 #include <sstream>
 
 using namespace RoR;
 
-float RiverCourse::GetHeight(float x, float z) const
+static const float CELL_SIZE = 32.f; // Meters
+
+static int GetCell(float coord) { return static_cast<int>(std::floor(coord / CELL_SIZE)); }
+
+static uint64_t GetCellKey(int x, int z) { return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(z); }
+
+RiverHeights::RiverHeights(std::vector<RiverCourse> const& courses)
 {
-    float height = NO_WATER;
-    float nearest = std::numeric_limits<float>::max();
-    for (size_t i = 0; i + 1 < sections.size(); i++)
+    for (size_t river = 0; river < courses.size(); river++)
     {
-        Section const& from = sections[i];
-        Section const& to = sections[i + 1];
+        std::vector<RiverCourse::Section> const& sections = courses[river].sections;
+        for (size_t i = 0; i + 1 < sections.size(); i++)
+        {
+            RiverCourse::Section const& from = sections[i];
+            RiverCourse::Section const& to = sections[i + 1];
+            const float reach = std::max({ from.reach[0], from.reach[1], to.reach[0], to.reach[1] });
+            const int last_x = GetCell(std::max(from.surface.x, to.surface.x) + reach);
+            const int last_z = GetCell(std::max(from.surface.z, to.surface.z) + reach);
+            for (int x = GetCell(std::min(from.surface.x, to.surface.x) - reach); x <= last_x; x++)
+            {
+                for (int z = GetCell(std::min(from.surface.z, to.surface.z) - reach); z <= last_z; z++)
+                {
+                    m_cells[GetCellKey(x, z)].push_back({ river, from, to });
+                }
+            }
+        }
+    }
+}
+
+float RiverHeights::GetHeight(float x, float z) const
+{
+    const auto cell = m_cells.find(GetCellKey(GetCell(x), GetCell(z)));
+    if (cell == m_cells.end())
+        return RiverCourse::NO_WATER;
+
+    float highest = RiverCourse::NO_WATER;
+    float height = RiverCourse::NO_WATER; // Of the current river
+    float nearest = std::numeric_limits<float>::max();
+    size_t river = cell->second.front().river;
+    for (Piece const& piece : cell->second) // Those of a river are in a row
+    {
+        if (piece.river != river)
+        {
+            highest = std::max(highest, height);
+            height = RiverCourse::NO_WATER;
+            nearest = std::numeric_limits<float>::max();
+            river = piece.river;
+        }
+        RiverCourse::Section const& from = piece.from;
+        RiverCourse::Section const& to = piece.to;
         const Ogre::Vector2 way(to.surface.x - from.surface.x, to.surface.z - from.surface.z);
         const Ogre::Vector2 position(x - from.surface.x, z - from.surface.z);
         const float part = Ogre::Math::Clamp(position.dotProduct(way) / std::max(way.squaredLength(), 1.0e-6f), 0.f, 1.f);
@@ -48,7 +91,7 @@ float RiverCourse::GetHeight(float x, float z) const
             height = Ogre::Math::lerp(from.surface.y, to.surface.y, part);
         }
     }
-    return height;
+    return std::max(highest, height);
 }
 
 std::string RiverCourse::Write(std::vector<RiverCourse> const& courses)

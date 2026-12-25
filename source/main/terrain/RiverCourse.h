@@ -24,7 +24,10 @@
 #include <OgreVector.h>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace RoR {
@@ -48,11 +51,30 @@ struct RiverCourse
     float foam = 0.f;
     std::vector<Section> sections;
 
-    float GetHeight(float x, float z) const; //!< Of the water, or `NO_WATER`. It can be below the ground.
     static constexpr float NO_WATER = -1.0e6f;
 
     static std::string Write(std::vector<RiverCourse> const& courses);
     static bool Read(std::string const& text, std::vector<RiverCourse>& courses); //!< False if there is something else in it
+};
+
+/// The water of all rivers at a place. Vegetation asks for each blade of grass, so only what is near is looked at,
+/// no matter how many rivers there are.
+class RiverHeights
+{
+public:
+    RiverHeights() = default;
+    explicit RiverHeights(std::vector<RiverCourse> const& courses);
+
+    float GetHeight(float x, float z) const; //!< The highest one, or `RiverCourse::NO_WATER`. It can be below the ground.
+
+private:
+    struct Piece
+    {
+        size_t               river;
+        RiverCourse::Section from, to;
+    };
+
+    std::unordered_map<uint64_t, std::vector<Piece>> m_cells; //!< Squares, with all pieces which reach into them
 };
 
 /// @} // addtogroup Terrain

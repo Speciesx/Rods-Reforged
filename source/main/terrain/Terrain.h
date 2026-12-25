@@ -178,6 +178,7 @@ private:
     std::unique_ptr<Wavefield> m_wavefield;
     std::unique_ptr<RiverWater> m_river_water;
     std::vector<RiverCourse> m_rivers;
+    RiverHeights            m_river_heights; //!< Of `m_rivers`
     TerrainEditor           m_terrain_editor;
     Collisions*             m_collisions = nullptr;
     std::unique_ptr<GroundPatches>     m_ground_patches;
