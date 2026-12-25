@@ -101,8 +101,10 @@ bool WheelMud::GetFrame(Wheel const& wheel, std::vector<NodeSB> const& nodes, Fr
     frame.spoke -= frame.axis * frame.axis.dotProduct(frame.spoke);
     const float length = frame.spoke.normalise();
     frame.across = frame.axis.crossProduct(frame.spoke);
-    // Not if it's broken, or the numbers aren't any
-    return width > 0.01f && length > 0.3f * wheel.def.radius && length < 3.f * wheel.def.radius && frame.stretch > 0.3f && frame.stretch < 3.f;
+    // Not if it's broken. Comparisons don't find invalid numbers, see `IsFiniteFloat()`
+    const bool is_valid = IsFiniteVector(frame.origin) && IsFiniteVector(frame.axis)
+        && std::all_of(wheel.def.nodes.begin(), wheel.def.nodes.end(), [&nodes](NodeNum_t node) { return IsFiniteVector(nodes[node].AbsPosition); });
+    return is_valid && width > 0.01f && length > 0.3f * wheel.def.radius && length < 3.f * wheel.def.radius && frame.stretch > 0.3f && frame.stretch < 3.f;
 }
 
 bool WheelMud::MeasureTyre(size_t index, std::vector<NodeSB> const& nodes)
@@ -312,7 +314,7 @@ void WheelMud::Update(float dt, std::vector<NodeSB> const& nodes, bool is_under_
     m_centre = nodes[m_wheels[0].def.axis_nodes[0]].AbsPosition;
     const bool is_anything_there = std::any_of(m_wheels.begin(), m_wheels.end(), [](Wheel const& wheel) { return wheel.is_dirty; })
         || std::any_of(m_lumps.begin(), m_lumps.end(), [](Lump const& lump) { return lump.time_left > 0.f; });
-    m_is_shown = m_is_visible && is_anything_there && camera_position.squaredDistance(m_centre) < VIEW_DISTANCE * VIEW_DISTANCE;
+    m_is_shown = m_is_visible && is_anything_there && IsFiniteVector(m_centre) && camera_position.squaredDistance(m_centre) < VIEW_DISTANCE * VIEW_DISTANCE;
     if (m_is_shown && m_entity == nullptr) { this->CreateMesh(); }
 }
 
@@ -340,7 +342,7 @@ void WheelMud::UpdateWheel(size_t index, float dt, std::vector<NodeSB> const& no
     const Vector3 velocity = (centre - wheel.last_centre) / dt;
     const float spin = std::atan2(frame.axis.dotProduct(wheel.last_spoke.crossProduct(frame.spoke)), wheel.last_spoke.dotProduct(frame.spoke)) / dt;
     const bool has_last = wheel.has_last;
-    const bool has_jumped = has_last && !(centre.squaredDistance(wheel.last_centre) < MAX_JUMP * MAX_JUMP);
+    const bool has_jumped = has_last && centre.squaredDistance(wheel.last_centre) > MAX_JUMP * MAX_JUMP;
     wheel.last_centre = centre;
     wheel.last_spoke = frame.spoke;
     wheel.has_last = true;
@@ -756,11 +758,6 @@ void WheelMud::Finish()
     for (Lump const& lump : m_lumps)
     {
         if (lump.time_left > 0.f) { bounds.merge(lump.position - m_centre); }
-    }
-    if (!bounds.isFinite() || bounds.getMinimum().isNaN() || bounds.getMaximum().isNaN())
-    {
-        m_entity->setVisible(false);
-        return;
     }
     m_vertex_buffer->writeData(0, m_vertex_buffer->getSizeInBytes(), m_vertices.data(), true);
     m_mesh->_setBounds(bounds);
