@@ -66,8 +66,10 @@ public:
     /**
     * @param filename WAV file.
     * @param resource_group_name Leave empty to auto-search all groups (classic behavior).
+    * @param has_position Does the sound come from somewhere in the world? Then it's played as mono, since OpenAL plays stereo
+    *     equally loud everywhere.
     */
-    SoundPtr createSound(Ogre::String filename, Ogre::String resource_group_name = "");
+    SoundPtr createSound(Ogre::String filename, Ogre::String resource_group_name = "", bool has_position = false);
 
     /** Returns the position vector of the listener
      * @return listener position vector
@@ -252,7 +254,7 @@ private:
      */
     void retire(int source_index);
 
-    bool loadWAVFile(Ogre::String filename, ALuint buffer, Ogre::String resource_group_name = "");
+    bool loadWAVFile(Ogre::String filename, ALuint buffer, Ogre::String resource_group_name = "", bool has_position = false);
 
     // active audio sources (hardware sources)
     int    hardware_sources_num = 0;                   //!< total number of allocated hardware sources (<= MAX_HARDWARE_SOURCES)

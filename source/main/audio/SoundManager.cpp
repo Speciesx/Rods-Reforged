@@ -1497,7 +1497,7 @@ void SoundManager::setMasterVolume(float v)
     alListenerf(AL_GAIN, v);
 }
 
-SoundPtr SoundManager::createSound(String filename, Ogre::String resource_group_name /* = "" */)
+SoundPtr SoundManager::createSound(String filename, Ogre::String resource_group_name /* = "" */, bool has_position /* = false */)
 {
     if (!audio_device)
         return NULL;
@@ -1524,7 +1524,7 @@ SoundPtr SoundManager::createSound(String filename, Ogre::String resource_group_
     {
         // load the file
         alGenBuffers(1, &audio_buffers[audio_buffers_in_use_count]);
-        if (loadWAVFile(filename, audio_buffers[audio_buffers_in_use_count], resource_group_name))
+        if (loadWAVFile(filename, audio_buffers[audio_buffers_in_use_count], resource_group_name, has_position))
         {
             // there was an error!
             alDeleteBuffers(1, &audio_buffers[audio_buffers_in_use_count]);
@@ -1541,7 +1541,19 @@ SoundPtr SoundManager::createSound(String filename, Ogre::String resource_group_
     return audio_sources[m_audio_sources_in_use_count++];
 }
 
-bool SoundManager::loadWAVFile(String filename, ALuint buffer, Ogre::String resource_group_name /*= ""*/)
+/// @param size In bytes, half of it afterwards
+template <typename Sample>
+static void MixToMono(Sample* samples, unsigned long& size)
+{
+    const unsigned long num_frames = size / (2 * sizeof(Sample));
+    for (unsigned long i = 0; i < num_frames; i++)
+    {
+        samples[i] = static_cast<Sample>((samples[2 * i] + samples[2 * i + 1]) / 2);
+    }
+    size = num_frames * sizeof(Sample);
+}
+
+bool SoundManager::loadWAVFile(String filename, ALuint buffer, Ogre::String resource_group_name /*= ""*/, bool has_position /*= false*/)
 {
     if (!audio_device)
         return true;
@@ -1685,7 +1697,7 @@ bool SoundManager::loadWAVFile(String filename, ALuint buffer, Ogre::String reso
     else if (channels == 1 && bps == 16)
         format = AL_FORMAT_MONO16;
     else if (channels == 2 && bps == 8)
-        format = AL_FORMAT_STEREO16;
+        format = AL_FORMAT_STEREO8;
     else if (channels == 2 && bps == 16)
         format = AL_FORMAT_STEREO16;
     else
@@ -1693,8 +1705,6 @@ bool SoundManager::loadWAVFile(String filename, ALuint buffer, Ogre::String reso
         LOG("Invalid WAV file (wrong channels/bps): "+filename);
         return true;
     }
-
-    if (channels != 1) LOG("Invalid WAV file: the file needs to be mono, and nothing else. Will try to continue anyways ...");
 
     // ok, creating buffer
     void* bdata = malloc(dataSize);
@@ -1708,6 +1718,21 @@ bool SoundManager::loadWAVFile(String filename, ALuint buffer, Ogre::String reso
         LOG("Could not read file "+filename);
         free(bdata);
         return true;
+    }
+
+    if (channels == 2 && has_position)
+    {
+        LOG("SoundManager: '" + filename + "' is stereo, but comes from somewhere in the world: played as mono");
+        if (bps == 8)
+        {
+            MixToMono(static_cast<unsigned char*>(bdata), dataSize);
+            format = AL_FORMAT_MONO8;
+        }
+        else
+        {
+            MixToMono(static_cast<short*>(bdata), dataSize);
+            format = AL_FORMAT_MONO16;
+        }
     }
 
     //LOG("alBufferData: format "+TOSTRING(format)+" size "+TOSTRING(dataSize)+" freq "+TOSTRING(freq));

@@ -1134,19 +1134,20 @@ SoundScriptInstance::SoundScriptInstance(int actor_id, SoundScriptTemplatePtr te
     , lastgain(1.0f)
 {
     // create sounds
+    const bool has_position = templ->trigger_source != SS_TRIG_MAIN_MENU; // Music
     if (templ->has_start_sound)
     {
-        start_sound = sound_manager->createSound(templ->start_sound_name);
+        start_sound = sound_manager->createSound(templ->start_sound_name, "", has_position);
     }
 
     if (templ->has_stop_sound)
     {
-        stop_sound = sound_manager->createSound(templ->stop_sound_name);
+        stop_sound = sound_manager->createSound(templ->stop_sound_name, "", has_position);
     }
 
     for (int i = 0; i < templ->free_sound; i++)
     {
-        sounds[i] = sound_manager->createSound(templ->sound_names[i]);
+        sounds[i] = sound_manager->createSound(templ->sound_names[i], "", has_position);
     }
 
     setPitch(0.0f);
