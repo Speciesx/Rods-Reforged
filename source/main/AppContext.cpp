@@ -73,11 +73,7 @@ bool AppContext::SetUpInput()
     App::CreateInputEngine();
     App::GetInputEngine()->SetListener(this);
 
-    m_force_feedback = ForceFeedback(); // The device of the previous input engine is gone
-    if (App::io_ffb_enabled->getBool())
-    {
-        m_force_feedback.Setup();
-    }
+    m_force_feedback.Setup(); // The device of the previous input engine is gone
     return true;
 }
 
@@ -171,12 +167,14 @@ void AppContext::OnTextInput(std::string const& text)
 void AppContext::OnJoystickConnected(int joystick)
 {
     App::GetInputEngine()->ProcessJoystickConnected(joystick);
+    m_force_feedback.Setup();
     App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
         fmt::format(fmt::runtime(_LC("Input", "Controller connected: {}")), App::GetInputEngine()->getJoyVendor(joystick)));
 }
 
 void AppContext::OnJoystickDisconnected(int joystick)
 {
+    m_force_feedback.Setup();
     App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_WARNING,
         fmt::format(fmt::runtime(_LC("Input", "Controller disconnected: {}")), App::GetInputEngine()->getJoyVendor(joystick)));
 }

@@ -9,7 +9,7 @@ Rigs of Rods is a monolithic C++ program with it's own main input/rendering loop
 The entry point is a standard main() function which performs all initialization, message processing and cleanup.
 
 ## Input handling
-Inputs are received via `RoR::InputListener`. Only `RoR::AppWindow` and `RoR::InputPlatform` know the libraries behind it (SDL for window, keyboard and mouse, OIS for joysticks).
+Inputs are received via `RoR::InputListener`. Only `RoR::AppWindow` and `RoR::InputPlatform` know the libraries behind it (SDL).
 Class RoR::AppContext is the sole listener for all inputs and serves as a dispatcher between various subsystems.
 Gameplay inputs are defined by RoR::events and handled by RoR::InputEngine, which reads configuration files '*.map', the default being 'input.map'.
 

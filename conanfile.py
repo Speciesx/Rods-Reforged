@@ -22,7 +22,6 @@ class RoR(ConanFile):
         self.requires("fmt/12.2.0")
         self.requires("mygui/3.5.4@anotherfoxguy/stable")
         self.requires("ogre3d/14.1.2@anotherfoxguy/stable", force=True)
-        self.requires("ois/1.4.1@rigsofrods/custom")
         self.requires("openal-soft/1.24.3")
         self.requires("openssl/3.6.3", force=True)
         self.requires("rapidjson/cci.20211112", force=True)

@@ -21,8 +21,8 @@
 
 #include "Application.h"
 #include "AppWindow.h"
+#include "JoystickLayout.h"
 
-#include <OIS.h>
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -109,9 +109,8 @@ bool ToMouseButton(Uint8 sdl_button, MouseButton& button)
     }
 }
 
-const float WHEEL_STEP = 120.f; //!< What Windows and OIS count for one notch
+const float WHEEL_STEP = 120.f; //!< What Windows counts for one notch
 
-const int MAX_OIS_JOYSTICKS = 10;
 
 // The order of the buttons and axes, see `InputPlatform`
 
@@ -147,9 +146,23 @@ const SDL_GamepadAxis GAMEPAD_STICKS[] =
 /// Steering wheels and flight sticks don't fit in the layout of a gamepad, but SDL has one for some of them
 bool IsPlainGamepad(SDL_JoystickID id)
 {
+    if (!SDL_IsGamepad(id))
+        return false;
+
+    const char* path = SDL_GetJoystickPathForID(id);
+    if (path != nullptr && std::strncmp(path, "XInput", 6) == 0)
+        return true; // To Windows, everything is a gamepad there
+
     const SDL_JoystickType type = SDL_GetJoystickTypeForID(id);
-    return SDL_IsGamepad(id)
-        && type != SDL_JOYSTICK_TYPE_WHEEL && type != SDL_JOYSTICK_TYPE_FLIGHT_STICK && type != SDL_JOYSTICK_TYPE_THROTTLE;
+    return type != SDL_JOYSTICK_TYPE_WHEEL && type != SDL_JOYSTICK_TYPE_FLIGHT_STICK && type != SDL_JOYSTICK_TYPE_THROTTLE;
+}
+
+JoystickAxis MakeAxis(int value, JoystickState const& previous, size_t number)
+{
+    JoystickAxis axis;
+    axis.abs = std::clamp(value, -JoystickState::MAX_AXIS, JoystickState::MAX_AXIS);
+    axis.rel = (number < previous.axes.size()) ? axis.abs - previous.axes[number].abs : 0;
+    return axis;
 }
 
 /// @param previous For the movement since then
@@ -173,10 +186,7 @@ JoystickState ReadGamepad(SDL_Gamepad* gamepad, JoystickState const& previous)
     axes.push_back(right_trigger);
     for (size_t i = 0; i < axes.size(); i++)
     {
-        JoystickAxis axis;
-        axis.abs = std::clamp(axes[i], -JoystickState::MAX_AXIS, JoystickState::MAX_AXIS);
-        axis.rel = (i < previous.axes.size()) ? axis.abs - previous.axes[i].abs : 0;
-        result.axes.push_back(axis);
+        result.axes.push_back(MakeAxis(axes[i], previous, i));
     }
 
     int pov = POV_CENTERED;
@@ -185,6 +195,41 @@ JoystickState ReadGamepad(SDL_Gamepad* gamepad, JoystickState const& previous)
     if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) { pov |= POV_EAST; }
     if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT))  { pov |= POV_WEST; }
     result.povs.push_back(pov);
+    return result;
+}
+
+/// @param previous For the movement since then
+JoystickState ReadJoystick(SDL_Joystick* joystick, JoystickLayout const& layout, JoystickState const& previous)
+{
+    JoystickState result;
+    for (int i = 0; i < SDL_GetNumJoystickButtons(joystick); i++)
+    {
+        result.buttons.push_back(SDL_GetJoystickButton(joystick, i));
+    }
+
+    for (size_t i = 0; i < layout.axes.size(); i++)
+    {
+        const bool is_there = layout.axes[i] != JoystickLayout::NO_AXIS;
+        result.axes.push_back(MakeAxis(is_there ? SDL_GetJoystickAxis(joystick, layout.axes[i]) : 0, previous, i));
+    }
+
+    result.sliders.resize(layout.sliders.size());
+    for (size_t i = 0; i < layout.sliders.size(); i++)
+    {
+        JoystickSlider& slider = result.sliders[i / 2];
+        ((i % 2 == 0) ? slider.x : slider.y) = SDL_GetJoystickAxis(joystick, layout.sliders[i]);
+    }
+
+    for (int i = 0; i < SDL_GetNumJoystickHats(joystick); i++)
+    {
+        const Uint8 hat = SDL_GetJoystickHat(joystick, i);
+        int pov = POV_CENTERED;
+        if (hat & SDL_HAT_UP)    { pov |= POV_NORTH; }
+        if (hat & SDL_HAT_DOWN)  { pov |= POV_SOUTH; }
+        if (hat & SDL_HAT_RIGHT) { pov |= POV_EAST; }
+        if (hat & SDL_HAT_LEFT)  { pov |= POV_WEST; }
+        result.povs.push_back(pov);
+    }
     return result;
 }
 
@@ -198,104 +243,109 @@ JoystickState Release(JoystickState state)
     return state;
 }
 
-int Convert(OIS::Pov const& pov)
-{
-    int result = POV_CENTERED;
-    if (pov.direction & OIS::Pov::North) { result |= POV_NORTH; }
-    if (pov.direction & OIS::Pov::South) { result |= POV_SOUTH; }
-    if (pov.direction & OIS::Pov::East)  { result |= POV_EAST; }
-    if (pov.direction & OIS::Pov::West)  { result |= POV_WEST; }
-    return result;
-}
-
-JoystickState Convert(OIS::JoyStick& joystick, OIS::JoyStickState const& state)
-{
-    static_assert(OIS::JoyStick::MAX_AXIS == JoystickState::MAX_AXIS, "Axes must have the same range");
-
-    JoystickState result;
-    result.buttons = state.mButtons;
-    for (OIS::Axis const& axis : state.mAxes)
-    {
-        result.axes.push_back({ axis.abs, axis.rel });
-    }
-    const int num_sliders = std::min(joystick.getNumberOfComponents(OIS::OIS_Slider), 4);
-    for (int i = 0; i < num_sliders; i++)
-    {
-        result.sliders.push_back({ state.mSliders[i].abX, state.mSliders[i].abY });
-    }
-    const int num_povs = std::min(joystick.getNumberOfComponents(OIS::OIS_POV), 4);
-    for (int i = 0; i < num_povs; i++)
-    {
-        result.povs.push_back(Convert(state.mPOV[i]));
-    }
-    return result;
-}
-
-class ForceFeedbackOis : public ForceFeedbackDevice
+class ForceFeedbackSdl : public ForceFeedbackDevice
 {
 public:
-    explicit ForceFeedbackOis(OIS::ForceFeedback* device): m_device(device) {}
+    ForceFeedbackSdl() = default;
+    ~ForceFeedbackSdl() { this->Close(); }
+    ForceFeedbackSdl(ForceFeedbackSdl const&) = delete;
+    ForceFeedbackSdl& operator=(ForceFeedbackSdl const&) = delete;
 
-    int  GetNumAxes() override { return m_device->getFFAxesNumber(); }
-    void DisableAutoCenter() override { m_device->setAutoCenterMode(false); }
-    void SetGain(float gain) override { m_device->setMasterGain(gain); }
+    bool Open(SDL_Joystick* joystick)
+    {
+        this->Close();
+        m_haptic = SDL_IsJoystickHaptic(joystick) ? SDL_OpenHapticFromJoystick(joystick) : nullptr;
+        if (m_haptic != nullptr && !(SDL_GetHapticFeatures(m_haptic) & SDL_HAPTIC_CONSTANT))
+        {
+            this->Close(); // It can only rumble
+        }
+        return this->IsOpen();
+    }
+
+    void Close()
+    {
+        if (m_haptic != nullptr) { SDL_CloseHaptic(m_haptic); } // Stops the effect, too
+        m_haptic = nullptr;
+        m_effect_id = NO_EFFECT;
+        m_force = 0;
+    }
+
+    bool IsOpen() const { return m_haptic != nullptr; }
+
+    int GetNumAxes() override { return SDL_GetNumHapticAxes(m_haptic); }
+
+    void DisableAutoCenter() override
+    {
+        if (SDL_GetHapticFeatures(m_haptic) & SDL_HAPTIC_AUTOCENTER) { SDL_SetHapticAutocenter(m_haptic, 0); }
+    }
+
+    void SetGain(float gain) override
+    {
+        if (SDL_GetHapticFeatures(m_haptic) & SDL_HAPTIC_GAIN)
+        {
+            SDL_SetHapticGain(m_haptic, static_cast<int>(std::clamp(gain, 0.f, 1.f) * 100.f));
+        }
+    }
 
     void SetForce(int force) override
     {
-        const bool is_new = (m_effect == nullptr);
-        if (is_new)
+        if (!this->IsOpen() || (m_effect_id != NO_EFFECT && force == m_force))
+            return;
+
+        m_force = force;
+        SDL_HapticEffect effect = {};
+        effect.type = SDL_HAPTIC_CONSTANT;
+        effect.constant.direction.type = SDL_HAPTIC_STEERING_AXIS;
+        effect.constant.length = SDL_HAPTIC_INFINITY;
+        effect.constant.level = static_cast<Sint16>(force * SDL_MAX_SINT16 / MAX_FORCE);
+        if (m_effect_id == NO_EFFECT)
         {
-            // We create the effect at the last moment, because it does not work otherwise
-            m_effect = std::make_unique<OIS::Effect>(OIS::Effect::ConstantForce, OIS::Effect::Constant);
-            m_effect->direction = OIS::Effect::North;
-            m_effect->trigger_button = 0;
-            m_effect->trigger_interval = 0;
-            m_effect->replay_length = OIS::Effect::OIS_INFINITE; // Linux/Win32: Same behaviour as 0.
-            m_effect->replay_delay = 0;
-            m_effect->setNumAxes(1);
+            m_effect_id = SDL_CreateHapticEffect(m_haptic, &effect);
+            if (m_effect_id == NO_EFFECT || !SDL_RunHapticEffect(m_haptic, m_effect_id, SDL_HAPTIC_INFINITY))
+            {
+                LOG(fmt::format("[RoR|Input] Force feedback failed: {}", SDL_GetError()));
+                this->Close();
+            }
         }
-        OIS::ConstantEffect* constant = static_cast<OIS::ConstantEffect*>(m_effect->getForceEffect());
-        if (is_new)
+        else
         {
-            constant->level = 0;
-            constant->envelope.attackLength = 0;
-            constant->envelope.attackLevel = 0;
-            constant->envelope.fadeLength = 0;
-            constant->envelope.fadeLevel = 0;
-            m_device->upload(m_effect.get());
+            SDL_UpdateHapticEffect(m_haptic, m_effect_id, &effect);
         }
-        constant->level = static_cast<signed short>(force);
-        m_device->modify(m_effect.get());
     }
 
 private:
-    OIS::ForceFeedback*          m_device;
-    std::unique_ptr<OIS::Effect> m_effect;
+    static constexpr SDL_HapticEffectID NO_EFFECT = -1;
+
+    SDL_Haptic*        m_haptic = nullptr;
+    SDL_HapticEffectID m_effect_id = NO_EFFECT;
+    int                m_force = 0;
 };
 
 } // anonymous namespace
 
-/// Either a gamepad from SDL or something else from OIS: steering wheels stay there until the numbers of their axes in SDL are known,
-/// otherwise the bindings which players have would mix up the pedals.
 struct Joystick
 {
     std::string    name;
     JoystickState  state;
-    bool           is_connected = true;
-    OIS::JoyStick* ois = nullptr;
-    SDL_Gamepad*   gamepad = nullptr; //!< Only while it's connected
-    SDL_GUID       guid = {};         //!< Of the gamepad
+    bool           is_gamepad = false;
+    bool           is_connected = false;
+    SDL_GUID       guid = {};
+    // Only while it's connected
+    SDL_JoystickID id = 0;
+    SDL_Joystick*  device = nullptr;
+    SDL_Gamepad*   gamepad = nullptr; //!< The same as `device`
+    JoystickLayout layout;            //!< Unless it's a gamepad
 };
 
-struct InputPlatform::Impl: public OIS::JoyStickListener
+struct InputPlatform::Impl
 {
     explicit Impl(AppWindow& w): window(w) {}
 
     AppWindow&                  window;
     InputListener*              listener = nullptr;
-    OIS::InputManager*          manager = nullptr;
     std::vector<Joystick>       joysticks;
-    std::unique_ptr<ForceFeedbackOis> force_feedback;
+    ForceFeedbackSdl            force_feedback;
+    SDL_JoystickID              force_feedback_id = 0; //!< Which joystick has it?
 
     bool                        is_mouse_locked = false;
     MouseState                  mouse;
@@ -386,15 +436,15 @@ struct InputPlatform::Impl: public OIS::JoyStickListener
             return;
         }
 
-        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_JOYSTICK_ADDED:
         {
-            const int joystick = this->ConnectGamepad(event.gdevice.which);
+            const int joystick = this->Connect(event.jdevice.which);
             if (joystick != -1 && listener != nullptr) { listener->OnJoystickConnected(joystick); }
             return;
         }
 
-        case SDL_EVENT_GAMEPAD_REMOVED:
-            this->DisconnectGamepad(event.gdevice.which);
+        case SDL_EVENT_JOYSTICK_REMOVED:
+            this->Disconnect(event.jdevice.which);
             return;
 
         default:
@@ -449,159 +499,133 @@ struct InputPlatform::Impl: public OIS::JoyStickListener
         return static_cast<int>(whole);
     }
 
-    // OIS::JoyStickListener
-    bool buttonPressed(OIS::JoyStickEvent const& arg, int) override { return this->JoystickChanged(arg); }
-    bool buttonReleased(OIS::JoyStickEvent const& arg, int) override { return this->JoystickChanged(arg); }
-    bool axisMoved(OIS::JoyStickEvent const& arg, int) override { return this->JoystickChanged(arg); }
-    bool sliderMoved(OIS::JoyStickEvent const& arg, int) override { return this->JoystickChanged(arg); }
-    bool povMoved(OIS::JoyStickEvent const& arg, int) override { return this->JoystickChanged(arg); }
-
-    bool JoystickChanged(OIS::JoyStickEvent const& arg)
-    {
-        for (size_t i = 0; i < joysticks.size(); i++)
-        {
-            if (joysticks[i].ois == arg.device)
-            {
-                joysticks[i].state = Convert(*joysticks[i].ois, arg.state);
-                if (listener != nullptr) { listener->OnJoystickChanged(static_cast<int>(i), joysticks[i].state); }
-            }
-        }
-        return true;
-    }
-
     /// @return Number of the joystick, -1 if there is no new one
-    int ConnectGamepad(SDL_JoystickID id)
+    int Connect(SDL_JoystickID id)
     {
-        if (!IsPlainGamepad(id) || SDL_GetGamepadFromID(id) != nullptr)
+        if (std::any_of(joysticks.begin(), joysticks.end(), [id](Joystick const& j) { return j.is_connected && j.id == id; }))
             return -1;
 
-        SDL_Gamepad* gamepad = SDL_OpenGamepad(id);
-        if (gamepad == nullptr)
+        const bool is_gamepad = IsPlainGamepad(id);
+        SDL_Gamepad* gamepad = is_gamepad ? SDL_OpenGamepad(id) : nullptr;
+        SDL_Joystick* device = is_gamepad ? SDL_GetGamepadJoystick(gamepad) : SDL_OpenJoystick(id);
+        if (device == nullptr)
         {
-            LOG(fmt::format("[RoR|Input] SDL_OpenGamepad() failed: {}", SDL_GetError()));
+            LOG(fmt::format("[RoR|Input] A controller can't be opened: {}", SDL_GetError()));
             return -1;
         }
 
         // Is it back again?
         const SDL_GUID guid = SDL_GetJoystickGUIDForID(id);
-        auto found = std::find_if(joysticks.begin(), joysticks.end(), [&guid](Joystick const& joystick)
+        auto joystick = std::find_if(joysticks.begin(), joysticks.end(), [&guid](Joystick const& j)
             {
-                return !joystick.is_connected && std::memcmp(&joystick.guid, &guid, sizeof(guid)) == 0;
+                return !j.is_connected && std::memcmp(&j.guid, &guid, sizeof(guid)) == 0;
             });
-        if (found == joysticks.end())
+        if (joystick == joysticks.end())
         {
-            found = joysticks.insert(joysticks.end(), Joystick());
+            joystick = joysticks.insert(joysticks.end(), Joystick());
         }
-        const char* name = SDL_GetGamepadName(gamepad);
-        found->name = (name != nullptr) ? name : "Gamepad";
-        found->guid = guid;
-        found->gamepad = gamepad;
-        found->is_connected = true;
-        found->state = ReadGamepad(gamepad, JoystickState());
+        joystick->is_gamepad = is_gamepad;
+        joystick->is_connected = true;
+        joystick->guid = guid;
+        joystick->id = id;
+        joystick->device = device;
+        joystick->gamepad = gamepad;
+        if (is_gamepad)
+        {
+            const char* name = SDL_GetGamepadName(gamepad);
+            joystick->name = (name != nullptr) ? name : "Gamepad";
+        }
+        else
+        {
+            joystick->layout = FindJoystickLayout(device);
+            joystick->name = joystick->layout.name;
+        }
+        joystick->state = JoystickState();
+        this->Read(*joystick);
 
-        const int number = static_cast<int>(found - joysticks.begin());
-        LOG(fmt::format("[RoR|Input] Joystick {}: gamepad '{}' connected ({:04x}:{:04x})",
-            number, found->name, SDL_GetGamepadVendor(gamepad), SDL_GetGamepadProduct(gamepad)));
+        const int number = static_cast<int>(joystick - joysticks.begin());
+        LOG(fmt::format("[RoR|Input] {} {}: '{}' connected ({:04x}:{:04x}), {} buttons, {} axes, {} sliders, {} POVs",
+            is_gamepad ? "Gamepad" : "Joystick", number, joystick->name, SDL_GetJoystickVendor(device), SDL_GetJoystickProduct(device),
+            joystick->state.buttons.size(), joystick->state.axes.size(), joystick->state.sliders.size(), joystick->state.povs.size()));
+
+        if (!force_feedback.IsOpen() && force_feedback.Open(device)) // We take the first one
+        {
+            force_feedback_id = id;
+            LOG(fmt::format("[RoR|Input] Force feedback on '{}'", joystick->name));
+        }
         return number;
     }
 
-    void DisconnectGamepad(SDL_JoystickID id)
+    void Disconnect(SDL_JoystickID id)
     {
-        SDL_Gamepad* gamepad = SDL_GetGamepadFromID(id);
         for (size_t i = 0; i < joysticks.size(); i++)
         {
-            if (gamepad == nullptr || joysticks[i].gamepad != gamepad)
+            Joystick& joystick = joysticks[i];
+            if (!joystick.is_connected || joystick.id != id)
                 continue;
 
-            SDL_CloseGamepad(gamepad);
-            joysticks[i].gamepad = nullptr;
-            joysticks[i].is_connected = false;
-            joysticks[i].state = Release(joysticks[i].state);
-            LOG(fmt::format("[RoR|Input] Joystick {}: gamepad '{}' disconnected", i, joysticks[i].name));
+            LOG(fmt::format("[RoR|Input] '{}' disconnected", joystick.name));
+            this->Close(joystick);
+            joystick.state = Release(joystick.state);
             if (listener != nullptr)
             {
-                listener->OnJoystickChanged(static_cast<int>(i), joysticks[i].state);
+                listener->OnJoystickChanged(static_cast<int>(i), joystick.state);
                 listener->OnJoystickDisconnected(static_cast<int>(i));
             }
             return;
         }
     }
 
-    void CaptureGamepads()
+    void Close(Joystick& joystick)
+    {
+        if (force_feedback.IsOpen() && force_feedback_id == joystick.id) { force_feedback.Close(); }
+
+        if (joystick.gamepad != nullptr)     { SDL_CloseGamepad(joystick.gamepad); }
+        else if (joystick.device != nullptr) { SDL_CloseJoystick(joystick.device); }
+        joystick.gamepad = nullptr;
+        joystick.device = nullptr;
+        joystick.is_connected = false;
+    }
+
+    void Read(Joystick& joystick)
+    {
+        joystick.state = joystick.is_gamepad
+            ? ReadGamepad(joystick.gamepad, joystick.state)
+            : ReadJoystick(joystick.device, joystick.layout, joystick.state);
+    }
+
+    void CaptureJoysticks()
     {
         for (size_t i = 0; i < joysticks.size(); i++)
         {
-            if (joysticks[i].gamepad == nullptr)
+            if (!joysticks[i].is_connected)
                 continue;
 
-            joysticks[i].state = ReadGamepad(joysticks[i].gamepad, joysticks[i].state);
+            this->Read(joysticks[i]);
             if (listener != nullptr) { listener->OnJoystickChanged(static_cast<int>(i), joysticks[i].state); }
         }
     }
 
-    void InitGamepads()
-    {
-        // SDL would switch steering wheels to another mode, while we still read them with OIS
-        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_LG4FF, "0");
-        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
-        {
-            LOG(fmt::format("[RoR|Input] No gamepads, SDL_InitSubSystem() failed: {}", SDL_GetError()));
-        }
-    }
-
-    void CreateGamepads()
-    {
-        int num_gamepads = 0;
-        SDL_JoystickID* gamepads = SDL_GetGamepads(&num_gamepads);
-        for (int i = 0; i < num_gamepads; i++)
-        {
-            this->ConnectGamepad(gamepads[i]);
-        }
-        SDL_free(gamepads);
-    }
-
-    /// Would OIS only show the gamepads once more?
-    static bool HasOnlyGamepads()
-    {
-        int num_joysticks = 0;
-        SDL_JoystickID* ids = SDL_GetJoysticks(&num_joysticks);
-        const bool result = num_joysticks > 0 && std::all_of(ids, ids + num_joysticks, &IsPlainGamepad);
-        SDL_free(ids);
-        return result;
-    }
-
     void CreateJoysticks()
     {
-        if (HasOnlyGamepads())
-            return;
+        // SDL would switch steering wheels to another mode, where their axes have other numbers than in the binding files
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_LG4FF, "0");
+        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) // Includes joysticks
+        {
+            LOG(fmt::format("[RoR|Input] No controllers: {}", SDL_GetError()));
+        }
+        if (!SDL_InitSubSystem(SDL_INIT_HAPTIC))
+        {
+            LOG(fmt::format("[RoR|Input] No force feedback: {}", SDL_GetError()));
+        }
 
-        const int num_joysticks = std::min(manager->getNumberOfDevices(OIS::OISJoyStick), MAX_OIS_JOYSTICKS);
+        int num_joysticks = 0;
+        SDL_JoystickID* ids = SDL_GetJoysticks(&num_joysticks);
         for (int i = 0; i < num_joysticks; i++)
         {
-            OIS::JoyStick* joystick = static_cast<OIS::JoyStick*>(manager->createInputObject(OIS::OISJoyStick, true));
-            joysticks.push_back(Joystick());
-            joysticks.back().name = joystick->vendor();
-            joysticks.back().state = Convert(*joystick, joystick->getJoyStickState());
-            joysticks.back().ois = joystick;
-            joystick->setEventCallback(this);
-
-            //here, we take the first device we can get, but we could take a device index
-            if (!force_feedback)
-            {
-                OIS::Interface* device = joystick->queryInterface(OIS::Interface::ForceFeedback);
-                if (device != nullptr)
-                {
-                    force_feedback = std::make_unique<ForceFeedbackOis>(static_cast<OIS::ForceFeedback*>(device));
-                }
-            }
-
-            LOG(fmt::format("Creating Joystick {} ({})", i + 1, joystick->vendor()));
-            LOG(fmt::format("* Axes: {}", joystick->getNumberOfComponents(OIS::OIS_Axis)));
-            LOG(fmt::format("* Sliders: {}", joystick->getNumberOfComponents(OIS::OIS_Slider)));
-            LOG(fmt::format("* POV/HATs: {}", joystick->getNumberOfComponents(OIS::OIS_POV)));
-            LOG(fmt::format("* Buttons: {}", joystick->getNumberOfComponents(OIS::OIS_Button)));
-            LOG(fmt::format("* Vector3: {}", joystick->getNumberOfComponents(OIS::OIS_Vector3)));
+            this->Connect(ids[i]);
         }
+        SDL_free(ids);
     }
 };
 
@@ -624,44 +648,17 @@ InputPlatform::InputPlatform(AppWindow& window, bool is_mouse_locked):
 #endif
     SDL_StartTextInput(window.GetSdlWindow());
 
-    m_impl->InitGamepads();
-
-    LOG("*** Initializing OIS ***");
-
-    OIS::ParamList params;
-    params.insert({ "WINDOW", std::to_string(window.GetNativeHandle()) });
-    m_impl->manager = OIS::InputManager::createInputSystem(params);
-
-    //Print debugging information
-    const unsigned int version = m_impl->manager->getVersionNumber();
-    LOG(fmt::format("OIS Version: {}.{}.{}", version >> 16, (version >> 8) & 0xFF, version & 0xFF));
-    LOG("+ Release Name: " + m_impl->manager->getVersionName());
-    LOG("+ Manager: " + m_impl->manager->inputSystemName());
-    LOG(fmt::format("+ Total JoySticks: {}", m_impl->manager->getNumberOfDevices(OIS::OISJoyStick)));
-
-    try
-    {
-        m_impl->CreateJoysticks();
-    }
-    catch (OIS::Exception& ex)
-    {
-        LOG(fmt::format("Exception raised on joystick creation: {}", ex.eText));
-    }
-
-    m_impl->CreateGamepads();
+    m_impl->CreateJoysticks();
 }
 
 InputPlatform::~InputPlatform()
 {
-    LOG("*** Terminating OIS ***");
-    m_impl->force_feedback.reset();
-    for (Joystick const& joystick : m_impl->joysticks)
+    for (Joystick& joystick : m_impl->joysticks)
     {
-        if (joystick.ois != nullptr)     { m_impl->manager->destroyInputObject(joystick.ois); }
-        if (joystick.gamepad != nullptr) { SDL_CloseGamepad(joystick.gamepad); }
+        m_impl->Close(joystick);
     }
+    SDL_QuitSubSystem(SDL_INIT_HAPTIC);
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
-    OIS::InputManager::destroyInputSystem(m_impl->manager);
 
     SDL_StopTextInput(m_impl->window.GetSdlWindow());
 #ifdef _WIN32
@@ -685,12 +682,7 @@ void InputPlatform::Capture()
     }
     m_impl->FlushMouse();
 
-    m_impl->CaptureGamepads();
-
-    for (Joystick const& joystick : m_impl->joysticks)
-    {
-        if (joystick.ois != nullptr) { joystick.ois->capture(); }
-    }
+    m_impl->CaptureJoysticks();
 }
 
 bool InputPlatform::IsKeyDown(KeyCode key) const
@@ -737,10 +729,10 @@ bool InputPlatform::IsJoystickConnected(int joystick) const
 
 bool InputPlatform::IsJoystickGamepad(int joystick) const
 {
-    return m_impl->joysticks.at(joystick).ois == nullptr;
+    return m_impl->joysticks.at(joystick).is_gamepad;
 }
 
 ForceFeedbackDevice* InputPlatform::GetForceFeedbackDevice() const
 {
-    return m_impl->force_feedback.get();
+    return m_impl->force_feedback.IsOpen() ? &m_impl->force_feedback : nullptr;
 }

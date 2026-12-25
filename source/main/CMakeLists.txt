@@ -285,6 +285,7 @@ set(SOURCE_FILES
         utils/AppWindow.{h,cpp}
         utils/InputEngine.{h,cpp}
         utils/InputPlatform.{h,cpp}
+        utils/JoystickLayout.{h,cpp}
         utils/InputTypes.h
         utils/InterThreadStoreVector.h
         utils/Language.{h,cpp}
@@ -530,7 +531,7 @@ target_include_directories(${BINNAME} PRIVATE
 # -----------------------
 
 if (WIN32)
-    set(OS_LIBS "Ws2_32")
+    set(OS_LIBS "Ws2_32" "dinput8" "dxguid")
 else ()
     #  include_directories(${GTK_INCLUDE_DIRS})
     set(OS_LIBS "X11 -l${CMAKE_DL_LIBS} -lrt")
@@ -541,7 +542,6 @@ target_link_libraries(${BINNAME} PRIVATE ${OS_LIBS} version_info)
 target_link_libraries(${BINNAME} PRIVATE
         Threads::Threads
         ${OGRE_LIBRARIES}
-        ois::ois
         SDL3::SDL3
         fmt::fmt
         MyGUI::MyGUI

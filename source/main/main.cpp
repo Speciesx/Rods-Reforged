@@ -2466,10 +2466,15 @@ int main(int argc, char *argv[])
 #endif // USE_ANGELSCRIPT
 
             if (App::io_ffb_enabled->getBool() &&
-                App::sim_state->getEnum<SimState>() == SimState::RUNNING)
+                App::sim_state->getEnum<SimState>() == SimState::RUNNING &&
+                App::GetAppContext()->GetWindow()->HasFocus())
             {
                 OgreProfile("Force Feedback");
                 App::GetAppContext()->GetForceFeedback().Update();
+            }
+            else
+            {
+                App::GetAppContext()->GetForceFeedback().Stop();
             }
 
             OgreProfileBegin("Simulation");

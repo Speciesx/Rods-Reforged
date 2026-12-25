@@ -62,6 +62,7 @@ public:
 
     void        SetFullscreen(bool is_fullscreen);
     bool        IsFullscreen() const;
+    bool        HasFocus() const;
     int         GetWidth() const;
     int         GetHeight() const;
     size_t      GetNativeHandle() const; //!< HWND or X11 window

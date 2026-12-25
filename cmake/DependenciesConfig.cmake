@@ -5,11 +5,8 @@ find_package(Threads REQUIRED)
 # --- Ogre 3D graphics engine ---
 find_package(OGRE 14 REQUIRED COMPONENTS Overlay Paging RTShaderSystem MeshLodGenerator Terrain)
 
-# --- SDL - window, keyboard and mouse ---
+# --- SDL - window and all input devices ---
 find_package(SDL3 3.4 REQUIRED CONFIG)
-
-# --- Object Oriented Input System - joysticks ---
-find_package(OIS REQUIRED)
 
 # --- MyGUI - graphical user inferface ---
 find_package(MyGUI REQUIRED)

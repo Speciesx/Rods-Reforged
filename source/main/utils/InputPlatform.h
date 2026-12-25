@@ -18,7 +18,7 @@
 */
 
 /// @file
-/// @brief Reads keyboard and mouse with SDL and joysticks with OIS. Nothing else knows OIS.
+/// @brief Reads keyboard, mouse, gamepads, steering wheels and joysticks with SDL
 
 #pragma once
 
@@ -68,6 +68,7 @@ public:
 
 /// Joysticks keep their number: when one is disconnected, it stays in the list and everything on it is released.
 ///
+/// Steering wheels and joysticks have the numbers of the binding files, see `JoystickLayout`.
 /// Gamepads are the same for the game, whatever their maker, driver or name. Buttons (named as on Xbox controllers):
 ///   0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 View, 7 Menu, 8 left stick, 9 right stick, 10 Guide, 11 Share, 12-15 paddles, 16 touchpad
 /// Axes, 0 to 4 as they have always been on Windows:

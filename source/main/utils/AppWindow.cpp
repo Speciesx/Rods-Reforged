@@ -153,6 +153,11 @@ void AppWindow::FitToDesktop()
     SDL_SyncWindow(m_window);
 }
 
+bool AppWindow::HasFocus() const
+{
+    return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}
+
 bool AppWindow::IsFullscreen() const
 {
     return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0;

@@ -594,6 +594,17 @@ void GameSettings::DrawConnectedControllers()
                 active += fmt::format("JoystickAxis {}: {}%   ", j, state.axes[j].abs * 100 / JoystickState::MAX_AXIS);
             }
         }
+        for (size_t j = 0; j < state.sliders.size(); j++)
+        {
+            if (std::abs(state.sliders[j].x) > MIN_MOVEMENT)
+            {
+                active += fmt::format("JoystickSliderX {}: {}%   ", j, state.sliders[j].x * 100 / JoystickState::MAX_AXIS);
+            }
+            if (std::abs(state.sliders[j].y) > MIN_MOVEMENT)
+            {
+                active += fmt::format("JoystickSliderY {}: {}%   ", j, state.sliders[j].y * 100 / JoystickState::MAX_AXIS);
+            }
+        }
         for (size_t j = 0; j < state.povs.size(); j++)
         {
             if (state.povs[j] & POV_NORTH) { active += fmt::format("JoystickPov {} North   ", j); }

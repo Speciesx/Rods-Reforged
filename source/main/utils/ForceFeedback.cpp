@@ -34,7 +34,7 @@ namespace RoR {
 void ForceFeedback::Setup()
 {
     using namespace Ogre;
-    m_device = App::GetInputEngine()->getForceFeedbackDevice();
+    m_device = App::io_ffb_enabled->getBool() ? App::GetInputEngine()->getForceFeedbackDevice() : nullptr;
     if (!m_device)
     {
         return;
@@ -42,7 +42,12 @@ void ForceFeedback::Setup()
     LOG(String("ForceFeedback: ")+TOSTRING(m_device->GetNumAxes())+" axe(s)");
 
     m_device->DisableAutoCenter();
-    m_device->SetGain(0.0);
+    m_device->SetGain(m_enabled ? App::io_ffb_master_gain->getFloat() : 0.f);
+}
+
+void ForceFeedback::Stop()
+{
+    if (m_device) { m_device->SetForce(0); }
 }
 
 void ForceFeedback::SetForces(float roll, float pitch, float wspeed, float dircommand, float stress)
@@ -59,9 +64,7 @@ void ForceFeedback::SetForces(float roll, float pitch, float wspeed, float dirco
 
 void ForceFeedback::SetEnabled(bool b)
 {
-    if (!m_device) { return; }
-
-    if (b != m_enabled)
+    if (m_device && b != m_enabled)
     {
         float gain = (b) ? App::io_ffb_master_gain->getFloat() : 0.f;
         m_device->SetGain(gain);
@@ -71,6 +74,7 @@ void ForceFeedback::SetEnabled(bool b)
 
 void ForceFeedback::Update()
 {
+    if (!m_device) { this->Setup(); } // It may have been switched on in the settings
     if (!m_device)
     {
         App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_WARNING,

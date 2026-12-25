@@ -29,8 +29,9 @@ class ForceFeedbackDevice;
 class ForceFeedback
 {
 public:
-    void Setup();
+    void Setup();               //!< Call again when a controller was connected or disconnected
     void SetEnabled(bool v);
+    void Stop();                //!< No force until the next `Update()`
 
     /// Reads data from simulation
     void Update();

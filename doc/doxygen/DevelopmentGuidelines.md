@@ -34,7 +34,7 @@ Validated against `master` at f7dc5b8 (2026-12-14). Everything lives under `sour
 |---|---|
 | `main.cpp` | Startup, the main loop, and processing of the message queue. |
 | `Application.h` | `App::` global accessors and the `MsgType` message list. |
-| `AppContext` | Window, OGRE rendering setup, OIS input dispatch. |
+| `AppContext` | Window, OGRE rendering setup, input dispatch. |
 | `GameContext` | Simulation state; owns the message queue (`PushMessage()`), terrain, actors, characters; spawns actors. |
 | `physics/` | `Actor`, `ActorManager` (runs physics on its own thread, `SyncWithSimThread()`), `ActorSpawner`, node/beam data, `collision/`, `flex/`, `air/`, `water/`. |
 | `resources/` | `CacheSystem` (the mod cache) and one `*_fileformat/` folder per content format. |
