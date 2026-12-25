@@ -205,15 +205,21 @@ protected:
     Ogre::SceneNode*          m_angelscript_grouping_node = nullptr; //!< For even more readable scene graph (via inspector script)
 
 
-    // StaticGeometry batches of plain terrain objects, one per (rendering distance, casts shadows, mesh LOD strategy)
+    // StaticGeometry batches of plain terrain objects, one per (rendering distance, casts shadows, mesh LOD strategy) and block of the map
     struct StaticBatch
     {
         Ogre::StaticGeometry* geom = nullptr;
+        Ogre::StaticGeometry* far_geom = nullptr; //!< The same objects as one single region, shown in place of `geom` from far away. Null if it wouldn't help
+        Ogre::AxisAlignedBox  bounds;             //!< Of all members
+        bool                  is_far = false;     //!< What is shown now
         std::vector<std::pair<TerrainEditorObject*, Ogre::Entity*>> members;
     };
+    typedef std::tuple<int, bool, std::string, int, int> StaticBatchKey;
     void           RebuildStaticBatch(StaticBatch& batch);
+    void           BuildFarStaticBatch(StaticBatchKey const& key, StaticBatch& batch);
+    void           UpdateStaticBatches();
     static std::string GetStaticGeometryIncompatibility(const Ogre::MeshPtr& mesh); //!< Why StaticGeometry can't render it unchanged; empty if it can
-    std::map<std::tuple<int, bool, std::string>, StaticBatch> m_static_batches;
+    std::map<StaticBatchKey, StaticBatch> m_static_batches;
 
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
     std::vector<Forests::TreeLoader2D*>  m_tree_loaders; //!< Page loaders of those in `m_paged_geometry` with trees
