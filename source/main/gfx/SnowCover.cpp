@@ -215,7 +215,7 @@ void SnowCover::AddPasses()
             pass->setSpecular(ColourValue::Black);
             pass->setSceneBlending(SBT_TRANSPARENT_ALPHA);
             pass->setDepthWriteEnabled(false);
-            pass->setDepthBias(1.f, 1.f); // Another shader may get slightly another depth
+            pass->setDepthBias(surface->getDepthBiasConstant() + 1.f, surface->getDepthBiasSlopeScale() + 1.f); // Another shader may get slightly another depth
             pass->setCullingMode(surface->getCullingMode());
             pass->setManualCullingMode(surface->getManualCullingMode());
             if (surface->getAlphaRejectFunction() != CMPF_ALWAYS_PASS && surface->getNumTextureUnitStates() > 0)

@@ -1346,11 +1346,13 @@ void ProceduralRoad::createMaterials()
             return;
         }
         MaterialPtr mat = RTSSManager::CloneMaterial(*orig_mat, fmt::format("RoadSystem-Material-{}-{}", mid, m_materials.size()));
-        if (!m_marking_tris.empty() && m_materials.size() + 1 == msh->getNumSubMeshes()) // The last one: always in front of the tarmac
+        // The road is just a few cm above the ground: from an airplane, the depth buffer can't tell them apart
+        const bool is_marking = !m_marking_tris.empty() && m_materials.size() + 1 == msh->getNumSubMeshes(); // The last one: always in front of the tarmac
+        for (Technique* technique : mat->getTechniques())
         {
-            for (Technique* technique : mat->getTechniques())
+            for (Pass* pass : technique->getPasses())
             {
-                for (Pass* pass : technique->getPasses()) { pass->setDepthBias(2.f, 2.f); }
+                pass->setDepthBias(pass->getDepthBiasConstant() + (is_marking ? 3.f : 1.f), pass->getDepthBiasSlopeScale() + (is_marking ? 4.f : 2.f));
             }
         }
         App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(mat);

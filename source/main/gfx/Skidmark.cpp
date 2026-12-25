@@ -144,7 +144,7 @@ static Ogre::MaterialPtr FetchSkidmarkMaterial(Ogre::String const& texture)
         p->setSceneBlending(Ogre::SBT_TRANSPARENT_ALPHA);
         p->setLightingEnabled(false);
         p->setDepthWriteEnabled(false);
-        p->setDepthBias(3, 3);
+        p->setDepthBias(4, 4); // In front of roads and runways
         p->setCullingMode(Ogre::CULL_NONE);
     }
     return material;
