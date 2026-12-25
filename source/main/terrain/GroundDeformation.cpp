@@ -33,6 +33,7 @@ static const float MAX_SINK_SPEED = 0.6f;   //!< Meters per second
 static const float CUT_STEEPNESS = 4.f;     //!< Of the ground in front of something which cuts into it
 static const float CUT_AHEAD = 0.25f;       //!< Meters, it must be gone before the vehicle gets there
 static const float EDGE = 0.08f;            //!< Meters, blades aren't thicker
+static const float ROUND_EDGE = 0.4f;       //!< Meters, how far the edges of deep holes are rounded
 static const float MIN_STEEPNESS = 0.75f;   //!< Of walls, as a part of the one of the soil
 
 // ----------------------------------------------------------------------------
@@ -159,7 +160,7 @@ SoilProperties SoilProperties::BelowSnow(float lying_snow) const
 /// How far a hole of this depth reaches when its walls collapse
 static float GetWidthOfWalls(SoilProperties const& soil, float depth)
 {
-    return depth / (MIN_STEEPNESS * std::tan(Ogre::Math::DegreesToRadians(soil.slope)));
+    return depth / (MIN_STEEPNESS * std::tan(Ogre::Math::DegreesToRadians(soil.slope))) + std::min(depth, ROUND_EDGE);
 }
 
 float GroundDeformation::ComputeSinkage(SoilProperties const& soil, float pressure)
@@ -402,6 +403,21 @@ static float GetRandomOfPoint(int x, int z)
     return static_cast<float>((hash ^ (hash >> 16)) & 0xFFFFu) / 65535.f;
 }
 
+/// The same for whole pieces of the ground, softly blended, 0 - 1
+static float GetSmoothRandomOfPoint(int x, int z)
+{
+    const int SIZE = 8; // Points
+
+    const int piece_x = static_cast<int>(std::floor(static_cast<float>(x) / SIZE));
+    const int piece_z = static_cast<int>(std::floor(static_cast<float>(z) / SIZE));
+    auto blend = [](float part) { return part * part * (3.f - 2.f * part); };
+    const float part_x = blend(static_cast<float>(x - piece_x * SIZE) / SIZE);
+    const float part_z = blend(static_cast<float>(z - piece_z * SIZE) / SIZE);
+    return Ogre::Math::lerp(
+        Ogre::Math::lerp(GetRandomOfPoint(piece_x, piece_z), GetRandomOfPoint(piece_x + 1, piece_z), part_x),
+        Ogre::Math::lerp(GetRandomOfPoint(piece_x, piece_z + 1), GetRandomOfPoint(piece_x + 1, piece_z + 1), part_x), part_z);
+}
+
 void GroundDeformation::LimitSlopes(std::vector<float>& field, float degrees) const
 {
     // Only downwards, ground which comes up below a wheel would throw it into the air
@@ -410,12 +426,19 @@ void GroundDeformation::LimitSlopes(std::vector<float>& field, float degrees) co
     const int size_x = m_area.size_x;
     const int size_z = m_area.size_z;
     float* heights = field.data();
+    std::vector<float> steps(field.size()); // Not everywhere the same, not like cut with a knife
+    for (int z = 0; z < size_z; z++)
+    {
+        for (int x = 0; x < size_x; x++)
+        {
+            steps[z * size_x + x] = step * (MIN_STEEPNESS + 0.5f * GetSmoothRandomOfPoint(m_area.min_x + x, m_area.min_z + z));
+        }
+    }
     auto limit = [&](int x, int z, int other_x, int other_z, float distance)
     {
         if (other_x < 0 || other_z < 0 || other_x >= size_x || other_z >= size_z)
             return;
-        const float edges = MIN_STEEPNESS + 0.5f * GetRandomOfPoint(m_area.min_x + x, m_area.min_z + z); // Not like cut with a knife
-        const float highest = heights[other_z * size_x + other_x] + step * distance * edges;
+        const float highest = heights[other_z * size_x + other_x] + steps[z * size_x + x] * distance;
         float& height = heights[z * size_x + x];
         height = std::min(height, highest);
     };
@@ -438,6 +461,24 @@ void GroundDeformation::LimitSlopes(std::vector<float>& field, float degrees) co
             limit(x, z, x + 1, z + 1, DIAGONAL);
             limit(x, z, x - 1, z + 1, DIAGONAL);
         }
+    }
+
+    // Points and sharp edges break off. What stays is a bit higher than the ground around it, at most
+    const float MAX_EDGE = 0.04f; // Meters
+    auto break_off = [&](int x, int z)
+    {
+        float* height = heights + z * size_x + x;
+        const float around = (height[-1] + height[1] + height[-size_x] + height[size_x]
+            + height[-size_x - 1] + height[-size_x + 1] + height[size_x - 1] + height[size_x + 1]) / 8.f;
+        *height = std::min(*height, around + MAX_EDGE);
+    };
+    for (int z = 1; z < size_z - 1; z++)
+    {
+        for (int x = 1; x < size_x - 1; x++) { break_off(x, z); }
+    }
+    for (int z = size_z - 2; z > 0; z--)
+    {
+        for (int x = size_x - 2; x > 0; x--) { break_off(x, z); }
     }
 }
 
