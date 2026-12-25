@@ -57,7 +57,7 @@ public:
     bool  erase = false;    //!< Also Shift
     bool  random_yaw = true;
     bool  avoid_roads = true;
-    bool  avoid_water = true;
+    bool  allow_in_water = false; //!< In the sea and in rivers
     bool  trunk_collision = true; //!< Only for tree types with a collision mesh
 
     void Update(TerrainEditorInput const& input, float dt) override;

@@ -27,6 +27,7 @@
 #include "TerrainGeometryManager.h"
 #include "TerrainObjectManager.h"
 #include "TerrainObjectPlacer.h"
+#include "Terrn2FileFormat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -304,6 +305,16 @@ static bool IsOnRoad(float x, float z, std::vector<TerrainRoadBuilder::Segment> 
         [x, z](TerrainRoadBuilder::Segment const& segment) { return segment.GetDistance(x, z) < segment.GetTreeClearance(); });
 }
 
+static bool IsInWater(float x, float z, float ground)
+{
+    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+    if (terrain->GetDef()->has_water && ground < terrain->getWaterHeight()) // Also if it's switched off in the settings
+        return true;
+
+    std::vector<RiverCourse> const& rivers = terrain->GetRivers();
+    return std::any_of(rivers.begin(), rivers.end(), [x, z, ground](RiverCourse const& river) { return ground < river.GetHeight(x, z); });
+}
+
 bool TerrainTreePainter::CanGrowAt(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& roads) const
 {
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
@@ -312,7 +323,7 @@ bool TerrainTreePainter::CanGrowAt(float x, float z, std::vector<TerrainRoadBuil
         return false;
 
     const float height = terrain->getHeightAt(x, z);
-    if (avoid_water && terrain->getWater() && height < terrain->getWaterHeight())
+    if (!allow_in_water && IsInWater(x, z, height))
         return false;
 
     const float dx = terrain->getHeightAt(x + 1.f, z) - terrain->getHeightAt(x - 1.f, z);

@@ -1589,7 +1589,7 @@ void TerrainEditorPanel::DrawTreeWindow()
         Slider(_LC("TerrainEditor", "Only up to a slope of"), "##slope", painter.max_slope, 5.f, 80.f, "%.0f");
         ImGui::Checkbox(_LC("TerrainEditor", "Rotate randomly"), &painter.random_yaw);
         ImGui::Checkbox(_LC("TerrainEditor", "Not on roads and buildings"), &painter.avoid_roads);
-        ImGui::Checkbox(_LC("TerrainEditor", "Not under water"), &painter.avoid_water);
+        ImGui::Checkbox(_LC("TerrainEditor", "Allow in water"), &painter.allow_in_water);
         ImGui::Checkbox(_LC("TerrainEditor", "Trunk collision (where the map has it)"), &painter.trunk_collision);
         ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Height always follows the ground"));
     }
