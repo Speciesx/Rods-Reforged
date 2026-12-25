@@ -49,6 +49,7 @@ struct Terrn2Telepoint //!< Teleport drop location
 struct Terrn2Document
 {
     std::string              name;
+    std::string              description; //!< Shown in the map selector
     std::string              ogre_ter_conf_filename;
     Ogre::ColourValue        ambient_color = Ogre::ColourValue::White;
     int                      category_id = -1;

@@ -1239,6 +1239,7 @@ void CacheSystem::FillTerrainDetailInfo(CacheEntryPtr& entry, Ogre::DataStreamPt
 
     entry->dname      = def->name;
     entry->categoryid = def->category_id;
+    entry->description = def->description;
     entry->uniqueid   = def->guid;
     entry->version    = def->version;
 }

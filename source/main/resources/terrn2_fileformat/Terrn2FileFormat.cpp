@@ -63,6 +63,7 @@ Terrn2DocumentPtr Terrn2Parser::LoadTerrn2(Ogre::DataStreamPtr &ds)
 
     def->ambient_color        = file.getColourValue("AmbientColor",     "General", ColourValue::White);
     def->category_id          = file.getInt        ("CategoryID",       "General", 129);
+    def->description          = file.getString     ("Description",      "General");
     def->guid                 = file.getString     ("GUID",             "General");
     def->version              = file.getInt        ("Version",          "General", 1);
     def->gravity              = file.getFloat      ("Gravity",          "General", -9.81);
