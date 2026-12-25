@@ -25,6 +25,7 @@
 #include "Actor.h"
 #include "ActorManager.h"
 #include "ApproxMath.h"
+#include "CameraCulling.h"
 #include "Console.h"
 #include "DustPool.h"
 #include "FlexbodyGpu.h"
@@ -60,7 +61,17 @@ using namespace RoR;
 
 static const Ogre::uint8 HEATHAZE_RENDER_QUEUE = 85; // between RENDER_QUEUE_8 (80) and RENDER_QUEUE_9 (90)
 
-class RoR::HeatHazeListener: public Ogre::RenderQueueListener, public Ogre::CompositorInstance::Listener
+/// Only the haze is needed in the second pass, looking for everything else again took longer than drawing it
+class HazeCulling: public CameraCulling
+{
+public:
+    Ogre::AxisAlignedBox haze;
+
+protected:
+    bool IsWanted(Ogre::AxisAlignedBox const& bound) const override { return bound.intersects(haze); }
+};
+
+class RoR::HeatHazeListener: public Ogre::RenderQueueListener, public Ogre::CompositorInstance::Listener, public Ogre::SceneManager::Listener
 {
 public:
     Ogre::CompositorInstance* instance = nullptr;
@@ -98,6 +109,23 @@ public:
     {
         target = nullptr;
     }
+
+    void preFindVisibleObjects(Ogre::SceneManager* source, Ogre::SceneManager::IlluminationRenderStage irs, Ogre::Viewport* v) override
+    {
+        if (target != nullptr && v->getTarget() == target)
+        {
+            m_culling.haze = App::GetGfxScene()->GetHeatHazeBounds();
+            m_culling.Begin(v->getCamera());
+        }
+    }
+
+    void postFindVisibleObjects(Ogre::SceneManager* source, Ogre::SceneManager::IlluminationRenderStage irs, Ogre::Viewport* v) override
+    {
+        m_culling.End();
+    }
+
+private:
+    HazeCulling m_culling;
 };
 
 static bool IsHeatHazeEnabled()
@@ -132,6 +160,7 @@ void GfxScene::SetupHeatHaze()
         m_heathaze_listener->instance = m_heathaze_compositor;
         m_heathaze_compositor->addListener(m_heathaze_listener);
         m_scene_manager->addRenderQueueListener(m_heathaze_listener);
+        m_scene_manager->addListener(m_heathaze_listener);
         m_heathaze_compositor->setAlive(true); // create the textures now, keep them while disabled
         m_heathaze_compositor->setEnabled(false); // enabled by UpdateHeatHaze() while haze particles exist
         LOG("[RoR|HeatHaze] Compositor set up");
@@ -163,6 +192,19 @@ Ogre::ParticleSystem* GfxScene::CreateHeatHazeParticle(std::string const& name, 
     psys->setCastShadows(false);
     m_heathaze_psys.push_back(psys);
     return psys;
+}
+
+Ogre::AxisAlignedBox GfxScene::GetHeatHazeBounds() const
+{
+    Ogre::AxisAlignedBox bounds;
+    for (Ogre::ParticleSystem* psys : m_heathaze_psys)
+    {
+        if (psys->getVisible() && psys->getNumParticles() > 0)
+        {
+            bounds.merge(psys->getWorldBoundingBox(true));
+        }
+    }
+    return bounds;
 }
 
 void GfxScene::UpdateHeatHaze()

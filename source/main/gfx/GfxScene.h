@@ -57,6 +57,7 @@ public:
     void           CreateDustPools();
     void           SetupHeatHaze(); //!< Adds the heat haze compositor to the main viewport (gfx_heathaze), once.
     Ogre::ParticleSystem* CreateHeatHazeParticle(std::string const& name, std::string const& templ); //!< nullptr if heat haze is off
+    Ogre::AxisAlignedBox GetHeatHazeBounds() const;
     DustPool*      GetDustPool(const char* name);
     void           AdjustParticleSystemTimeFactor(Ogre::ParticleSystem* psys, GfxActor* gfx_actor = nullptr);
     void           SetParticlesVisible(bool visible);
