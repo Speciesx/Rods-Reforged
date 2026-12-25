@@ -233,7 +233,7 @@ enum JoystickPovDirection
 
 struct JoystickState
 {
-    static const int MAX_AXIS = 32767;
+    static constexpr int MAX_AXIS = 32767;
 
     std::vector<bool>           buttons;
     std::vector<JoystickAxis>   axes;

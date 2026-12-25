@@ -25,6 +25,7 @@
 #include "GroundDeformation.h"
 #include "GUIManager.h"
 #include "GUIUtils.h"
+#include "InputEngine.h"
 #include "Language.h"
 #include "SoundManager.h"
 
@@ -556,9 +557,65 @@ void GameSettings::DrawDiagSettings()
     }
 }
 
+void GameSettings::DrawConnectedControllers()
+{
+    InputEngine* input = App::GetInputEngine();
+    bool is_any_connected = false;
+    for (int i = 0; i < input->getNumJoysticks(); i++)
+    {
+        if (!input->isJoystickConnected(i))
+            continue;
+
+        is_any_connected = true;
+        ImGui::Text("%s", input->getJoyVendor(i).c_str());
+        ImGui::SameLine();
+        if (input->hasJoystickBindings(i))
+        {
+            ImGui::TextDisabled("(%s)", input->getLoadedConfigFile(i).c_str());
+        }
+        else
+        {
+            ImGui::TextColored(App::GetGuiManager()->GetTheme().error_text_color, "%s",
+                fmt::format(fmt::runtime(_LC("GameSettings", "No key bindings, '{}' is missing")), input->getLoadedConfigFile(i)).c_str());
+        }
+
+        // What is being pressed or moved, with the numbers used in the '.map' files
+        const int MIN_MOVEMENT = JoystickState::MAX_AXIS / 5;
+        JoystickState const& state = input->getJoystickState(i);
+        std::string active;
+        for (size_t j = 0; j < state.buttons.size(); j++)
+        {
+            if (state.buttons[j]) { active += fmt::format("JoystickButton {}   ", j); }
+        }
+        for (size_t j = 0; j < state.axes.size(); j++)
+        {
+            if (std::abs(state.axes[j].abs) > MIN_MOVEMENT)
+            {
+                active += fmt::format("JoystickAxis {}: {}%   ", j, state.axes[j].abs * 100 / JoystickState::MAX_AXIS);
+            }
+        }
+        for (size_t j = 0; j < state.povs.size(); j++)
+        {
+            if (state.povs[j] & POV_NORTH) { active += fmt::format("JoystickPov {} North   ", j); }
+            if (state.povs[j] & POV_SOUTH) { active += fmt::format("JoystickPov {} South   ", j); }
+            if (state.povs[j] & POV_EAST)  { active += fmt::format("JoystickPov {} East   ", j); }
+            if (state.povs[j] & POV_WEST)  { active += fmt::format("JoystickPov {} West   ", j); }
+        }
+        ImGui::Text("    %s", active.empty() ? _LC("GameSettings", "Press a button or move a stick to test it") : active.c_str());
+    }
+
+    if (!is_any_connected)
+    {
+        ImGui::Text("%s", _LC("GameSettings", "No controller connected"));
+    }
+}
+
 void GameSettings::DrawControlSettings()
 {
     ImGui::TextDisabled("%s", _LC("GameSettings", "Controller options"));
+
+    this->DrawConnectedControllers();
+    ImGui::Separator();
 
     IoInputGrabMode io_input_grab_mode_old = App::io_input_grab_mode->getEnum<IoInputGrabMode>();
     DrawGCombo(App::io_input_grab_mode, _LC("GameSettings", "Input grab mode"), m_combo_items_input_grab.c_str());

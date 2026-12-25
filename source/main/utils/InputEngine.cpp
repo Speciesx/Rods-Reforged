@@ -404,6 +404,7 @@ using namespace std;
 using namespace Ogre;
 
 const std::string InputEngine::DEFAULT_MAPFILE = "input.map";
+const std::string InputEngine::GAMEPAD_MAPFILE = "Gamepad.map";
 
 InputEngine::InputEngine() :
     uniqueCounter(0)
@@ -421,18 +422,13 @@ void InputEngine::setup()
     m_platform = std::make_unique<InputPlatform>(*App::GetAppContext()->GetWindow(),
         /*is_mouse_locked:*/App::io_input_grab_mode->getEnum<IoInputGrabMode>() == IoInputGrabMode::ALL);
 
-    for (int i = 0; i < m_platform->GetNumJoysticks(); i++)
-    {
-        m_joysticks.push_back({ m_platform->GetJoystickName(i), m_platform->GetJoystickState(i), "" });
-    }
-
     // load default mappings
     this->loadConfigFile(-1);
 
     // then load device (+OS) specific mappings
-    for (int i = 0; i < this->getNumJoysticks(); ++i)
+    for (int i = 0; i < m_platform->GetNumJoysticks(); i++)
     {
-        this->loadConfigFile(i);
+        this->ProcessJoystickConnected(i);
     }
     completeMissingEvents();
 }
@@ -467,6 +463,17 @@ void InputEngine::Capture()
 }
 
 /* --- Joystick Events ------------------------------------------ */
+void InputEngine::ProcessJoystickConnected(int joystick)
+{
+    if (joystick == this->getNumJoysticks()) // Otherwise it's back again and still has its bindings
+    {
+        m_joysticks.push_back(Joystick());
+        m_joysticks[joystick].name = m_platform->GetJoystickName(joystick);
+        m_joysticks[joystick].has_bindings = this->loadConfigFile(joystick);
+    }
+    m_joysticks[joystick].state = m_platform->GetJoystickState(joystick);
+}
+
 void InputEngine::ProcessJoystickEvent(int joystick, JoystickState const& state)
 {
     m_joysticks[joystick].state = state;
@@ -1666,6 +1673,11 @@ bool InputEngine::loadConfigFile(int deviceID)
     {
         fileName = DEFAULT_MAPFILE;
     }
+    else if (m_platform->IsJoystickGamepad(deviceID))
+    {
+        fileName = GAMEPAD_MAPFILE;
+        m_joysticks[deviceID].loaded_config = fileName;
+    }
     else
     {
         ROR_ASSERT(deviceID < this->getNumJoysticks());
@@ -1736,6 +1748,7 @@ bool InputEngine::loadMapping(String fileName, int deviceID)
         }
         catch (...)
         {
+            LOG(" * There is no '" + fileName + "'");
             return false;
         }
         while (!ds->eof())

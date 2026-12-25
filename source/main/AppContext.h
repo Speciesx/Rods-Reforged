@@ -85,6 +85,8 @@ private:
     virtual void         OnMouseMoved(MouseState const& mouse) override;
     virtual void         OnMousePressed(MouseButton button) override;
     virtual void         OnMouseReleased(MouseButton button) override;
+    virtual void         OnJoystickConnected(int joystick) override;
+    virtual void         OnJoystickDisconnected(int joystick) override;
     virtual void         OnJoystickChanged(int joystick, JoystickState const& state) override;
 
     // Variables

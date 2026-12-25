@@ -48,6 +48,7 @@ private:
     void DrawUiSettings();
     void DrawGraphicsSettings();
     void DrawAudioSettings();
+    void DrawConnectedControllers();
     void DrawControlSettings();
     void DrawDiagSettings();
 

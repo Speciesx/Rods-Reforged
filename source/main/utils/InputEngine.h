@@ -458,6 +458,7 @@ public:
     typedef std::map<int, TriggerVec> EventMap;
 
     static const std::string DEFAULT_MAPFILE; //!< = "input.map";
+    static const std::string GAMEPAD_MAPFILE; //!< = "Gamepad.map", for all of them, because their buttons and axes have the same numbers
     static const int         DEFAULT_MAPFILE_DEVICEID = -1; //!< virtual device ID for "input.map" entries
     static const int         BUILTIN_MAPPING_DEVICEID = -2; //!< virtual device ID for builtin defaults
 
@@ -478,6 +479,7 @@ public:
     void                processMouseReleaseEvent(MouseButton button);
     void                ProcessKeyPress(KeyCode key);
     void                ProcessKeyRelease(KeyCode key);
+    void                ProcessJoystickConnected(int joystick);
     void                ProcessJoystickEvent(int joystick, JoystickState const& state);
     void                resetKeysAndMouseButtons();
     void                setEventSimulatedValue(events eventID, float value);
@@ -497,6 +499,9 @@ public:
     bool                isEventDefined(int eventID);
     int                 getKeboardKeyForCommand(int eventID);               //!< Returns -1 if not Keyboard
     std::string         getJoyVendor(int joystickNumber);
+    bool                isJoystickConnected(int joystickNumber) const { return m_platform->IsJoystickConnected(joystickNumber); }
+    bool                hasJoystickBindings(int joystickNumber) const { return m_joysticks.at(joystickNumber).has_bindings; }
+    JoystickState const& getJoystickState(int joystickNumber) const { return m_joysticks.at(joystickNumber).state; }
     int                 getNumJoysticks() const { return static_cast<int>(m_joysticks.size()); }
     EventMap&           getEvents() { return events; };
     /// @}
@@ -571,6 +576,7 @@ protected:
         std::string name;
         JoystickState state;
         std::string loaded_config;
+        bool has_bindings = false; //!< Did the config file exist?
     };
     std::vector<Joystick> m_joysticks;
     MouseState mouseState;

@@ -168,6 +168,19 @@ void AppContext::OnTextInput(std::string const& text)
     App::GetGuiManager()->GetImGui().InjectText(text);
 }
 
+void AppContext::OnJoystickConnected(int joystick)
+{
+    App::GetInputEngine()->ProcessJoystickConnected(joystick);
+    App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_NOTICE,
+        fmt::format(fmt::runtime(_LC("Input", "Controller connected: {}")), App::GetInputEngine()->getJoyVendor(joystick)));
+}
+
+void AppContext::OnJoystickDisconnected(int joystick)
+{
+    App::GetConsole()->putMessage(Console::CONSOLE_MSGTYPE_INFO, Console::CONSOLE_SYSTEM_WARNING,
+        fmt::format(fmt::runtime(_LC("Input", "Controller disconnected: {}")), App::GetInputEngine()->getJoyVendor(joystick)));
+}
+
 void AppContext::OnJoystickChanged(int joystick, JoystickState const& state)
 {
     App::GetInputEngine()->ProcessJoystickEvent(joystick, state);

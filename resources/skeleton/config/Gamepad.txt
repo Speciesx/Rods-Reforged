@@ -1,4 +1,4 @@
-This is an input map for Xbox 360/One controllers
+This is the input map for gamepads. The buttons are named as on Xbox controllers.
 Created by CuriousMike, March 2019
 
 Control overview:

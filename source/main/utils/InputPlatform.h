@@ -44,6 +44,8 @@ public:
     virtual void OnMouseMoved(MouseState const& mouse) = 0;
     virtual void OnMousePressed(MouseButton button) = 0;
     virtual void OnMouseReleased(MouseButton button) = 0;
+    virtual void OnJoystickConnected(int joystick) = 0;    //!< Not for those which were there from the start
+    virtual void OnJoystickDisconnected(int joystick) = 0;
     virtual void OnJoystickChanged(int joystick, JoystickState const& state) = 0;
 
 protected:
@@ -64,6 +66,12 @@ public:
     virtual void SetForce(int force) = 0;  //!< -MAX_FORCE to MAX_FORCE
 };
 
+/// Joysticks keep their number: when one is disconnected, it stays in the list and everything on it is released.
+///
+/// Gamepads are the same for the game, whatever their maker, driver or name. Buttons (named as on Xbox controllers):
+///   0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 View, 7 Menu, 8 left stick, 9 right stick, 10 Guide, 11 Share, 12-15 paddles, 16 touchpad
+/// Axes, 0 to 4 as they have always been on Windows:
+///   0 left stick Y, 1 left stick X, 2 right stick Y, 3 right stick X, 4 both triggers (left minus right), 5 left trigger, 6 right trigger
 class InputPlatform
 {
 public:
@@ -80,6 +88,8 @@ public:
     int                  GetNumJoysticks() const;
     std::string          GetJoystickName(int joystick) const;
     JoystickState        GetJoystickState(int joystick) const;
+    bool                 IsJoystickConnected(int joystick) const;
+    bool                 IsJoystickGamepad(int joystick) const;
     ForceFeedbackDevice* GetForceFeedbackDevice() const;       //!< Of the first joystick which has it, or nothing
 
 private:
