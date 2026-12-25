@@ -39,12 +39,13 @@ struct TerrainEditorBox
     Ogre::Affine3        transform = Ogre::Affine3::IDENTITY;
 };
 
-/// An object, a tree or a road; nothing is set if there is none
+/// An object, a tree, a road or just the ground; nothing is set if there is none
 struct TerrainPick
 {
     TerrainEditorObjectID_t object_id = TERRAINEDITOROBJECTID_INVALID;
     int                     tree_id = -1;
     ProceduralObjectPtr     road;     //!< Or a railway
+    bool                    is_ground = false; //!< Nothing stands there. Rivers are part of the ground
     Ogre::Vector3           position = Ogre::Vector3::ZERO; //!< Where it was hit
 };
 

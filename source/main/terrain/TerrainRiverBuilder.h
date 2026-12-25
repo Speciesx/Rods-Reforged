@@ -63,6 +63,8 @@ public:
     void ChooseLayers();  //!< Gravel and earth, if the terrain has them. Only once
     void ApplySettings(); //!< To the current river
     void DeletePoint();   //!< The selected one
+    bool IsRiverAt(Ogre::Vector3 const& position) const { return this->FindRiver(position).river != nullptr; } //!< On the bed or its banks
+    void SelectRiverAt(Ogre::Vector3 const& position); //!< With its nearest point. The next click doesn't build on
     void FinishRiver();   //!< The next click starts a new one. Also with the middle mouse button
     void OnHistoryChanged(); //!< After undo or redo
     bool Save(std::string const& resource_group, std::string const& terrn2_filename) const; //!< False if a file couldn't be written
@@ -121,6 +123,7 @@ private:
     void ShowWater() const;
     std::vector<RiverCourse> GetCourses() const;
     bool SaveWater(std::string const& resource_group, std::string const& terrn2_filename) const; //!< For the game, the editor doesn't need it
+    PointRef FindRiver(Ogre::Vector3 const& position) const; //!< And its nearest point
     PointRef FindPoint(TerrainEditorInput const& input) const;
     void Press(TerrainEditorInput const& input);
     void Select(PointRef const& ref);

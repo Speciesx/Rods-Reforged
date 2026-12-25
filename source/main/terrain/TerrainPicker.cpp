@@ -231,6 +231,7 @@ TerrainPick TerrainPicker::Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const&
         points.push_back(mouse + Ogre::Vector2(std::cos(angle), std::sin(angle)) * TOLERANCE_PIXELS);
     }
 
+    TerrainPick ground_pick;
     for (Ogre::Vector2 const& point : points)
     {
         const Ogre::Ray ray = App::GetCameraManager()->GetCamera()->getCameraToViewportRay(point.x / screen_size.x, point.y / screen_size.y);
@@ -240,6 +241,11 @@ TerrainPick TerrainPicker::Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const&
         if (ground.hit)
         {
             nearest = ray.getOrigin().distance(ground.position) + GROUND_TOLERANCE;
+            if (&point == &points.front())
+            {
+                ground_pick.is_ground = true;
+                ground_pick.position = ground.position;
+            }
         }
 
         // The local direction keeps the scale, so distances along the ray are the same as in the world
@@ -299,5 +305,5 @@ TerrainPick TerrainPicker::Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const&
             return result;
         }
     }
-    return TerrainPick();
+    return ground_pick;
 }

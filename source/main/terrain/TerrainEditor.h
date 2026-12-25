@@ -113,7 +113,7 @@ public:
 /// Minimalist editor mode; orig. code by Ulteq/2016
 /// * Tools for terrain shape, textures, objects, vehicles, rails, trees and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
 /// * Enter/Exit from/to simulation by Ctrl+Y (see EV_COMMON_TOGGLE_TERRAIN_EDITOR)
-/// * Select object, vehicle or tree by left mouse button, or an object by Enter key (closest to avatar)
+/// * Select object, vehicle, tree, road or river by left mouse button, or an object by Enter key (closest to avatar)
 /// * Rotate/move selected object with keys
 /// * Select/edit also preloaded actors - this resets the actor (added 2024 by Petr Ohlidal)
 /// Saving updates the project files in place; a zipped terrain is saved as a project (a copy of it).

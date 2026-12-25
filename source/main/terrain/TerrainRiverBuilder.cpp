@@ -141,6 +141,45 @@ TerrainRiverBuilder::PointRef TerrainRiverBuilder::FindPoint(TerrainEditorInput 
     return found;
 }
 
+TerrainRiverBuilder::PointRef TerrainRiverBuilder::FindRiver(Vector3 const& position) const
+{
+    const Vector2 place(position.x, position.z);
+    PointRef found;
+    float nearest = std::numeric_limits<float>::max();
+    for (RiverPtr const& river : m_rivers)
+    {
+        if (!river->state.shape)
+            continue; // Finished too early or removed
+
+        const RiverShape::Place located = river->state.shape->Locate(place);
+        if (located.is_inside && located.hit.beside < nearest)
+        {
+            nearest = located.hit.beside;
+            found.river = river;
+        }
+    }
+    if (found.river)
+    {
+        PointList const& points = found.river->state.points;
+        const auto point = std::min_element(points.begin(), points.end(),
+            [&place](Vector2 const& a, Vector2 const& b) { return a.squaredDistance(place) < b.squaredDistance(place); });
+        found.point = static_cast<int>(point - points.begin());
+    }
+    return found;
+}
+
+void TerrainRiverBuilder::SelectRiverAt(Vector3 const& position)
+{
+    const PointRef ref = this->FindRiver(position);
+    if (!ref.river)
+        return;
+
+    this->FinishRiver();
+    this->ChooseLayers(); // For new rivers. Later it would change the layers of this one
+    this->Select(ref);
+    m_is_building = false;
+}
+
 bool TerrainRiverBuilder::IsEnd(PointRef const& ref) const
 {
     return ref.point == 0 || ref.point == static_cast<int>(ref.river->state.points.size()) - 1;

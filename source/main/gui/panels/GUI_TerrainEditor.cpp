@@ -1603,7 +1603,7 @@ void TerrainEditorPanel::DrawSelectWindow()
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - em * 20.f, em * 3.3f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(em * 19.f, 0.f), ImVec2(em * 19.f, ImGui::GetIO().DisplaySize.y));
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Left mouse: select an object, vehicle or tree"));
+    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Left mouse: select an object, vehicle, tree, road or river"));
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
     if (editor->HasSelection())
     {

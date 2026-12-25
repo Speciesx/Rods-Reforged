@@ -525,6 +525,13 @@ void TerrainEditor::UpdateInputEvents(float dt)
             m_was_mouse_down = true; // This click is used up
             return;
         }
+        else if (pick.is_ground && m_river_builder->IsRiverAt(pick.position)) // Same
+        {
+            this->SetMode(TerrainEditorMode::RIVER);
+            m_river_builder->SelectRiverAt(pick.position);
+            m_was_mouse_down = true;
+            return;
+        }
         else
             this->SetSelectedObjectByID(pick.object_id); // Nothing there: deselect
     }
