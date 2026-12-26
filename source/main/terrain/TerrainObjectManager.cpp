@@ -358,6 +358,24 @@ static void AddTreePictureLevel(PagedGeometry* geom, float range, float transiti
     }
 }
 
+/// Real trees nearby, their pictures further away
+static void AddTreeDetailLevels(PagedGeometry* geom, float tree_range, float tree_transition, float picture_range, float picture_transition,
+    float map_size_x, float map_size_z)
+{
+    AddTreeDetailLevel(geom, tree_range, tree_transition);
+    if (InstancedTrees::IsSupported())
+    {
+        // Drawn with instancing, the pictures cost next to nothing: a forest on a mountain is seen from the other end of the map
+        const float WHOLE_MAP_TRANSITION = 50.f;
+        picture_range = std::max({ picture_range, 2.f * tree_range, std::sqrt(map_size_x * map_size_x + map_size_z * map_size_z) });
+        AddTreePictureLevel(geom, picture_range, WHOLE_MAP_TRANSITION);
+    }
+    else if (picture_range > tree_range)
+    {
+        AddTreePictureLevel(geom, picture_range, picture_transition);
+    }
+}
+
 void TerrainObjectManager::ProcessTree(
     float yawfrom, float yawto,
     float scalefrom, float scaleto,
@@ -400,16 +418,11 @@ void TerrainObjectManager::ProcessTree(
     float min = minDist * terrainManager->getPagedDetailFactor() * lod_range;
     if (min < 10)
         min = 10;
-    AddTreeDetailLevel(geom, min, min / 2);
     float max = maxDist * terrainManager->getPagedDetailFactor() * lod_range;
     if (max < 10)
         max = 10;
 
-    // Check if farther details level is greater than closer
-    if (max / 10 > min / 2)
-    {
-        AddTreePictureLevel(geom, max, max / 10);
-    }
+    AddTreeDetailLevels(geom, min, min / 2, max, max / 10, static_cast<float>(mapsizex), static_cast<float>(mapsizez));
     this->AddTreeRanges(geom);
 
     TreeLoader2D *treeLoader = new TreeLoader2D(geom, TBounds(0, 0, mapsizex, mapsizez));
@@ -2115,9 +2128,7 @@ void TerrainObjectManager::CreatePaintedVegetation()
     const TBounds bounds(0, 0, size.x, size.z);
     const float range = terrainManager->getPagedDetailFactor() * Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f);
     const float batch_range = std::max(10.f, 150.f * range);
-    // Drawn with instancing, the pictures cost next to nothing: a forest on a mountain is seen from the other end of the map
-    const float map_diagonal = std::sqrt(size.x * size.x + size.z * size.z);
-    const float impostor_range = InstancedTrees::IsSupported() ? std::max(2.f * batch_range, map_diagonal) : std::max(20.f, 700.f * range);
+    const float impostor_range = std::max(20.f, 700.f * range);
 
     // Big pages: fewer batches. But pages which reach much further than the detail level waste triangles
     const float page_size = (batch_range >= 100.f) ? 100.f : 50.f;
@@ -2126,8 +2137,7 @@ void TerrainObjectManager::CreatePaintedVegetation()
     m_painted_vegetation->setCamera(App::GetCameraManager()->GetCamera());
     m_painted_vegetation->setInfinite();
     m_painted_vegetation->setBounds(bounds);
-    AddTreeDetailLevel(m_painted_vegetation, batch_range, 50.f);
-    AddTreePictureLevel(m_painted_vegetation, impostor_range, 50.f);
+    AddTreeDetailLevels(m_painted_vegetation, batch_range, 50.f, impostor_range, 50.f, size.x, size.z);
     this->AddTreeRanges(m_painted_vegetation);
 
     m_painted_tree_loader = new TreeLoader2D(m_painted_vegetation, bounds);
