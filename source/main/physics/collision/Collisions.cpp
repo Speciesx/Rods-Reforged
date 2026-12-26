@@ -1301,8 +1301,8 @@ bool Collisions::isInside(Ogre::Vector3 pos, collision_box_t *cbox, float border
             }
             
             // now test with the inner box
-            if (rpos > cbox->relo
-             && rpos < cbox->rehi)
+            if (rpos + border > cbox->relo
+             && rpos - border < cbox->rehi)
             {
                 return true;
             }
