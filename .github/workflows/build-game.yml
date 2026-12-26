@@ -194,3 +194,25 @@ jobs:
         run: conan cache clean "*" -sbd
         shell: cmd
 
+  # Pushing a tag makes a draft with both builds, it's published by hand
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [ build-gcc, build-msvc ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download builds
+        uses: actions/download-artifact@v8
+
+      - name: Create draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x ror-linux/RoR ror-linux/RunRoR # Artifacts don't keep this
+          (cd ror-win && zip -qr "../Rods-Reforged-$GITHUB_REF_NAME-windows.zip" .)
+          (cd ror-linux && zip -qr "../Rods-Reforged-$GITHUB_REF_NAME-linux.zip" .)
+          gh release create "$GITHUB_REF_NAME" ./*.zip --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --title "${GITHUB_REF_NAME//-/ }" --notes "Built from commit $GITHUB_SHA"
+        shell: bash
