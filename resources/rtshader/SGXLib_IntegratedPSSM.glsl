@@ -112,14 +112,25 @@ void SGX_ShadowPCF4(in SAMPLER_TYPE shadowMap, in f32vec4 shadowMapPos, in vec2 
     // comparison value (which is possible with floating-point formats).
 	float depth = clamp(shadowMapPos.z, 0.0, 1.0);
 
-	c = 0.0;
-	float scale = 1.0;
-	float offset = (PCF_XSAMPLES / 2.0 - 0.5) * scale;
-	for (float y = -offset; y <= offset; y += scale)
-		for (float x = -offset; x <= offset; x += scale)
-			c += sampleDepth(shadowMap, uv + invTexSize * vec2(x, y), PSSM_LAYER_ARG(layer) depth);
+	// RoR: the weights are calculated here and every sample is taken in the middle of a texel, so the edges are smooth
+	// even if the graphics card doesn't filter the comparison: the shadows were made of squares then.
+	float samples = max(PCF_XSAMPLES, 3.0); // Per row. With two, the edges of thin shadows get stairs
+	vec2 firstTexel = uv / invTexSize - vec2_splat(0.5 * (samples - 1.0));
+	vec2 weight = fract(firstTexel); // Of the last sample. Together with the first one that's a whole one
+	firstTexel = floor(firstTexel) + vec2_splat(0.5);
 
-	c /= PCF_XSAMPLES * PCF_XSAMPLES;
+	c = 0.0;
+	for (float y = 0.0; y < samples; y += 1.0)
+	{
+		float rowWeight = (y < 0.5) ? 1.0 - weight.y : ((y > samples - 1.5) ? weight.y : 1.0);
+		for (float x = 0.0; x < samples; x += 1.0)
+		{
+			float sampleWeight = rowWeight * ((x < 0.5) ? 1.0 - weight.x : ((x > samples - 1.5) ? weight.x : 1.0));
+			c += sampleWeight * sampleDepth(shadowMap, (firstTexel + vec2(x, y)) * invTexSize, PSSM_LAYER_ARG(layer) depth);
+		}
+	}
+
+	c /= (samples - 1.0) * (samples - 1.0);
 }
 #endif
 
