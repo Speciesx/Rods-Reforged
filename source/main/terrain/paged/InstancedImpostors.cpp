@@ -30,6 +30,7 @@ using namespace Ogre;
 using namespace Forests;
 
 static const unsigned short FIRST_INSTANCE_UV = 4; // See Impostor_vp.glsl
+static const float          BLOCK_SIZE = 800.f;    // Meters
 
 /// All trees with the same picture
 struct InstancedImpostors::Kind: public Renderable
@@ -223,17 +224,47 @@ void InstancedImpostors::AddTree(Page& page, ImpostorPage* impostor_page, Entity
     page.bounds.merge(AxisAlignedBox(centre - half_size, centre + half_size));
 }
 
+void InstancedImpostors::UpdateBlock(Block& block)
+{
+    block.is_outdated = false;
+    block.pictures.clear();
+    block.bounds.setNull();
+    for (Page const* page : block.pages)
+    {
+        block.bounds.merge(page->bounds);
+        for (auto const& group : page->pictures)
+        {
+            std::vector<Picture>& pictures = block.pictures[group.first];
+            pictures.insert(pictures.end(), group.second.begin(), group.second.end());
+        }
+    }
+}
+
 void InstancedImpostors::AddPage(Page* page)
 {
-    m_pages.push_back(page);
+    const Vector3 centre = page->bounds.getCenter();
+    page->block = { Math::IFloor(static_cast<float>(centre.x) / BLOCK_SIZE), Math::IFloor(static_cast<float>(centre.z) / BLOCK_SIZE) };
+    Block& block = m_blocks[page->block];
+    block.pages.push_back(page);
+    block.is_outdated = true;
     m_bounds.merge(page->bounds);
     m_node->needUpdate();
 }
 
 void InstancedImpostors::RemovePage(Page* page)
 {
-    m_pages.erase(std::remove(m_pages.begin(), m_pages.end(), page), m_pages.end());
-    if (m_pages.empty()) // Else too large bounds do no harm, and maps have thousands of pages
+    auto found = m_blocks.find(page->block);
+    if (found == m_blocks.end())
+        return;
+
+    Block& block = found->second;
+    block.pages.erase(std::remove(block.pages.begin(), block.pages.end(), page), block.pages.end());
+    block.is_outdated = true;
+    if (block.pages.empty())
+    {
+        m_blocks.erase(found);
+    }
+    if (m_blocks.empty()) // Else too large bounds do no harm, and maps have thousands of pages
     {
         m_bounds.setNull();
         m_node->needUpdate();
@@ -264,7 +295,7 @@ void InstancedImpostors::_notifyCurrentCamera(Camera* camera)
 
 void InstancedImpostors::_updateRenderQueue(RenderQueue* queue)
 {
-    if (m_pages.empty() || !m_paged_geometry->getVisible())
+    if (m_blocks.empty() || !m_paged_geometry->getVisible())
         return;
 
     const Vector3 viewer = m_paged_geometry->getCamera()->getDerivedPosition(); // Also for mirrors
@@ -283,30 +314,57 @@ void InstancedImpostors::_updateRenderQueue(RenderQueue* queue)
     }
 
     // The nearest pages first, they hide the others
-    std::vector<std::pair<float, Page const*>> pages;
-    for (Page const* page : m_pages)
+    struct Group
     {
-        if (m_camera->isVisible(page->bounds))
+        float                                        distance;    //!< Of the middle
+        bool                                         is_complete; //!< Nothing of it is near enough or far enough to be missing
+        std::map<Kind*, std::vector<Picture>> const* pictures;
+    };
+    std::vector<Group> groups;
+    auto make_group = [&viewer, near_end, far_start](AxisAlignedBox const& bounds, std::map<Kind*, std::vector<Picture>> const& pictures)
         {
-            const Vector3 centre = page->bounds.getCenter();
-            pages.push_back(std::make_pair(static_cast<float>(Vector2(centre.x - viewer.x, centre.z - viewer.z).length()), page));
+            const Vector3 centre = bounds.getCenter();
+            const Vector3 half_size = bounds.getHalfSize();
+            const float distance = static_cast<float>(Vector2(centre.x - viewer.x, centre.z - viewer.z).length());
+            const float reach = static_cast<float>(Vector2(half_size.x, half_size.z).length());
+            return Group{ distance, distance - reach > near_end && distance + reach < far_start, &pictures };
+        };
+    for (auto& entry : m_blocks)
+    {
+        Block& block = entry.second;
+        if (block.is_outdated)
+        {
+            UpdateBlock(block);
+        }
+        if (!m_camera->isVisible(block.bounds))
+            continue;
+
+        const Group whole = make_group(block.bounds, block.pictures);
+        if (whole.is_complete)
+        {
+            groups.push_back(whole);
+            continue;
+        }
+        for (Page const* page : block.pages)
+        {
+            if (m_camera->isVisible(page->bounds))
+            {
+                groups.push_back(make_group(page->bounds, page->pictures));
+            }
         }
     }
-    std::sort(pages.begin(), pages.end());
+    std::sort(groups.begin(), groups.end(), [](Group const& a, Group const& b) { return a.distance < b.distance; });
 
     for (auto& pair : m_kinds)
     {
         pair.second->pictures.clear();
     }
-    for (auto const& pair : pages)
+    for (Group const& from : groups)
     {
-        const Vector3 half_size = pair.second->bounds.getHalfSize();
-        const float reach = static_cast<float>(Vector2(half_size.x, half_size.z).length());
-        const bool is_complete = pair.first - reach > near_end && pair.first + reach < far_start;
-        for (auto const& group : pair.second->pictures)
+        for (auto const& group : *from.pictures)
         {
             std::vector<Picture>& pictures = group.first->pictures;
-            if (is_complete)
+            if (from.is_complete)
             {
                 pictures.insert(pictures.end(), group.second.begin(), group.second.end());
                 continue;

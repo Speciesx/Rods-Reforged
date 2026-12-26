@@ -24,6 +24,7 @@
 
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace Forests {
@@ -51,6 +52,17 @@ public:
     {
         std::map<Kind*, std::vector<Picture>> pictures;
         Ogre::AxisAlignedBox                  bounds;
+        std::pair<int, int>                   block; //!< Where `AddPage()` put it
+    };
+
+    /// The pages of a large square together. Distant trees come from here: maps have tens of thousands of pages and kinds in them,
+    /// going through all of them for each view takes much longer than copying some pictures more.
+    struct Block
+    {
+        std::vector<Page*>                    pages;
+        std::map<Kind*, std::vector<Picture>> pictures; //!< Of all of them
+        Ogre::AxisAlignedBox                  bounds;
+        bool                                  is_outdated = true;
     };
 
     explicit InstancedImpostors(PagedGeometry* paged_geometry); //!< For its last detail level
@@ -71,12 +83,13 @@ public:
 
 private:
     Kind* GetKind(ImpostorPage* impostor_page, Ogre::Entity* entity);
+    static void UpdateBlock(Block& block);
 
     PagedGeometry*                                 m_paged_geometry;
     Ogre::SceneManager*                            m_scene_manager;
     Ogre::SceneNode*                               m_node = nullptr;
     std::map<Ogre::Entity*, std::unique_ptr<Kind>> m_kinds;
-    std::vector<Page*>                             m_pages;
+    std::map<std::pair<int, int>, Block>           m_blocks;
     Ogre::AxisAlignedBox                           m_bounds;
     Ogre::Camera*                                  m_camera = nullptr; //!< Of the current view
     Ogre::LightList                                m_lights;           //!< Only the sun
