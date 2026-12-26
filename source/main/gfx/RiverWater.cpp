@@ -36,6 +36,7 @@ using namespace RoR;
 static const uint64_t REBUILD_DELAY = 200;    //!< Milliseconds, while the ground is being shaped
 static const int   CHUNK_CELLS = 32;
 static const int   ROW = CHUNK_CELLS + 1;    //!< Corners of them
+static const int   DRAWN_SQUARES = 8;        //!< So many in a row are drawn at once. With single ones there are hundreds of draw calls
 static const float MIN_CELL = 1.f, MAX_CELL = 2.f; //!< Meters. Large when there is a lot of water ...
 static const float MAX_VERTICES = 250000.f;  //!< ... more than this
 static const float BANK_MARGIN = 2.5f;       //!< Meters. The water goes on into the bank, so that the shore isn't seen at its edge
@@ -310,7 +311,7 @@ RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surf
     return { Vector3f(place.x, height, place.y), { flow.x, flow.y, depth, cover }, { slope, foam, clarity, std::max(slope, seam * SEAM_FOAM) } };
 }
 
-/// A square piece of the water, so that only what is in the picture is drawn, and with the lamps around it
+/// A piece of the water, several squares, so that only what is in the picture is drawn, and with the lamps around it
 class RiverWater::Chunk: public SimpleRenderable
 {
 public:
@@ -473,6 +474,13 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
     map.rows = rows.second->first.second - map.first_row + 1;
     map.numbers.assign(static_cast<size_t>(map.columns) * map.rows, -1);
 
+    struct Piece
+    {
+        std::vector<Vertex>   vertices;
+        std::vector<uint32_t> indices;
+    };
+    std::map<std::pair<int, int>, Piece> pieces;
+
     for (auto const& square : squares)
     {
         std::vector<Vertex> grid;
@@ -485,8 +493,10 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
         this->AddSquare(square.first.first, square.first.second, grid, scene);
 
         // Only the triangles with water
-        std::vector<Vertex> vertices;
-        std::vector<uint32_t> indices;
+        const float column = static_cast<float>(square.first.first), row = static_cast<float>(square.first.second);
+        Piece& piece = pieces[{ Math::IFloor(column / DRAWN_SQUARES), Math::IFloor(row / DRAWN_SQUARES) }];
+        std::vector<Vertex>& vertices = piece.vertices;
+        std::vector<uint32_t>& indices = piece.indices;
         std::vector<int> numbers(grid.size(), -1);
         for (int i = 0; i < CHUNK_CELLS * CHUNK_CELLS; i++)
         {
@@ -510,9 +520,13 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
                 }
             }
         }
-        if (!indices.empty())
+    }
+
+    for (auto& piece : pieces)
+    {
+        if (!piece.second.indices.empty())
         {
-            m_chunks.push_back(std::make_unique<Chunk>(m_scene_manager, std::move(vertices), indices));
+            m_chunks.push_back(std::make_unique<Chunk>(m_scene_manager, std::move(piece.second.vertices), piece.second.indices));
         }
     }
 }
