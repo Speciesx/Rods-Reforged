@@ -465,7 +465,10 @@ void TerrainGeometryManager::updateLightMap(bool synchronous)
         if (!terrain->isDerivedDataUpdateInProgress())
         {
             terrain->dirtyLightmap();
-            terrain->updateDerivedData(synchronous);
+            terrain->_dirtyCompositeMapRect(Ogre::Rect(0, 0, terrain->getSize(), terrain->getSize())); // It contains the light
+            // Not the heights and normals while driving: they don't depend on the light, and a large map takes half a second for them.
+            // After loading, everything has to be complete.
+            terrain->updateDerivedData(synchronous, synchronous ? Ogre::Terrain::DERIVED_DATA_ALL : Ogre::Terrain::DERIVED_DATA_LIGHTMAP);
         }
     }
 }
