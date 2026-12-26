@@ -29,6 +29,7 @@
 #include "GfxScene.h"
 #include "LevelCrossing.h"
 #include "ProceduralJunction.h"
+#include "ProceduralManager.h"
 #include "Terrain.h"
 #include "RTSSManager.h"
 #include "WetSurface.h"
@@ -60,6 +61,12 @@ ProceduralRoad::~ProceduralRoad()
 {
     if (snode)
     {
+        // Unloading a map destroys all entities before this
+        const String entity_name = String("RoadSystem_Instance-").append(StringConverter::toString(mid));
+        if (App::GetGfxScene()->GetSceneManager()->hasEntity(entity_name))
+        {
+            App::GetGfxScene()->GetSceneManager()->destroyEntity(entity_name); // Maybe not in the scene
+        }
         snode->destroyAllChildrenAndObjects();
         App::GetGfxScene()->GetSceneManager()->destroySceneNode(snode);
         snode = nullptr;
@@ -69,11 +76,6 @@ ProceduralRoad::~ProceduralRoad()
         MeshManager::getSingleton().remove(msh->getName());
         msh.reset();
     }
-    for (MaterialPtr& mat : m_materials)
-    {
-        MaterialManager::getSingleton().remove(mat);
-    }
-    m_materials.clear();
     for (int number : registeredCollTris)
     {
         App::GetGameContext()->GetTerrain()->GetCollisions()->removeCollisionTri(number);
@@ -97,6 +99,7 @@ void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::strin
     String entity_name = String("RoadSystem_Instance-").append(StringConverter::toString(mid));
     String mesh_name = String("RoadSystem-").append(StringConverter::toString(mid));
     Entity* ec = App::GetGfxScene()->GetSceneManager()->createEntity(entity_name, mesh_name);
+    m_entity = ec;
     snode = groupingSceneNode->createChildSceneNode();
     snode->attachObject(ec);
     for (size_t i = 0; i < m_materials.size(); i++)
@@ -126,6 +129,21 @@ void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::strin
             "RoadSystem", mesh_name,
             ec->getBoundingBox().getCenter(), ec->getMesh()->getBounds(),
             /*groundmodel:*/nullptr, registeredCollTris[0], (int)registeredCollTris.size());
+    }
+}
+
+void ProceduralRoad::setInScene(bool is_in_scene)
+{
+    if (m_entity == nullptr || is_in_scene == m_entity->isAttached())
+        return;
+
+    if (is_in_scene)
+    {
+        snode->attachObject(m_entity);
+    }
+    else
+    {
+        snode->detachObject(m_entity);
     }
 }
 
@@ -1275,7 +1293,7 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
     /// and bytes per vertex (offset)
     HardwareVertexBufferSharedPtr vbuf =
         HardwareBufferManager::getSingleton().createVertexBuffer(
-            offset, msh->sharedVertexData->vertexCount, HardwareBuffer::HBU_STATIC_WRITE_ONLY);
+            offset, msh->sharedVertexData->vertexCount, HardwareBuffer::HBU_STATIC_WRITE_ONLY, /*useShadowBuffer:*/true); // Read for `ProceduralManager::updateFarRoads()`
 
     /// Upload the vertex data to the card
     vbuf->writeData(0, vbuf->getSizeInBytes(), vertices, true);
@@ -1290,7 +1308,7 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
         createIndexBuffer(
             HardwareIndexBuffer::IT_16BIT,
             ibufCount,
-            HardwareBuffer::HBU_STATIC_WRITE_ONLY);
+            HardwareBuffer::HBU_STATIC_WRITE_ONLY, /*useShadowBuffer:*/true);
 
     /// Upload the index data to the card
     ibuf->writeData(0, ibuf->getSizeInBytes(), tris, true);
@@ -1309,7 +1327,7 @@ void ProceduralRoad::createMesh(const std::string& materialName /*= "" */)
         SubMesh* submesh = msh->createSubMesh();
         submesh->setMaterialName(material, ContentManager::ResourcePack::MATERIALS.resource_group_name);
         HardwareIndexBufferSharedPtr buffer = HardwareBufferManager::getSingleton().createIndexBuffer(
-            HardwareIndexBuffer::IT_16BIT, indices.size(), HardwareBuffer::HBU_STATIC_WRITE_ONLY);
+            HardwareIndexBuffer::IT_16BIT, indices.size(), HardwareBuffer::HBU_STATIC_WRITE_ONLY, /*useShadowBuffer:*/true);
         buffer->writeData(0, buffer->getSizeInBytes(), indices.data(), true);
         submesh->useSharedVertices = true;
         submesh->indexData->indexBuffer = buffer;
@@ -1336,8 +1354,6 @@ void ProceduralRoad::createMaterials()
         return;
     }
 
-    // Clone the (default or custom) materials so each road gets unique instances;
-    // RTSS techniques are generated per material and must not be shared between terrains.
     for (SubMesh* submesh : msh->getSubMeshes())
     {
         MaterialPtr orig_mat = submesh->getMaterial();
@@ -1345,18 +1361,7 @@ void ProceduralRoad::createMaterials()
         {
             return;
         }
-        MaterialPtr mat = RTSSManager::CloneMaterial(*orig_mat, fmt::format("RoadSystem-Material-{}-{}", mid, m_materials.size()));
-        // The road is just a few cm above the ground: from an airplane, the depth buffer can't tell them apart
-        const bool is_marking = !m_marking_tris.empty() && m_materials.size() + 1 == msh->getNumSubMeshes(); // The last one: always in front of the tarmac
-        for (Technique* technique : mat->getTechniques())
-        {
-            for (Pass* pass : technique->getPasses())
-            {
-                pass->setDepthBias(pass->getDepthBiasConstant() + (is_marking ? 3.f : 1.f), pass->getDepthBiasSlopeScale() + (is_marking ? 4.f : 2.f));
-            }
-        }
-        App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(mat);
-        WetSurface::Enable(mat);
-        m_materials.push_back(mat);
+        const bool is_marking = !m_marking_tris.empty() && m_materials.size() + 1 == msh->getNumSubMeshes(); // The last one
+        m_materials.push_back(App::GetGameContext()->GetTerrain()->getProceduralManager()->getRoadMaterial(orig_mat, is_marking));
     }
 }

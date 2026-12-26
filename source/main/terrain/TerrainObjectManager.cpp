@@ -99,6 +99,7 @@ TerrainObjectManager::~TerrainObjectManager()
             App::GetGfxScene()->GetSceneManager()->destroyStaticGeometry(entry.second.far_geom);
     }
     m_static_batches.clear();
+    m_procedural_manager->clearFarRoads(); // Scripts may hold the manager for longer than the scene exists
 
     for (MeshObject* mo : m_mesh_objects)
     {
@@ -1565,6 +1566,10 @@ void TerrainObjectManager::UpdateRoads(float dt)
     const ObjectPlaces places = GetPlaces(m_clearing_objects);
     m_road_unchanged_time = (revision == m_road_revision && places == m_clearing_places) ? m_road_unchanged_time + dt : 0.f;
     m_road_revision = revision;
+    if (m_road_unchanged_time >= DELAY && App::sim_state->getEnum<SimState>() != SimState::EDITOR_MODE) // There, roads change all the time
+    {
+        m_procedural_manager->buildFarRoads();
+    }
     m_clearing_places = places;
     if ((revision != m_road_footprint_revision || places != m_footprint_places) && m_road_unchanged_time >= DELAY)
     {
@@ -1619,6 +1624,7 @@ bool TerrainObjectManager::UpdateTerrainObjects(float dt)
     Forests::StaticBillboardSet::updateAll(App::GetCameraManager()->GetCamera()->getDerivedDirection()); // Those of all together
 
     this->UpdateStaticBatches();
+    m_procedural_manager->updateFarRoads(App::GetCameraManager()->GetCamera()->getDerivedPosition());
     this->UpdateAnimatedObjects(dt);
     this->UpdateParticleEffectObjects();
 
@@ -1670,7 +1676,7 @@ static const Ogre::Vector3 STATIC_GEOMETRY_REGION_SIZE(200.f, 1000.f, 200.f);
 
 // Small regions are good nearby, as most of them are outside of the picture and the shadow maps. But hundreds of them are seen in the
 // distance. So all objects of a large block are in a second StaticGeometry with one region, for when the camera is far from the whole block.
-static const float STATIC_BLOCK_SIZE = 1600.f;
+const float TerrainObjectManager::STATIC_BLOCK_SIZE = 1600.f;
 static const float STATIC_BLOCK_FAR_DISTANCE = 1000.f; // From the edge of the block
 
 // StaticGeometry addresses regions -512..511 per axis around its origin (REGION_MIN_INDEX/REGION_MAX_INDEX in
@@ -1801,8 +1807,7 @@ std::string TerrainObjectManager::GetStaticGeometryIncompatibility(const Ogre::M
     return "";
 }
 
-// Regions outside of the scene cost nothing, see above
-static void SetInScene(Ogre::StaticGeometry* geom, bool is_in_scene)
+void TerrainObjectManager::SetInScene(Ogre::StaticGeometry* geom, bool is_in_scene)
 {
     Ogre::SceneNode* root = App::GetGfxScene()->GetSceneManager()->getRootSceneNode();
     for (auto const& region : geom->getRegions())
@@ -1843,32 +1848,47 @@ void TerrainObjectManager::BuildFarStaticBatch(StaticBatchKey const& key, Static
     if (std::get<0>(key) > 0 || batch.geom->getRegions().size() < 2)
         return; // Not drawn in the distance anyway, or already one region
 
+    batch.far_geom = CreateFarGeometry(batch.geom->getName() + "/far", batch.bounds, std::get<1>(key), [&batch](Ogre::StaticGeometry* geom)
+        {
+            for (auto const& member : batch.members)
+            {
+                AddToStaticGeometry(geom, member);
+            }
+        });
+}
+
+Ogre::StaticGeometry* TerrainObjectManager::CreateFarGeometry(std::string const& name, Ogre::AxisAlignedBox const& bounds, bool cast_shadows,
+    std::function<void(Ogre::StaticGeometry*)> const& add_entities)
+{
     Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
+    Ogre::StaticGeometry* geom = sm->createStaticGeometry(name);
     try
     {
-        const Ogre::Vector3 region_size = batch.bounds.getSize() * 1.1f + Ogre::Vector3(1.f);
-        batch.far_geom = sm->createStaticGeometry(batch.geom->getName() + "/far");
-        batch.far_geom->setOrigin(batch.bounds.getCenter() - region_size * 0.5f); // All members are inside of the first region
-        batch.far_geom->setRegionDimensions(region_size);
-        batch.far_geom->setCastShadows(std::get<1>(key));
-        for (auto const& member : batch.members)
-        {
-            AddToStaticGeometry(batch.far_geom, member);
-        }
-        batch.far_geom->build();
-        SetInScene(batch.far_geom, false);
+        const Ogre::Vector3 region_size = bounds.getSize() * 1.1f + Ogre::Vector3(1.f);
+        geom->setOrigin(bounds.getCenter() - region_size * 0.5f); // All members are inside of the first region
+        geom->setRegionDimensions(region_size);
+        geom->setCastShadows(cast_shadows);
+        add_entities(geom);
+        geom->build();
+        SetInScene(geom, false);
+        return geom;
     }
     catch (Ogre::Exception& e)
     {
-        LOG(fmt::format("[RoR|Terrain] Static terrain objects: '{}' has no version for the distance. {}", batch.geom->getName(), e.getDescription()));
-        sm->destroyStaticGeometry(batch.far_geom);
-        batch.far_geom = nullptr;
+        LOG(fmt::format("[RoR|Terrain] '{}': no version for the distance. {}", name, e.getDescription()));
+        sm->destroyStaticGeometry(geom);
+        return nullptr;
     }
+}
+
+bool TerrainObjectManager::IsBlockFar(Ogre::AxisAlignedBox const& bounds, Ogre::Vector3 const& camera_position, bool was_far)
+{
+    const float HYSTERESIS = 50.f; // Meters
+    return bounds.distance(camera_position) > STATIC_BLOCK_FAR_DISTANCE + (was_far ? -HYSTERESIS : HYSTERESIS);
 }
 
 void TerrainObjectManager::UpdateStaticBatches()
 {
-    const float HYSTERESIS = 50.f; // Meters
     const Ogre::Vector3 position = App::GetCameraManager()->GetCamera()->getDerivedPosition();
     for (auto& entry : m_static_batches)
     {
@@ -1876,8 +1896,7 @@ void TerrainObjectManager::UpdateStaticBatches()
         if (batch.far_geom == nullptr)
             continue;
 
-        const float distance = batch.bounds.distance(position);
-        const bool is_far = distance > STATIC_BLOCK_FAR_DISTANCE + (batch.is_far ? -HYSTERESIS : HYSTERESIS);
+        const bool is_far = IsBlockFar(batch.bounds, position, batch.is_far);
         if (is_far != batch.is_far)
         {
             batch.is_far = is_far;
@@ -1968,6 +1987,7 @@ void TerrainObjectManager::QueueStaticObjects(Ogre::Camera* camera, Ogre::Render
 {
     Ogre::VisibleObjectsBoundsInfo bounds;
     m_procedural_manager->getGroupingSceneNode()->_findVisibleObjects(camera, queue, &bounds, true, false, false);
+    m_procedural_manager->queueFarRoads(camera, queue);
     for (TerrainEditorObjectPtr const& object : m_editor_objects)
     {
         if (object->static_object_node != nullptr)

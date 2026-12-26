@@ -226,6 +226,14 @@ protected:
     typedef std::tuple<int, bool, std::string, int, int> StaticBatchKey;
     void           RebuildStaticBatch(StaticBatch& batch);
     void           BuildFarStaticBatch(StaticBatchKey const& key, StaticBatch& batch);
+public:
+    /// One region with everything inside of `bounds`, not in the scene yet. Null if OGRE refused it
+    static Ogre::StaticGeometry* CreateFarGeometry(std::string const& name, Ogre::AxisAlignedBox const& bounds, bool cast_shadows,
+        std::function<void(Ogre::StaticGeometry*)> const& add_entities);
+    static void    SetInScene(Ogre::StaticGeometry* geom, bool is_in_scene); //!< Outside, it costs nothing. Hiding it isn't enough
+    static bool    IsBlockFar(Ogre::AxisAlignedBox const& bounds, Ogre::Vector3 const& camera_position, bool was_far);
+    static const float STATIC_BLOCK_SIZE;
+private:
     static void    AddToStaticGeometry(Ogre::StaticGeometry* geom, StaticMember const& member);
     static void    ReturnToScene(StaticMember const& member);
     void           UpdateStaticBatches();

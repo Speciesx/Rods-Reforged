@@ -804,6 +804,7 @@ void RoR::Terrain::loadTerrainObjects()
     this->getProceduralManager()->updateJunctions(); // Roads may join others which are loaded later
     m_object_manager->ClearRoads();
     m_object_manager->BakeStaticObjects(); // gfx_static_objects
+    this->getProceduralManager()->buildFarRoads();
 }
 
 void RoR::Terrain::initTerrainCollisions()

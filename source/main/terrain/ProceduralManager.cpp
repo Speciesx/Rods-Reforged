@@ -23,13 +23,18 @@
 
 #include "Application.h"
 #include "GameContext.h"
+#include "GfxScene.h"
 #include "LevelCrossing.h"
 #include "ProceduralJunction.h"
 #include "ProceduralRoad.h"
+#include "RTSSManager.h"
 #include "Terrain.h"
+#include "TerrainObjectManager.h"
+#include "WetSurface.h"
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 using namespace Ogre;
 using namespace RoR;
@@ -76,6 +81,150 @@ ProceduralManager::ProceduralManager(Ogre::SceneNode* groupingSceneNode)
 ProceduralManager::~ProceduralManager()
 {
     this->removeAllObjects();
+    for (auto const& entry : m_road_materials)
+    {
+        MaterialManager::getSingleton().remove(entry.second);
+    }
+}
+
+MaterialPtr ProceduralManager::getRoadMaterial(MaterialPtr const& original, bool is_marking)
+{
+    MaterialPtr& material = m_road_materials[original->getGroup() + "/" + original->getName() + (is_marking ? "/marking" : "")];
+    if (!material)
+    {
+        // Not shared between terrains, the shaders depend on their settings
+        static int counter = 0;
+        material = RTSSManager::CloneMaterial(*original, fmt::format("RoadSystem-Material-{}", counter++));
+        // The road is just a few cm above the ground: from an airplane, the depth buffer can't tell them apart. Markings are always in
+        // front of the tarmac.
+        for (Technique* technique : material->getTechniques())
+        {
+            for (Pass* pass : technique->getPasses())
+            {
+                pass->setDepthBias(pass->getDepthBiasConstant() + (is_marking ? 3.f : 1.f), pass->getDepthBiasSlopeScale() + (is_marking ? 4.f : 2.f));
+            }
+        }
+        App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(material);
+        WetSurface::Enable(material);
+    }
+    return material;
+}
+
+void ProceduralManager::buildFarRoads()
+{
+    if (!App::gfx_static_objects->getBool() || m_far_revision == m_revision)
+        return;
+    m_far_revision = m_revision;
+
+    std::set<ProceduralRoad*> known_roads;
+    for (auto const& entry : m_far_blocks)
+    {
+        for (ProceduralRoadPtr const& road : entry.second.roads) { known_roads.insert(road.GetRef()); }
+    }
+
+    std::map<FarBlockKey, std::vector<ProceduralRoadPtr>> new_roads;
+    for (ProceduralObjectPtr const& object : pObjects)
+    {
+        if (!object->road || object->road->getEntity() == nullptr || known_roads.count(object->road.GetRef()) > 0)
+            continue;
+
+        const AxisAlignedBox& bounds = object->road->getMesh()->getBounds();
+        const float BLOCK_SIZE = TerrainObjectManager::STATIC_BLOCK_SIZE;
+        if (!bounds.isFinite() || std::max(bounds.getSize().x, bounds.getSize().z) > BLOCK_SIZE)
+            continue; // The block would almost never be far away
+
+        const Vector3 centre = bounds.getCenter();
+        new_roads[FarBlockKey(Math::IFloor(centre.x / BLOCK_SIZE), Math::IFloor(centre.z / BLOCK_SIZE))].push_back(object->road);
+    }
+
+    for (auto& entry : new_roads)
+    {
+        std::vector<ProceduralRoadPtr>& roads = entry.second;
+        auto found = m_far_blocks.find(entry.first);
+        if (found != m_far_blocks.end())
+        {
+            clearFarBlock(found->second);
+            roads.insert(roads.end(), found->second.roads.begin(), found->second.roads.end());
+            m_far_blocks.erase(found);
+        }
+        if (roads.size() < 2)
+            continue; // Nothing to put together
+
+        FarBlock block;
+        block.roads = roads;
+        for (ProceduralRoadPtr const& road : roads) { block.bounds.merge(road->getMesh()->getBounds()); }
+        const std::string name = fmt::format("FarRoads/{}/{}/{}", static_cast<void*>(this), entry.first.first, entry.first.second);
+        block.geometry = TerrainObjectManager::CreateFarGeometry(name, block.bounds, /*cast_shadows:*/true, [&roads](StaticGeometry* geometry)
+            {
+                for (ProceduralRoadPtr const& road : roads) { geometry->addEntity(road->getEntity(), Vector3::ZERO); }
+            });
+        if (block.geometry != nullptr)
+        {
+            m_far_blocks[entry.first] = block;
+        }
+    }
+    LOG(fmt::format("[RoR|ProceduralManager] {} roads, far ones are drawn in {} blocks", pObjects.size(), m_far_blocks.size()));
+}
+
+void ProceduralManager::updateFarRoads(Vector3 const& camera_position)
+{
+    for (auto& entry : m_far_blocks)
+    {
+        FarBlock& block = entry.second;
+        const bool is_far = TerrainObjectManager::IsBlockFar(block.bounds, camera_position, block.is_far);
+        if (is_far != block.is_far)
+        {
+            block.is_far = is_far;
+            TerrainObjectManager::SetInScene(block.geometry, is_far);
+            for (ProceduralRoadPtr const& road : block.roads) { road->setInScene(!is_far); }
+        }
+    }
+}
+
+void ProceduralManager::clearFarBlock(FarBlock& block)
+{
+    for (ProceduralRoadPtr const& road : block.roads) { road->setInScene(true); }
+    App::GetGfxScene()->GetSceneManager()->destroyStaticGeometry(block.geometry);
+    block.geometry = nullptr;
+}
+
+void ProceduralManager::clearFarRoads()
+{
+    for (auto& entry : m_far_blocks) { clearFarBlock(entry.second); }
+    m_far_blocks.clear();
+    m_far_revision = -1;
+}
+
+void ProceduralManager::removeFromFarBlock(ProceduralRoadPtr const& road)
+{
+    for (auto it = m_far_blocks.begin(); it != m_far_blocks.end(); ++it)
+    {
+        std::vector<ProceduralRoadPtr> const& roads = it->second.roads;
+        if (std::find(roads.begin(), roads.end(), road) != roads.end())
+        {
+            clearFarBlock(it->second);
+            m_far_blocks.erase(it);
+            return;
+        }
+    }
+}
+
+void ProceduralManager::queueFarRoads(Camera* camera, RenderQueue* queue)
+{
+    VisibleObjectsBoundsInfo bounds;
+    for (auto const& entry : m_far_blocks)
+    {
+        if (!entry.second.is_far)
+            continue; // The roads are in the scene
+
+        for (auto const& region : entry.second.geometry->getRegions())
+        {
+            if (camera->isVisible(region.second->getWorldBoundingBox(true)))
+            {
+                queue->processVisibleObject(region.second, camera, false, &bounds);
+            }
+        }
+    }
 }
 
 ProceduralObjectPtr ProceduralManager::getObject(int pos)
@@ -105,6 +254,7 @@ void ProceduralManager::deleteObjectMesh(ProceduralObjectPtr po)
     if (po->road)
     {
         // loaded already, delete (unreference) old object
+        this->removeFromFarBlock(po->road);
         po->road = ProceduralRoadPtr();
     }
 }
@@ -115,6 +265,10 @@ void ProceduralManager::removeObject(ProceduralObjectPtr po)
     {
         if (pObjects[i] == po)
         {
+            if (po->road)
+            {
+                this->removeFromFarBlock(po->road);
+            }
             pObjects.erase(pObjects.begin() + i);
             m_revision++;
         }

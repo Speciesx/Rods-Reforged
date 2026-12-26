@@ -28,6 +28,7 @@
 #include "RailTrack.h"
 
 #include <array>
+#include <map>
 
 namespace RoR {
 
@@ -236,7 +237,32 @@ public:
     /// Scene node under which all road meshes are attached
     Ogre::SceneNode* getGroupingSceneNode() { return pGroupingSceneNode; }
 
+    /// A copy for roads. All roads share it: OGRE draws faster when the material stays the same, and `updateFarRoads()` relies on it
+    Ogre::MaterialPtr getRoadMaterial(Ogre::MaterialPtr const& original, bool is_marking);
+
+    /// Far away, all roads and railways of a large block of the map are drawn together, as maps have hundreds of them. Nearby they stay
+    /// on their own: each one gets the light of the lamps around it, and most of them aren't in the picture.
+    void buildFarRoads(); //!< For roads which are new or changed. Opt-in with `gfx_static_objects`
+    void updateFarRoads(Ogre::Vector3 const& camera_position); //!< Shows either the roads or the block
+    void clearFarRoads();
+    void queueFarRoads(Ogre::Camera* camera, Ogre::RenderQueue* queue);
+
 private:
+
+    struct FarBlock
+    {
+        std::vector<ProceduralRoadPtr> roads;
+        Ogre::AxisAlignedBox           bounds;
+        Ogre::StaticGeometry*          geometry = nullptr;
+        bool                           is_far = false; //!< What is shown now
+    };
+    typedef std::pair<int, int> FarBlockKey;
+    static void clearFarBlock(FarBlock& block);
+    void removeFromFarBlock(ProceduralRoadPtr const& road); //!< Before it's changed or deleted: the whole block goes back to single roads
+
+    std::map<FarBlockKey, FarBlock> m_far_blocks;
+    int m_far_revision = -1; //!< Of the roads which `buildFarRoads()` knows
+    std::map<std::string, Ogre::MaterialPtr> m_road_materials;
 
     void collectRailTracks();
     void buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions);

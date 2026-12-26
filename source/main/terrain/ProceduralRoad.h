@@ -118,6 +118,8 @@ public:
     void addCollisionQuad(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, Ogre::Vector3 p4, std::string const& gm_name, bool flip = false);
     void finish(Ogre::SceneNode* snode, const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
     Ogre::MeshPtr const& getMesh() const { return msh; } //!< In world coordinates; null before `finish()`
+    Ogre::Entity* getEntity() const { return m_entity; } //!< Null before `finish()`
+    void setInScene(bool is_in_scene); //!< False while something else is drawn in its place. Its signs stay
     void setCollisionEnabled(bool v) { collision = v; } //!< Must be set before any quads are added. Default: true.
 
     static const unsigned int MAX_VERTEX = 50000;
@@ -151,7 +153,7 @@ private:
     void addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut);
     void addMouthMarkings(ProceduralMouth const& mouth, unsigned int parts);
     void createMesh(const std::string& materialName = ""); //!< If materialName is empty, the default material will be used.
-    void createMaterials(); //!< Clones the submesh materials and enables RTSS on them.
+    void createMaterials(); //!< See `ProceduralManager::getRoadMaterial()`
 
     struct CoVertice_t
     {
@@ -181,6 +183,7 @@ private:
     std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> m_crossing_signs; //!< Position, direction
     Ogre::Quaternion lastrot;
     Ogre::SceneNode* snode = nullptr;
+    Ogre::Entity* m_entity = nullptr;
     Ogre::Vector3 lastpos;
     bool first = true;
     float lastbheight = 0.f;
