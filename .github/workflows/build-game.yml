@@ -15,7 +15,7 @@ jobs:
       - name: Cache conan
         uses: actions/cache@v6
         with:
-          key: conan-ubuntu-${{ hashFiles('conanfile.py') }}
+          key: conan-ubuntu-${{ hashFiles('conanfile.py', 'tools/conan/**') }}
           path: ~/.conan2/
 
       - name: Install dependencies
@@ -25,11 +25,15 @@ jobs:
           sudo apt-get -y install \
                   pkg-config \
                   ninja-build \
-                  nvidia-cg-toolkit \
                   libfreetype6-dev \
                   libfreeimage-dev \
                   libzzip-dev \
-                  libois-dev \
+                  libasound2-dev \
+                  libcurl4-openssl-dev \
+                  libssl-dev \
+                  libwayland-dev \
+                  libxkbcommon-dev \
+                  python-is-python3 \
                   libgl1-mesa-dev \
                   libglu1-mesa-dev \
                   libx11-dev \
@@ -87,7 +91,8 @@ jobs:
           echo "tools.system.package_manager:mode = install" > ~/.conan2/global.conf
           echo "tools.system.package_manager:sudo = True" >> ~/.conan2/global.conf
           conan remote add rigs-of-rods-deps https://nexus.anotherfoxguy.com/repository/rigs-of-rods/ -f
-          cmake . -GNinja -DCMAKE_BUILD_TYPE=Release -Bbuild -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=cmake/conan_provider.cmake -DCMAKE_INSTALL_PREFIX=redist -DCREATE_CONTENT_FOLDER=ON
+          conan remote add reforged tools/conan -f
+          cmake . -GNinja -DCMAKE_BUILD_TYPE=Release -Bbuild -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=cmake/conan_provider.cmake -DROR_DEPENDENCY_DIR=build/conan/dependencies -DCMAKE_INSTALL_PREFIX=redist -DCREATE_CONTENT_FOLDER=ON
         shell: bash
 
       - name: Build
@@ -139,7 +144,7 @@ jobs:
       - name: Cache conan packages
         uses: actions/cache@v6
         with:
-          key: conan-windows-${{ hashFiles('conanfile.py') }}
+          key: conan-windows-${{ hashFiles('conanfile.py', 'tools/conan/**') }}
           path: ~/.conan2
 
       - name: Enable Developer Command Prompt
@@ -148,7 +153,8 @@ jobs:
       - name: Configure
         run: |
           conan remote add rigs-of-rods-deps https://nexus.anotherfoxguy.com/repository/rigs-of-rods/ -f
-          cmake . -GNinja -DCMAKE_BUILD_TYPE=Release -Bbuild -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=cmake/conan_provider.cmake -DCMAKE_INSTALL_PREFIX=redist -DCREATE_CONTENT_FOLDER=ON
+          conan remote add reforged tools/conan -f
+          cmake . -GNinja -DCMAKE_BUILD_TYPE=Release -Bbuild -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=cmake/conan_provider.cmake -DROR_DEPENDENCY_DIR=build/conan/dependencies -DCMAKE_INSTALL_PREFIX=redist -DCREATE_CONTENT_FOLDER=ON
         shell: cmd
 
       - name: Build

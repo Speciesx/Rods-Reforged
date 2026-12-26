@@ -1,42 +1,28 @@
 import os
 from conan import ConanFile
-from conan.tools.cmake import CMakeToolchain, CMakeDeps
+from conan.tools.cmake import CMakeConfigDeps, CMakeToolchain
 from conan.tools.files import copy
 
 class RoR(ConanFile):
     name = "Rigs of Rods"
     settings = "os", "compiler", "build_type", "arch"
-    default_options = {
-        "ogre3d*:nodeless_positioning": "True",
-        "ogre3d*:resourcemanager_strict": "off",
-        "ogre3d*:profiling": "True"
-    }
 
     def layout(self):
         self.folders.generators = os.path.join(self.folders.build, "generators")
 
     def requirements(self):
-        self.requires("angelscript/2.38.0")
+        # A commit of the ror-dependencies repository, see 'tools/conan/recipes/ror-dependencies/config.yml'
+        self.requires("ror-dependencies/550cef3b665a9d9f915f82c74db5a86c9a85da1f")
         self.requires("discord-rpc/3.4.0@anotherfoxguy/stable")
-        self.requires("libcurl/8.2.1")
-        self.requires("fmt/12.2.0")
-        self.requires("mygui/3.5.4@anotherfoxguy/stable")
-        self.requires("ogre3d/14.1.2@anotherfoxguy/stable", force=True)
-        self.requires("openal-soft/1.24.3")
-        self.requires("openssl/3.6.3", force=True)
-        self.requires("rapidjson/cci.20211112", force=True)
-        self.requires("socketw/3.11.0@anotherfoxguy/stable")
-
-        self.requires("libalsa/1.2.13", override=True)
 
     def generate(self):
-        tc = CMakeToolchain(self)
-        tc.generate()
-        deps = CMakeDeps(self)
+        CMakeToolchain(self).generate()
+        deps = CMakeConfigDeps(self)
+        deps.set_property("rapidjson", "cmake_find_mode", "none")  # For discord-rpc only, the game uses the one of ror-dependencies
         deps.generate()
-        if self.settings.os == "Windows" and self.settings.build_type == "Release":
-            deps.configuration = "RelWithDebInfo"
-            deps.generate()
+
+        # Point ROR_DEPENDENCY_DIR to this folder
+        copy(self, "*", self.dependencies["ror-dependencies"].package_folder, os.path.join(self.build_folder, "dependencies"))
 
         for dep in self.dependencies.values():
             for f in dep.cpp_info.bindirs:

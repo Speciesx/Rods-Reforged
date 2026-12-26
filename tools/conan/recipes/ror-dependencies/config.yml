@@ -1,0 +1,4 @@
+# The version is the commit of https://github.com/Speciesx/ror-dependencies. `conanfile.py` of the game requires the same one.
+versions:
+  "550cef3b665a9d9f915f82c74db5a86c9a85da1f":
+    folder: all
