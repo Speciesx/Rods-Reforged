@@ -24,20 +24,13 @@
 // HLSL
 #include "HLSL_SM4Support.hlsl"
 
-#if OGRE_HLSL >= 4 && defined(OGRE_FRAGMENT_SHADER) && defined(USE_OGRE_FROM_FUTURE)
-// #define float min16float - redefining float itself overwrites RTSS cbuffer parts
-#define vec2 min16float2
-#define vec3 min16float3
-#define vec4 min16float4
-#define mat3 min16float3x3
-#define mat4 min16float4x4
-#else
+// RoR: always full precision. OGRE uses min16float for fragment shaders here, and 11 bits are only enough for whole
+// texels of a texture with 2048x2048: shadows were made of squares.
 #define vec2 float2
 #define vec3 float3
 #define vec4 float4
 #define mat3 float3x3
 #define mat4 float4x4
-#endif
 
 #define float32_t float
 #define f32vec2 float2

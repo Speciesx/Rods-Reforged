@@ -4,7 +4,8 @@
 
 // @public-api
 
-#if defined(OGRE_FRAGMENT_SHADER) && (defined(OGRE_GLSLES) || defined(VULKAN))
+// RoR: full precision with Vulkan, see 'OgreUnifiedShader.h'. It's the default there and needs no 'highp'
+#if defined(OGRE_FRAGMENT_SHADER) && defined(OGRE_GLSLES)
 // define default precisions for ES fragement shaders
 precision mediump float;
 
@@ -16,7 +17,7 @@ precision lowp sampler3D;
 #endif
 
 // GL_EXT_shader_explicit_arithmetic_types polyfill
-#if defined(VULKAN) || defined(OGRE_GLSLES) && (!defined(OGRE_FRAGMENT_SHADER) || __VERSION__ > 100)
+#if defined(OGRE_GLSLES) && (!defined(OGRE_FRAGMENT_SHADER) || __VERSION__ > 100)
 #define float32_t highp float
 #define f32vec2 highp vec2
 #define f32vec3 highp vec3
