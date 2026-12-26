@@ -981,14 +981,14 @@ void BatchedGeometry::SubBatch::addSelfToRenderQueue(RenderQueueGroup *rqg)
    //Update material technique based on camera distance
    const unsigned short lodIndex = m_ptrMaterial->getLodIndex(
       m_pParentGeom->m_fMinDistanceSquared * m_pParentGeom->m_fMinDistanceSquared);
-   m_pBestTechnique = m_ptrMaterial->getBestTechnique(lodIndex);
+   m_pBestTechnique = m_ptrMaterial->getBestTechnique(lodIndex, this);
    if (!m_pBestTechnique)
    {
       // No supported technique: the material is not (or no longer) loaded - BatchPage assigns cloned
       // materials without loading them, and e.g. the Hydrax underwater compositor renders the scene again
       // while diving. OGRE's render queue does not accept a null technique (crash in addRenderable()).
       m_ptrMaterial->load();
-      m_pBestTechnique = m_ptrMaterial->getBestTechnique(lodIndex);
+      m_pBestTechnique = m_ptrMaterial->getBestTechnique(lodIndex, this);
       if (!m_pBestTechnique)
          return; // nothing this render system can draw - skip the batch instead of crashing
    }

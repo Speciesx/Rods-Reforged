@@ -118,59 +118,63 @@ namespace Hydrax
 		Ogre::Real mShift = 0;
 	};
 
-	/// RoR: draws entities with the depth material. Only those in the picture get it: going through all entities of the map twice
-	/// and finding each material by its name took longer than drawing.
-	class RttManager::DepthMaterials : public Ogre::SceneManager::Listener
+	/// RoR: draws solid objects with the depth material. The render queue asks for each one which is in the picture: going through
+	/// all entities of the map before took longer than drawing. Others (trees, particles) have their own shaders for their shape.
+	class RttManager::DepthMaterials : public Ogre::RenderQueue::RenderableListener, public Ogre::MaterialManager::Listener
 	{
 	public:
 		void begin(Hydrax* h, Ogre::Viewport* viewport)
 		{
 			mHydrax = h;
-			mViewport = viewport;
-			mHydrax->getSceneManager()->addListener(this);
+			mScheme = viewport->getMaterialScheme();
+			const Ogre::MaterialPtr Material = h->getMaterialManager()->getMaterial(MaterialManager::MAT_DEPTH);
+			Material->load();
+			mTechnique = Material->getTechnique(0);
+			mWater = h->getMesh()->getEntity()->getSubEntity(0); // Has its own material if it's in this picture at all
+			mHydrax->getSceneManager()->getRenderQueue()->setRenderableListener(this);
+			Ogre::MaterialManager::getSingleton().addListener(this, mScheme);
 		}
 		void end()
 		{
-			for (auto const& pair : mReplaced)
-			{
-				pair.first->setMaterial(pair.second);
-			}
-			mReplaced.clear();
-			mHydrax->getSceneManager()->removeListener(this);
+			mHydrax->getSceneManager()->getRenderQueue()->setRenderableListener(nullptr);
+			Ogre::MaterialManager::getSingleton().removeListener(this, mScheme);
 		}
 
-		/// All positions are up to date now
-		void preFindVisibleObjects(Ogre::SceneManager* source, Ogre::SceneManager::IlluminationRenderStage irs, Ogre::Viewport* v) override
+		// Ogre::RenderQueue::RenderableListener
+		bool renderableQueued(Ogre::Renderable* rend, Ogre::uint8 groupID, Ogre::ushort priority, Ogre::Technique** ppTech, Ogre::RenderQueue* pQueue) override
 		{
-			if (v != mViewport || !mReplaced.empty())
-				return;
-
-			const Ogre::Camera* camera = mHydrax->getCamera();
-			const Ogre::MaterialPtr material = mHydrax->getMaterialManager()->getMaterial(MaterialManager::MAT_DEPTH);
-			const Ogre::Entity* water = mHydrax->getMesh()->getEntity(); // Has its own material if it's in this picture at all
-			for (auto const& it : source->getMovableObjects("Entity"))
+			if (_isSolidObject(rend))
 			{
-				Ogre::Entity* entity = static_cast<Ogre::Entity*>(it.second);
-				if (entity == water || !entity->getVisible() || (entity->getVisibilityFlags() & mViewport->getVisibilityMask()) == 0)
-					continue;
-
-				// Like the scene manager: a node is drawn with everything attached to it
-				const Ogre::SceneNode* node = entity->getParentSceneNode();
-				if (node == nullptr || !camera->isVisible(node->_getWorldAABB()))
-					continue;
-
-				for (Ogre::SubEntity* subentity : entity->getSubEntities())
-				{
-					mReplaced.push_back(std::make_pair(subentity, subentity->getMaterial()));
-					subentity->setMaterial(material);
-				}
+				*ppTech = mTechnique;
 			}
+			return true;
+		}
+
+		// Ogre::MaterialManager::Listener
+		/// Before that. Without an answer, the shader generator would create shaders for the usual look, which are never used.
+		Ogre::Technique* handleSchemeNotFound(unsigned short schemeIndex, const Ogre::String& schemeName, Ogre::Material* originalMaterial,
+			unsigned short lodIndex, const Ogre::Renderable* rend) override
+		{
+			// Batched objects look for their technique without telling who they are, only they do
+			if (rend != nullptr && !_isSolidObject(rend))
+				return nullptr;
+
+			// The render queue only prepared it. OGRE wouldn't compile it again once the shader generator has changed it for the picture
+			originalMaterial->load();
+			return mTechnique;
 		}
 
 	private:
+		bool _isSolidObject(const Ogre::Renderable* rend) const
+		{
+			return rend != mWater
+				&& (dynamic_cast<const Ogre::SubEntity*>(rend) != nullptr || dynamic_cast<const Ogre::StaticGeometry::GeometryBucket*>(rend) != nullptr);
+		}
+
 		Hydrax* mHydrax = nullptr;
-		Ogre::Viewport* mViewport = nullptr;
-		std::vector<std::pair<Ogre::SubEntity*, Ogre::MaterialPtr>> mReplaced;
+		Ogre::String mScheme;
+		Ogre::Technique* mTechnique = nullptr;
+		const Ogre::Renderable* mWater = nullptr;
 	};
 
 	RttManager::RttManager(Hydrax *h)
@@ -589,9 +593,15 @@ namespace Hydrax
 		const Ogre::Real MinPixels = MIN_SIZE * RT->getHeight();
 
 		// Only counts for cameras which ask for it, so the picture itself keeps everything
-		for (auto const& it : mRttManager->mHydrax->getSceneManager()->getMovableObjects("Entity"))
+		auto const& Entities = mRttManager->mHydrax->getSceneManager()->getMovableObjects("Entity");
+		if (Entities.size() != mNumEntities || MinPixels != mMinPixels) // Each frame would take long, maps have thousands
 		{
-			it.second->setRenderingMinPixelSize(MinPixels);
+			for (auto const& it : Entities)
+			{
+				it.second->setRenderingMinPixelSize(MinPixels);
+			}
+			mNumEntities = Entities.size();
+			mMinPixels = MinPixels;
 		}
 		mRttManager->mHydrax->getCamera()->setUseMinPixelSize(true);
 	}

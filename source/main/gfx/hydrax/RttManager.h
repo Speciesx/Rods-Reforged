@@ -297,6 +297,8 @@ namespace Hydrax
 
 			/// RoR: Let OGRE leave out what would be tiny in the reflection
 			void _skipSmallEntities(Ogre::RenderTarget* RT);
+			size_t mNumEntities = 0;     ///< Which know the size
+			Ogre::Real mMinPixels = 0.0f;
 
 			void preRenderTargetUpdate(const Ogre::RenderTargetEvent& evt) override;
 			void postRenderTargetUpdate(const Ogre::RenderTargetEvent& evt) override;
