@@ -386,6 +386,11 @@ void ActorManager::LoadOdometerFile()
             rec.total_m = j_rec["total_m"].GetDouble();
         if (j_rec.HasMember("trip_m") && j_rec["trip_m"].IsNumber())
             rec.trip_m = j_rec["trip_m"].GetDouble();
+        // Older versions could store the invalid speed of an exploded vehicle
+        if (!IsFiniteFloat(static_cast<float>(rec.total_m)))
+            rec.total_m = 0.0;
+        if (!IsFiniteFloat(static_cast<float>(rec.trip_m)))
+            rec.trip_m = 0.0;
         m_odometers[itor->name.GetString()] = rec;
     }
 }

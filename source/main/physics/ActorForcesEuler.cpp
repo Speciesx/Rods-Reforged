@@ -575,7 +575,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
     // calculate driven distance
     // a physics step adds only about 1 cm at 72 km/h: count in double, see `m_odometer_total`
-    const double distance_driven = fabs(ar_wheel_speed * PHYSICS_DT);
+    // An exploded vehicle has no valid speed. It must not get into the sum, which is kept across sessions.
+    const double distance_driven = IsFiniteFloat(ar_wheel_speed) ? fabs(ar_wheel_speed * PHYSICS_DT) : 0.0;
     m_odometer_total += distance_driven;
     if (m_odometer_reset_request.exchange(false))
         m_odometer_user = 0.0;
