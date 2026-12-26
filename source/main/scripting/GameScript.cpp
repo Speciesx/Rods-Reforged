@@ -1487,11 +1487,11 @@ class ScriptRayQueryListener : public Ogre::RaySceneQueryListener
 {
 public:
     Ogre::Ray ray;
-    std::vector<Ogre::MovableObject*> results_array;
+    std::vector<std::pair<Ogre::Real, Ogre::MovableObject*>> results;
 
     bool queryResult(MovableObject* obj, Real distance) override
     {
-        results_array.push_back(obj);
+        results.push_back(std::make_pair(distance, obj));
         return true; // Continue query
     }
 
@@ -1514,7 +1514,14 @@ CScriptArray* GameScript::getMousePointedMovableObjects()
     ScriptRayQueryListener qlis;
     qlis.ray = ray;
     query.execute(&qlis);
-    return VectorToScriptArray(qlis.results_array, "Ogre::MovableObject@");
+    App::GetGameContext()->GetTerrain()->getObjectManager()->FindBatchedObjects(ray, qlis.results);
+    std::sort(qlis.results.begin(), qlis.results.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+    std::vector<Ogre::MovableObject*> results_array;
+    for (auto const& result : qlis.results)
+    {
+        results_array.push_back(result.second);
+    }
+    return VectorToScriptArray(results_array, "Ogre::MovableObject@");
 }
 
 Ogre::SceneManager* GameScript::getSceneManager()

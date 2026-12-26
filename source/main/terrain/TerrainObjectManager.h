@@ -117,6 +117,7 @@ public:
     void           RefreshRailTracks();  //!< Tells the roads where they run across rails; call `ProceduralManager::updateJunctions()` afterwards
     void           ClearRoads();         //!< Leaves out grass and trees of the .tobj files where procedural roads and buildings are
     void           BakeStaticObjects();                     //!< Batches the plain .tobj meshes into StaticGeometry (gfx_static_objects)
+    void           FindBatchedObjects(Ogre::Ray const& ray, std::vector<std::pair<Ogre::Real, Ogre::MovableObject*>>& results); //!< Scene queries don't see them. With their distance
     void           UnbakeObject(TerrainEditorObject* obj);  //!< Takes an object out of its batch (it is being moved/destroyed)
 
     void ProcessTree(
@@ -208,17 +209,25 @@ protected:
 
 
     // StaticGeometry batches of plain terrain objects, one per (rendering distance, casts shadows, mesh LOD strategy) and block of the map
+    struct StaticMember
+    {
+        TerrainEditorObject* object;
+        Ogre::Entity*        entity;
+        Ogre::SceneNode*     parent_node; //!< Where the node of the object goes when it leaves the batch
+    };
     struct StaticBatch
     {
         Ogre::StaticGeometry* geom = nullptr;
         Ogre::StaticGeometry* far_geom = nullptr; //!< The same objects as one single region, shown in place of `geom` from far away. Null if it wouldn't help
         Ogre::AxisAlignedBox  bounds;             //!< Of all members
         bool                  is_far = false;     //!< What is shown now
-        std::vector<std::pair<TerrainEditorObject*, Ogre::Entity*>> members;
+        std::vector<StaticMember> members;
     };
     typedef std::tuple<int, bool, std::string, int, int> StaticBatchKey;
     void           RebuildStaticBatch(StaticBatch& batch);
     void           BuildFarStaticBatch(StaticBatchKey const& key, StaticBatch& batch);
+    static void    AddToStaticGeometry(Ogre::StaticGeometry* geom, StaticMember const& member);
+    static void    ReturnToScene(StaticMember const& member);
     void           UpdateStaticBatches();
     static std::string GetStaticGeometryIncompatibility(const Ogre::MeshPtr& mesh); //!< Why StaticGeometry can't render it unchanged; empty if it can
     std::map<StaticBatchKey, StaticBatch> m_static_batches;
