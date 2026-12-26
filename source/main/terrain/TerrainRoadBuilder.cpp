@@ -2642,16 +2642,8 @@ std::vector<WorldRailEnd> TerrainRoadBuilder::FindEndsInObject(TerrainEditorObje
     auto found = m_ends_in_meshes.find(key);
     if (found == m_ends_in_meshes.end())
     {
-        size_t num_vertices = 0, num_indices = 0;
-        Vector3* vertices = nullptr;
-        unsigned* indices = nullptr;
-        App::GetGameContext()->GetTerrain()->GetCollisions()->getMeshInformation(mesh.get(), num_vertices, vertices, num_indices, indices, Vector3::ZERO, upright, scale);
-        std::vector<Vector3> triangles;
-        triangles.reserve(num_indices);
-        for (size_t i = 0; i < num_indices; i++) { triangles.push_back(vertices[indices[i]]); }
-        delete[] vertices;
-        delete[] indices;
-        found = m_ends_in_meshes.emplace(key, FindRailEnds(triangles)).first;
+        TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+        found = m_ends_in_meshes.emplace(key, FindRailEnds(objects->GetMeshTriangles(mesh, scale, object->mode_standard))).first;
         LOG(fmt::format("[RoR|TerrainEditor] '{}': {} ends of rails found", mesh->getName(), found->second.size()));
     }
 

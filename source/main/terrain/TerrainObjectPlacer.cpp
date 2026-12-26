@@ -421,6 +421,7 @@ struct TerrainObjectPlacer::Neighbour
     Vector3 corners[4];
     float   base; //!< Height of its lowest point above its origin
     float   distance; //!< From the mouse
+    bool    is_surface; //!< Has edges where others go on
 };
 
 static Outline GetOutline(std::array<Vector3, 4> const& corners)
@@ -567,7 +568,11 @@ std::vector<TerrainObjectPlacer::Neighbour> TerrainObjectPlacer::FindNeighbours(
         const float beside_x = std::max({ -x, x - length, 0.f }), beside_z = std::max({ -z, z - width, 0.f });
         neighbour.distance = std::sqrt(beside_x * beside_x + beside_z * beside_z);
         if (neighbour.distance < SEAM) { neighbour.distance = 0.f; }
-        if (neighbour.distance < range) { neighbours.push_back(neighbour); }
+        if (neighbour.distance < range)
+        {
+            neighbour.is_surface = this->GetSurfaceEdges(object) != nullptr;
+            neighbours.push_back(neighbour);
+        }
     }
 
     // Pointing at an object puts it there, for instance on a paved area: then only those count which stand on it, too
@@ -686,12 +691,23 @@ TerrainObjectPlacer::SnapTarget TerrainObjectPlacer::SnapObject(Vector3 const& c
     if (!this->GetGhostBox(placement, box, mode_standard)) // Its size isn't known
         return SnapTarget::NONE;
 
+    // The boxes of paved areas and road pieces contain their embankments; they dock where the surface ends
+    static const std::vector<SurfaceEdge> NO_EDGES;
+    ODefDocument* odef = App::GetGameContext()->GetTerrain()->getObjectManager()->FetchODef(placement.odef);
+    std::vector<SurfaceEdge> const& surface_edges = snap_to_objects ? this->GetSurfaceEdges(m_ghost_entity->getMesh(), odef->header.scale, mode_standard) : NO_EDGES;
+    if (!surface_edges.empty() && this->SnapToSurface(cursor, surface_edges, placement))
+        return SnapTarget::SURFACE;
+
     std::vector<Neighbour> neighbours;
     if (snap_to_objects)
     {
         const Outline outline = this->GetGhostOutline(placement);
         const float size = std::max(outline[0].distance(outline[1]), outline[1].distance(outline[2]));
         neighbours = this->FindNeighbours(cursor, size * 1.5f + RANGE, size * MIN_SIZE_SHARE);
+        if (!surface_edges.empty())
+        {
+            neighbours.erase(std::remove_if(neighbours.begin(), neighbours.end(), [](Neighbour const& neighbour) { return neighbour.is_surface; }), neighbours.end());
+        }
     }
 
     Edge road_edge, object_edge;
@@ -742,6 +758,134 @@ TerrainObjectPlacer::SnapTarget TerrainObjectPlacer::SnapObject(Vector3 const& c
         return SnapTarget::NONE;
     placement = at_object;
     return SnapTarget::OBJECT;
+}
+
+// ------------------------------------
+// Paved areas and road pieces
+
+/// Of a mesh which isn't turned
+static float GetFlatSize(Ogre::AxisAlignedBox const& mesh_box, bool mode_standard)
+{
+    const Vector3 size = mesh_box.getSize();
+    return std::max(size.x, mode_standard ? size.z : size.y);
+}
+
+std::vector<SurfaceEdge> const& TerrainObjectPlacer::GetSurfaceEdges(Ogre::MeshPtr const& mesh, Vector3 const& scale, bool mode_standard) const
+{
+    const std::string key = fmt::format("{} {} {} {} {}", mesh->getName(), scale.x, scale.y, scale.z, mode_standard);
+    auto found = m_edges_in_meshes.find(key);
+    if (found == m_edges_in_meshes.end())
+    {
+        // Reading a large model takes a moment, and only the size is needed to rule out most of them
+        Ogre::AxisAlignedBox upright;
+        Ogre::AxisAlignedBox box = mesh->getBounds();
+        if (box.isFinite())
+        {
+            box.scale(scale);
+            const Ogre::Quaternion orientation = TerrainObjectManager::CalcObjectOrientation(Vector3::ZERO, mode_standard);
+            for (Vector3 const& corner : box.getAllCorners()) { upright.merge(orientation * corner); }
+        }
+        std::vector<SurfaceEdge> edges;
+        if (upright.isFinite() && IsFlatPiece(upright.getMinimum(), upright.getMaximum()))
+        {
+            edges = FindSurfaceEdges(App::GetGameContext()->GetTerrain()->getObjectManager()->GetMeshTriangles(mesh, scale, mode_standard));
+            LOG(fmt::format("[RoR|TerrainEditor] '{}': {} edges to dock other pieces found", mesh->getName(), edges.size()));
+        }
+        found = m_edges_in_meshes.emplace(key, std::move(edges)).first;
+    }
+    return found->second;
+}
+
+std::vector<SurfaceEdge> const* TerrainObjectPlacer::GetSurfaceEdges(TerrainEditorObjectPtr const& object) const
+{
+    if (object->special_object_type != TObjSpecialObject::NONE || !object->mesh_box.isFinite()
+        || !object->static_object_node || object->static_object_node->numAttachedObjects() == 0)
+        return nullptr;
+
+    Ogre::MovableObject* attached = object->static_object_node->getAttachedObject(0);
+    if (attached->getMovableType() != Ogre::MOT_ENTITY)
+        return nullptr;
+
+    std::vector<SurfaceEdge> const& edges = this->GetSurfaceEdges(static_cast<Ogre::Entity*>(attached)->getMesh(), object->static_object_node->getScale(), object->mode_standard);
+    return edges.empty() ? nullptr : &edges;
+}
+
+std::vector<SurfaceEdge> TerrainObjectPlacer::FindSurfaceEdgesAround(Vector3 const& position, float range, TerrainEditorObject const* skipped) const
+{
+    std::vector<SurfaceEdge> result;
+    for (TerrainEditorObjectPtr const& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
+    {
+        if (object.GetRef() == skipped || !object->mesh_box.isFinite())
+            continue;
+        const float radius = std::max(object->mesh_box.getMinimum().length(), object->mesh_box.getMaximum().length()) * 2.f; // Of any corner
+        if (object->position.squaredDistance(position) > Ogre::Math::Sqr(radius + range))
+            continue;
+
+        std::vector<SurfaceEdge> const* edges = this->GetSurfaceEdges(object);
+        if (edges == nullptr)
+            continue;
+        const Ogre::Quaternion orientation = TerrainObjectManager::CalcObjectOrientation(object->rotation, true);
+        for (SurfaceEdge const& edge : *edges) { result.push_back({ object->position + orientation * edge.start, object->position + orientation * edge.end }); }
+    }
+    return result;
+}
+
+bool TerrainObjectPlacer::SnapToSurface(Vector3 const& cursor, std::vector<SurfaceEdge> const& own, Placement& placement) const
+{
+    static const float REACH = 0.35f, MIN_REACH = 2.f, MAX_REACH = 25.f; // Share of its size; meters
+    static const float MAX_HEIGHT = 20.f; // Level pieces go on where the ground doesn't
+
+    Ogre::AxisAlignedBox box;
+    bool mode_standard = false;
+    if (!this->GetGhostBox(placement, box, mode_standard))
+        return false;
+
+    const float size = GetFlatSize(box, mode_standard);
+    const auto known_side = m_dock_sides.find(placement.odef);
+    SurfaceDockQuery query;
+    query.position = cursor;
+    query.yaw = yaw;
+    query.max_distance = Ogre::Math::Clamp(size * REACH, MIN_REACH, MAX_REACH);
+    query.max_height = MAX_HEIGHT;
+    query.is_pointing = true;
+    query.choice = (known_side != m_dock_sides.end()) ? known_side->second : 0;
+    SurfaceDock dock;
+    if (!FindSurfaceDock(own, this->FindSurfaceEdgesAround(cursor, size * 2.f + query.max_distance, nullptr), query, dock))
+        return false;
+
+    placement.position = dock.position + Vector3(0.f, height_offset, 0.f);
+    placement.rotation = Vector3(0.f, dock.yaw, 0.f);
+    placement.is_snapped = true;
+    return true;
+}
+
+bool TerrainObjectPlacer::DockSurface(TerrainEditorObjectPtr const& object)
+{
+    static const float REACH = 0.075f, MIN_REACH = 1.5f, MAX_REACH = 5.f; // Share of its size; meters. It has to come off again, too
+    static const float MAX_HEIGHT = 3.f;
+    static const float MAX_TURN = 10.f;
+    static const float UPRIGHT = 0.9999f;
+
+    std::vector<SurfaceEdge> const* own = this->GetSurfaceEdges(object);
+    const Ogre::Quaternion orientation = TerrainObjectManager::CalcObjectOrientation(object->rotation, true);
+    if (own == nullptr || (orientation * Vector3::UNIT_Y).y < UPRIGHT)
+        return false;
+
+    const float size = GetFlatSize(object->mesh_box, object->mode_standard);
+    const Vector3 x_axis = orientation * Vector3::UNIT_X;
+    SurfaceDockQuery query;
+    query.position = object->position;
+    query.yaw = Ogre::Math::RadiansToDegrees(std::atan2(-x_axis.z, x_axis.x));
+    query.max_distance = Ogre::Math::Clamp(size * REACH, MIN_REACH, MAX_REACH);
+    query.max_height = MAX_HEIGHT;
+    query.max_turn = MAX_TURN;
+    SurfaceDock dock;
+    if (!FindSurfaceDock(*own, this->FindSurfaceEdgesAround(object->position, size * 2.f + query.max_distance, object.GetRef()), query, dock))
+        return false;
+
+    object->setPosition(dock.position);
+    object->setRotation(Vector3(0.f, dock.yaw, 0.f));
+    return true;
 }
 
 bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement, Edge& road_edge) const
@@ -837,6 +981,11 @@ bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement
 
 void TerrainObjectPlacer::Rotate(float degrees)
 {
+    if (m_snapped_to == SnapTarget::SURFACE)
+    {
+        m_dock_sides[object_name] += (degrees > 0.f) ? 1 : -1;
+        return;
+    }
     if (m_snapped_to != SnapTarget::NONE)
     {
         int& side = (m_snapped_to == SnapTarget::ROAD) ? m_road_sides[object_name] : m_quarter_turns[object_name];

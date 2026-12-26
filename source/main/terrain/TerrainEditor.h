@@ -142,6 +142,8 @@ public:
     /// Turns the selection about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
     void RotateSelection(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
     void MoveSelection(Ogre::Vector3 const& position); //!< The player character follows an object, like with the keys
+    /// For `MoveSelection()` with the mouse: paved areas and road pieces dock to each other, and turn back when they come off
+    void DockSelection(Ogre::Vector3 const& start_rotation, bool is_wanted);
     void ClearSelectedObject();
     void SetSelectedObjectByID(TerrainEditorObjectID_t id);
     TerrainEditorObjectID_t GetSelectedObjectID() const;

@@ -1196,6 +1196,16 @@ void TerrainEditor::MoveSelection(Ogre::Vector3 const& position)
     }
 }
 
+void TerrainEditor::DockSelection(Ogre::Vector3 const& start_rotation, bool is_wanted)
+{
+    const TerrainEditorObjectPtr object = this->IsTreeSelected() ? TERRAINEDITOROBJECTPTR_NULL : this->FetchSelectedObject();
+    if (object == TERRAINEDITOROBJECTPTR_NULL || object->special_object_type != TObjSpecialObject::NONE)
+        return;
+
+    if (object->rotation != start_rotation) { object->setRotation(start_rotation); }
+    if (is_wanted) { m_placer->DockSurface(object); }
+}
+
 void TerrainEditor::ClearSelectedObject()
 {
     this->SetSelectedObjectByID(TERRAINEDITOROBJECTID_INVALID);

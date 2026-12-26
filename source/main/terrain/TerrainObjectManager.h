@@ -94,6 +94,8 @@ public:
     void           SetClearsVegetation(TerrainEditorObjectPtr const& object); //!< Grass and trees of the .tobj files aren't shown where it stands
     /// The base of an object's bounding box, in order around it
     static std::array<Ogre::Vector3, 4> GetGroundCorners(Ogre::AxisAlignedBox const& mesh_box, bool mode_standard, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation);
+    /// Of a mesh as an object without rotation, Y is up. Three corners each
+    std::vector<Ogre::Vector3> GetMeshTriangles(Ogre::MeshPtr const& mesh, Ogre::Vector3 const& scale, bool mode_standard) const;
     /// Trees keep a distance which suits its size. False if it has no mesh or is well above the ground
     bool           AddObjectFootprint(RoadFootprint& footprint, TerrainEditorObjectPtr const& object) const;
     RoR::ODefDocument* FetchODef(std::string const & odef_name);

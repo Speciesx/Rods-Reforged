@@ -1713,6 +1713,7 @@ void TerrainEditorPanel::DrawSelectWindow()
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Left mouse: select an object, vehicle, tree, road or river"));
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
+    ImGui::Checkbox(_LC("TerrainEditor", "Dock paved areas to each other"), &m_is_dock_wanted);
     if (editor->HasSelection())
     {
         ImGui::Text("%s: %s", _LC("TerrainEditor", "Selected"), editor->GetSelectionName().c_str());
@@ -2176,7 +2177,7 @@ void TerrainEditorPanel::DrawHintBar()
         break;
     case TerrainEditorMode::OBJECTS:
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
-        Hint(_LC("TerrainEditor", "Wheel"), GetEditor()->GetPlacer().IsObjectSnapped()
+        Hint(_LC("TerrainEditor", "Wheel"), GetEditor()->GetPlacer().IsSurfaceDocked() ? _LC("TerrainEditor", "other side") : GetEditor()->GetPlacer().IsObjectSnapped()
             ? _LC("TerrainEditor", "quarter turn") : _LC("TerrainEditor", "rotate"));
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "put away"));
         Hint("Ctrl + wheel", _LC("TerrainEditor", "height"));
@@ -2388,6 +2389,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
     if (!dragging && !m_is_hovered && !this->IsDialogOpen() && ImGui::IsMouseClicked(0))
     {
         m_gizmo_start_position = center;
+        m_gizmo_start_rotation = editor->GetSelectionRotation();
         if (hovered_middle)
         {
             m_gizmo_move = 2;
@@ -2405,7 +2407,6 @@ void TerrainEditorPanel::DrawRotationGizmo()
             m_gizmo_move = 0;
             m_gizmo_axis = hovered;
             m_gizmo_total = 0.f;
-            m_gizmo_start_rotation = editor->GetSelectionRotation();
         }
     }
     // Turned so far, in steps with Shift
@@ -2433,6 +2434,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
                     target.z = std::round(target.z);
                 }
                 editor->MoveSelection(target);
+                editor->DockSelection(m_gizmo_start_rotation, m_is_dock_wanted && !ImGui::GetIO().KeyShift);
             }
         }
         else if (m_gizmo_move == 1)
@@ -2446,6 +2448,7 @@ void TerrainEditorPanel::DrawRotationGizmo()
                     distance = std::round(distance);
                 }
                 editor->MoveSelection(m_gizmo_start_position + normals[m_gizmo_axis] * distance);
+                editor->DockSelection(m_gizmo_start_rotation, m_is_dock_wanted && m_gizmo_axis != 1 && !ImGui::GetIO().KeyShift); // Not while changing the height
             }
         }
         else

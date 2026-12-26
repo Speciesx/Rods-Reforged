@@ -22,6 +22,7 @@
 #pragma once
 
 #include "Application.h"
+#include "SurfaceDock.h"
 #include "TerrainEditorTool.h"
 
 #include <array>
@@ -67,6 +68,9 @@ public:
     }
     void Rotate(float degrees); //!< Beside a road or an object: by a quarter turn
     bool IsObjectSnapped() const { return m_snapped_to != SnapTarget::NONE; }
+    bool IsSurfaceDocked() const { return m_snapped_to == SnapTarget::SURFACE; } //!< The wheel attaches it with another side
+    /// Edge to edge with the next paved area or road piece, if that is close. For objects which are being moved
+    bool DockSurface(TerrainEditorObjectPtr const& object);
     void MirrorRail();   //!< Left turnout <-> right turnout, curves attach with the other end
     void FinishTrack();  //!< Puts the piece away; the next click takes it up again for a new track. Also with the middle mouse button
     void TakeRail() { m_is_rail_in_hand = true; }
@@ -121,7 +125,7 @@ private:
     void DeleteAlone(TerrainEditorObjectID_t id);
     Placement SnapRail(Ogre::Vector3 const& cursor) const;
     bool SnapToTrack(Ogre::Vector3 const& cursor, Placement& placement) const; //!< Train spawners: trains appear on the rails
-    enum class SnapTarget { NONE, ROAD, OBJECT };
+    enum class SnapTarget { NONE, ROAD, OBJECT, SURFACE };
     struct Neighbour;
     /// Of the road or object it stands at
     struct Edge
@@ -135,12 +139,18 @@ private:
     std::vector<Neighbour> FindNeighbours(Ogre::Vector3 const& cursor, float range, float min_size) const;
     bool GetGhostBox(Placement const& placement, Ogre::AxisAlignedBox& box, bool& mode_standard) const; //!< Of the mesh; false if it isn't known yet
     std::array<Ogre::Vector2, 4> GetGhostOutline(Placement const& placement) const; //!< Seen from above
+    std::vector<SurfaceEdge> const& GetSurfaceEdges(Ogre::MeshPtr const& mesh, Ogre::Vector3 const& scale, bool mode_standard) const;
+    std::vector<SurfaceEdge> const* GetSurfaceEdges(TerrainEditorObjectPtr const& object) const; //!< Not turned; null if it has none
+    std::vector<SurfaceEdge> FindSurfaceEdgesAround(Ogre::Vector3 const& position, float range, TerrainEditorObject const* skipped) const; //!< On the terrain
+    bool SnapToSurface(Ogre::Vector3 const& cursor, std::vector<SurfaceEdge> const& own, Placement& placement) const;
     void UpdateGhost(Placement const& placement);
     void DestroyGhost();
 
     TerrainTreePainter&      m_tree_painter;
     std::map<std::string, int> m_road_sides; //!< Which side of an object faces the road: 0 = local +Z, then +X, -Z, -X
     std::map<std::string, int> m_quarter_turns; //!< From the direction of the object it stands at
+    std::map<std::string, int> m_dock_sides; //!< Which edge of a paved piece attaches: 0 = the one which needs the smallest turn
+    mutable std::map<std::string, std::vector<SurfaceEdge>> m_edges_in_meshes; //!< By name and size
     SnapTarget               m_snapped_to = SnapTarget::NONE;
     std::vector<std::string> m_object_names;
     int                      m_object_list_id = 0;

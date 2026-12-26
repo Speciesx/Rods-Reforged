@@ -1428,6 +1428,21 @@ std::array<Vector3, 4> TerrainObjectManager::GetGroundCorners(AxisAlignedBox con
     return corners;
 }
 
+std::vector<Vector3> TerrainObjectManager::GetMeshTriangles(MeshPtr const& mesh, Vector3 const& scale, bool mode_standard) const
+{
+    size_t num_vertices = 0, num_indices = 0;
+    Vector3* vertices = nullptr;
+    unsigned* indices = nullptr;
+    terrainManager->GetCollisions()->getMeshInformation(mesh.get(), num_vertices, vertices, num_indices, indices, Vector3::ZERO,
+        CalcObjectOrientation(Vector3::ZERO, mode_standard), scale);
+    std::vector<Vector3> triangles;
+    triangles.reserve(num_indices);
+    for (size_t i = 0; i < num_indices; i++) { triangles.push_back(vertices[indices[i]]); }
+    delete[] vertices;
+    delete[] indices;
+    return triangles;
+}
+
 bool TerrainObjectManager::AddObjectFootprint(RoadFootprint& footprint, TerrainEditorObjectPtr const& object) const
 {
     static const float MARGIN = 0.2f;            // Of the grass

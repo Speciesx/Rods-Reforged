@@ -133,6 +133,7 @@ private:
     Ogre::Vector3           m_gizmo_offset = Ogre::Vector3::ZERO;
     int                     m_gizmo_move = 0;           //!< 0 = rotating, 1 = moving along an axis, 2 = moving on the ground
     Ogre::Vector3           m_gizmo_start_position = Ogre::Vector3::ZERO;
+    bool                    m_is_dock_wanted = true;    //!< Moved paved areas and road pieces, to each other
     float                   m_gizmo_start_param = 0.f;  //!< Position along the axis where the drag took hold
     bool                    m_is_hovered = false;
 
