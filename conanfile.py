@@ -12,7 +12,7 @@ class RoR(ConanFile):
 
     def requirements(self):
         # A commit of the ror-dependencies repository, see 'tools/conan/recipes/ror-dependencies/config.yml'
-        self.requires("ror-dependencies/550cef3b665a9d9f915f82c74db5a86c9a85da1f")
+        self.requires("ror-dependencies/a64c313152975df37d00832a272fb491eeb8b6ee")
         self.requires("discord-rpc/3.4.0@anotherfoxguy/stable")
 
     def generate(self):
