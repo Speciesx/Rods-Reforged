@@ -49,6 +49,8 @@ void DrawCallBreakdown::Enable(SceneManager* scene_mgr)
     }
     m_scene_mgr = scene_mgr;
     m_scene_mgr->addRenderObjectListener(this);
+    m_scene_mgr->addListener(this);
+    m_scene_mgr->addRenderQueueListener(this);
     this->Reset();
 }
 
@@ -59,6 +61,9 @@ void DrawCallBreakdown::Disable()
         return;
     }
     m_scene_mgr->removeRenderObjectListener(this);
+    m_scene_mgr->removeListener(this);
+    m_scene_mgr->removeRenderQueueListener(this);
+    m_measured = nullptr;
     m_scene_mgr = nullptr;
     m_category_by_renderable.clear();
 }
@@ -72,9 +77,11 @@ void DrawCallBreakdown::Reset()
     {
         this->MapSceneNode(m_scene_mgr->getRootSceneNode());
     }
-    for (std::vector<size_t>& counts : m_counts)
+    m_measured = nullptr;
+    m_find_microseconds.fill(0.0);
+    for (std::vector<Counts>& counts : m_counts)
     {
-        counts.assign(m_category_names.size(), 0);
+        counts.assign(m_category_names.size(), Counts());
     }
 }
 
@@ -128,30 +135,71 @@ void DrawCallBreakdown::MapMovable(MovableObject* movable)
 void DrawCallBreakdown::notifyRenderSingleObject(Renderable* rend, const Pass* pass, const AutoParamDataSource* source,
     const LightList* light_list, bool suppress_render_state_changes)
 {
-    const RenderStage stage = (m_scene_mgr->_getCurrentRenderStage() == SceneManager::IRS_RENDER_TO_TEXTURE)
-        ? STAGE_SHADOW : STAGE_MAIN;
     auto found = m_category_by_renderable.find(rend);
     const size_t category = (found != m_category_by_renderable.end()) ? found->second : 0;
-    m_counts[stage][category]++;
+    Counts& counts = m_counts[this->GetStage()][category];
+    RenderOperation operation;
+    rend->getRenderOperation(operation);
+    const size_t num_vertices = operation.useIndexes ? operation.indexData->indexCount : operation.vertexData->vertexCount;
+    counts.triangles += (operation.operationType == RenderOperation::OT_TRIANGLE_LIST ? num_vertices / 3 : num_vertices) * operation.numberOfInstances;
+    counts.draw_calls++;
+    this->MeasureUntilNow(&counts.microseconds);
+}
+
+DrawCallBreakdown::RenderStage DrawCallBreakdown::GetStage() const
+{
+    if (m_scene_mgr->_getCurrentRenderStage() == SceneManager::IRS_RENDER_TO_TEXTURE)
+    {
+        return STAGE_SHADOW;
+    }
+    const Viewport* viewport = m_scene_mgr->getCurrentViewport();
+    return (viewport != nullptr && !viewport->getTarget()->isPrimary()) ? STAGE_TEXTURE : STAGE_MAIN;
+}
+
+void DrawCallBreakdown::MeasureUntilNow(double* next)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (m_measured != nullptr)
+    {
+        *m_measured += std::chrono::duration<double, std::micro>(now - m_measured_since).count();
+    }
+    m_measured = next;
+    m_measured_since = now;
+}
+
+void DrawCallBreakdown::preFindVisibleObjects(SceneManager* source, SceneManager::IlluminationRenderStage irs, Viewport* viewport)
+{
+    this->MeasureUntilNow(&m_find_microseconds[this->GetStage()]);
+}
+
+void DrawCallBreakdown::postFindVisibleObjects(SceneManager* source, SceneManager::IlluminationRenderStage irs, Viewport* viewport)
+{
+    this->MeasureUntilNow(nullptr);
+}
+
+void DrawCallBreakdown::postRenderQueues()
+{
+    this->MeasureUntilNow(nullptr);
 }
 
 std::string DrawCallBreakdown::GetCounts() const
 {
-    const char* stage_names[STAGE_COUNT] = { "main", "shadow" };
-    std::string result;
+    const char* stage_names[STAGE_COUNT] = { "main", "texture", "shadow" };
+    std::string draw_calls, triangles, times;
     for (size_t stage = 0; stage < STAGE_COUNT; stage++)
     {
         for (size_t i = 0; i < m_counts[stage].size(); i++)
         {
-            if (m_counts[stage][i] > 0)
+            Counts const& counts = m_counts[stage][i];
+            if (counts.draw_calls > 0)
             {
-                if (!result.empty())
-                {
-                    result += ";";
-                }
-                result += std::string(stage_names[stage]) + ":" + m_category_names[i] + "=" + std::to_string(m_counts[stage][i]);
+                const std::string name = std::string(stage_names[stage]) + ":" + m_category_names[i];
+                draw_calls += (draw_calls.empty() ? "" : ";") + name + "=" + std::to_string(counts.draw_calls);
+                triangles += ";" + name + " triangles=" + std::to_string(counts.triangles);
+                times += ";" + name + " us=" + std::to_string(static_cast<size_t>(counts.microseconds));
             }
         }
+        times += std::string(";") + stage_names[stage] + ":(find visible) us=" + std::to_string(static_cast<size_t>(m_find_microseconds[stage]));
     }
-    return result;
+    return draw_calls + triangles + times;
 }

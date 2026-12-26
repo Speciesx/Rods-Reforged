@@ -100,7 +100,9 @@ public:
 	void resetDrawCallBreakdown();
 
 	/**
-	*  @return Draw calls counted since the last reset, as "main:Entity=123;shadow:Entity=45;...".
+	*  @return What was counted since the last reset: draw calls "main:Entity=123;texture:Entity=12;shadow:Entity=45;...",
+	*  then triangles "main:Entity triangles=...", then the time of the processor in microseconds "main:Entity us=...".
+	*  "texture" are water reflections, mirrors etc., "(find visible)" is the time for finding out what is visible.
 	*  Renderables not in the scene graph (overlays, GUI) count as "other".
 	*/
 	string getDrawCallBreakdown();

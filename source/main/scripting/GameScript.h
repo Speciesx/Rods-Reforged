@@ -70,7 +70,7 @@ public:
     */
     void setDrawCallBreakdownEnabled(bool enabled);
     void resetDrawCallBreakdown(); //!< Maps the current scene objects again and zeroes the counts
-    std::string getDrawCallBreakdown(); //!< Counts since reset as "main:Entity=123;shadow:Entity=45;..."
+    std::string getDrawCallBreakdown(); //!< Since reset, draw calls, triangles and microseconds as "main:Entity=123;...;main:Entity triangles=...;main:Entity us=..."
     float rangeRandom(float from, float to);
 
     int useOnlineAPI(const Ogre::String& apiquery, const AngelScript::CScriptDictionary& dict, Ogre::String& result);

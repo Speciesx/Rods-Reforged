@@ -220,7 +220,10 @@ string ReadBreakdown(int frames, float avgBatches)
             continue;
         }
         double per_frame = double(parseInt(pair[1])) / frames;
-        listed += per_frame;
+        if (pair[0].findFirst(" triangles") < 0 && pair[0].findFirst(" us") < 0) // These are not draw calls
+        {
+            listed += per_frame;
+        }
         AddToBreakdownSum(pair[0], per_frame);
         result += (result.isEmpty() ? "" : " ") + pair[0] + "=" + int(per_frame);
     }
