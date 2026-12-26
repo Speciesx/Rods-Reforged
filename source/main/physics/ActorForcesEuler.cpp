@@ -356,8 +356,11 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
     m_antilockbrake = false;
     m_tractioncontrol = false;
 
-    ar_wheel_spin = 0.0f;
-    ar_wheel_speed = 0.0f;
+    // What the engine feels: the average of all wheels connected to it, not only of those it drives directly.
+    // Otherwise nothing would limit the speed of an axle behind an open differential.
+    float engine_wheel_speed = 0.0f;
+    float engine_wheel_spin = 0.0f;
+    int num_engine_wheels = 0;
 
     for (int i = 0; i < ar_num_wheels; i++)
     {
@@ -515,11 +518,14 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         // We overestimate the average speed on purpose in order to improve the quality of the braking force estimate
         ar_wheels[i].wh_avg_speed = ar_wheels[i].wh_avg_speed * 0.99 + ar_wheels[i].wh_speed * 0.1;
         ar_wheels[i].debug_rpm += RAD_PER_SEC_TO_RPM * ar_wheels[i].wh_speed / ar_wheels[i].wh_radius / (float)num_steps;
-        if (ar_wheels[i].wh_propulsed == WheelPropulsion::FORWARD)
+        if (ar_wheels[i].wh_is_engine_driven)
         {
-            float speedacc = ar_wheels[i].wh_speed / (float)m_num_proped_wheels;
-            ar_wheel_speed += speedacc;                          // Accumulate the average wheel speed (m/s)
-            ar_wheel_spin  += speedacc / ar_wheels[i].wh_radius; // Accumulate the average wheel spin  (radians)
+            num_engine_wheels++;
+            if (ar_wheels[i].wh_propulsed != WheelPropulsion::BACKWARD)
+            {
+                engine_wheel_speed += ar_wheels[i].wh_speed;                          // m/s
+                engine_wheel_spin  += ar_wheels[i].wh_speed / ar_wheels[i].wh_radius; // radians
+            }
         }
 
         expected_wheel_speed += ((ar_wheels[i].wh_last_torque / ar_wheels[i].wh_radius) / ar_wheels[i].wh_mass) * PHYSICS_DT;
@@ -545,6 +551,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         ar_wheels[i].wh_torque = 0.0f;
     }
 
+    ar_wheel_speed = num_engine_wheels > 0 ? engine_wheel_speed / num_engine_wheels : 0.0f;
+    ar_wheel_spin = num_engine_wheels > 0 ? engine_wheel_spin / num_engine_wheels : 0.0f;
     ar_avg_wheel_speed = ar_avg_wheel_speed * 0.995 + ar_wheel_speed * 0.005;
 
     if (ar_engine)

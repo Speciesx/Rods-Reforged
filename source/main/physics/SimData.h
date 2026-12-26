@@ -410,6 +410,7 @@ struct wheel_t
     node_t*     wh_axis_node_0;
     node_t*     wh_axis_node_1;
     WheelPropulsion wh_propulsed;
+    bool        wh_is_engine_driven;  //!< Gets torque from the engine, directly or through differentials; see `Actor::updateEngineDrivenWheels()`
     Ogre::Real  wh_radius;
     Ogre::Real  wh_rim_radius;
     Ogre::Real  wh_speed;             //!< Current wheel speed in m/s

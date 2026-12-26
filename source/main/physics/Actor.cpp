@@ -1699,29 +1699,66 @@ void Actor::setTransferCase4WD(bool enabled)
 
     m_transfer_case->tr_4wd_mode = enabled && m_transfer_case->tr_ax_2 >= 0;
 
-    for (int i = 0; i < ar_num_wheels; i++)
-    {
-        ar_wheels[i].wh_propulsed = WheelPropulsion::NONE;
-    }
-
     const Differential* diff_1 = m_wheel_diffs[m_transfer_case->tr_ax_1];
-    ar_wheels[diff_1->di_idx_1].wh_propulsed = WheelPropulsion::FORWARD;
-    ar_wheels[diff_1->di_idx_2].wh_propulsed = WheelPropulsion::FORWARD;
-    if (m_transfer_case->tr_4wd_mode)
-    {
-        const Differential* diff_2 = m_wheel_diffs[m_transfer_case->tr_ax_2];
-        ar_wheels[diff_2->di_idx_1].wh_propulsed = WheelPropulsion::FORWARD;
-        ar_wheels[diff_2->di_idx_2].wh_propulsed = WheelPropulsion::FORWARD;
-    }
+    const Differential* diff_2 = m_transfer_case->tr_4wd_mode ? m_wheel_diffs[m_transfer_case->tr_ax_2] : diff_1;
 
-    // Always counted from the wheels: a separate count can get out of step, and the wheel speed is divided by it
-    m_num_proped_wheels = 0;
+    // Always counted from the wheels: a separate count can get out of step.
+    // Written only once per value, physics may be running.
+    int num_proped_wheels = 0;
     for (int i = 0; i < ar_num_wheels; i++)
     {
-        if (ar_wheels[i].wh_propulsed != WheelPropulsion::NONE)
+        const bool is_propelled = i == diff_1->di_idx_1 || i == diff_1->di_idx_2 || i == diff_2->di_idx_1 || i == diff_2->di_idx_2;
+        ar_wheels[i].wh_propulsed = is_propelled ? WheelPropulsion::FORWARD : WheelPropulsion::NONE;
+        num_proped_wheels += is_propelled ? 1 : 0;
+    }
+    m_num_proped_wheels = num_proped_wheels;
+
+    this->updateEngineDrivenWheels();
+}
+
+void Actor::updateEngineDrivenWheels()
+{
+    bool is_driven[MAX_WHEELS] = {};
+    for (int i = 0; i < ar_num_wheels; i++)
+    {
+        is_driven[i] = ar_wheels[i].wh_propulsed != WheelPropulsion::NONE;
+    }
+
+    // Follow the differentials until no more wheels are found: a driven axle can drive the next one
+    bool has_changed = true;
+    auto connect = [&is_driven, &has_changed](std::initializer_list<int> wheels)
         {
-            m_num_proped_wheels++;
+            const bool any_driven = std::any_of(wheels.begin(), wheels.end(), [&is_driven](int w) { return is_driven[w]; });
+            for (int w : wheels)
+            {
+                if (any_driven && !is_driven[w])
+                {
+                    is_driven[w] = true;
+                    has_changed = true;
+                }
+            }
+        };
+    while (has_changed)
+    {
+        has_changed = false;
+        for (int i = 0; i < m_num_wheel_diffs; i++)
+        {
+            connect({m_wheel_diffs[i]->di_idx_1, m_wheel_diffs[i]->di_idx_2});
         }
+        for (int i = 0; i < this->getAxleDiffCount(); i++)
+        {
+            if (m_axle_diffs[i] != nullptr) // The one of the transfer case is created at the end of spawning
+            {
+                const Differential* axle_1 = m_wheel_diffs[m_axle_diffs[i]->di_idx_1];
+                const Differential* axle_2 = m_wheel_diffs[m_axle_diffs[i]->di_idx_2];
+                connect({axle_1->di_idx_1, axle_1->di_idx_2, axle_2->di_idx_1, axle_2->di_idx_2});
+            }
+        }
+    }
+
+    for (int i = 0; i < ar_num_wheels; i++)
+    {
+        ar_wheels[i].wh_is_engine_driven = is_driven[i];
     }
 }
 

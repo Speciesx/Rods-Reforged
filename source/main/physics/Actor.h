@@ -221,6 +221,7 @@ public:
     int               getWheelDiffMode() { return m_num_wheel_diffs; }
     void              toggleTransferCaseMode();            //! Toggles between 2WD and 4WD mode
     void              setTransferCase4WD(bool enabled);    //!< Sets the mode, the driven wheels and their number
+    void              updateEngineDrivenWheels();          //!< Call when the driven wheels or the connections between axles have changed
     TransferCase*     getTransferCaseMode() { return m_transfer_case; }
     void              toggleTransferCaseGearRatio();       //! Toggles between Hi and Lo mode
     Ogre::String      getTransferCaseName();               //! Gets the current transfer case mode name (4WD Hi, ...)
