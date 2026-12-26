@@ -1689,19 +1689,39 @@ void Actor::toggleTransferCaseMode()
         }
     }
 
-    m_transfer_case->tr_4wd_mode = !m_transfer_case->tr_4wd_mode;
+    this->setTransferCase4WD(!m_transfer_case->tr_4wd_mode);
+}
 
+void Actor::setTransferCase4WD(bool enabled)
+{
+    if (!m_transfer_case)
+        return;
+
+    m_transfer_case->tr_4wd_mode = enabled && m_transfer_case->tr_ax_2 >= 0;
+
+    for (int i = 0; i < ar_num_wheels; i++)
+    {
+        ar_wheels[i].wh_propulsed = WheelPropulsion::NONE;
+    }
+
+    const Differential* diff_1 = m_wheel_diffs[m_transfer_case->tr_ax_1];
+    ar_wheels[diff_1->di_idx_1].wh_propulsed = WheelPropulsion::FORWARD;
+    ar_wheels[diff_1->di_idx_2].wh_propulsed = WheelPropulsion::FORWARD;
     if (m_transfer_case->tr_4wd_mode)
     {
-        ar_wheels[m_wheel_diffs[m_transfer_case->tr_ax_2]->di_idx_1].wh_propulsed = WheelPropulsion::FORWARD;
-        ar_wheels[m_wheel_diffs[m_transfer_case->tr_ax_2]->di_idx_2].wh_propulsed = WheelPropulsion::FORWARD;
-        m_num_proped_wheels += 2;
+        const Differential* diff_2 = m_wheel_diffs[m_transfer_case->tr_ax_2];
+        ar_wheels[diff_2->di_idx_1].wh_propulsed = WheelPropulsion::FORWARD;
+        ar_wheels[diff_2->di_idx_2].wh_propulsed = WheelPropulsion::FORWARD;
     }
-    else
+
+    // Always counted from the wheels: a separate count can get out of step, and the wheel speed is divided by it
+    m_num_proped_wheels = 0;
+    for (int i = 0; i < ar_num_wheels; i++)
     {
-        ar_wheels[m_wheel_diffs[m_transfer_case->tr_ax_2]->di_idx_1].wh_propulsed = WheelPropulsion::NONE;
-        ar_wheels[m_wheel_diffs[m_transfer_case->tr_ax_2]->di_idx_2].wh_propulsed = WheelPropulsion::NONE;
-        m_num_proped_wheels -= 2;
+        if (ar_wheels[i].wh_propulsed != WheelPropulsion::NONE)
+        {
+            m_num_proped_wheels++;
+        }
     }
 }
 

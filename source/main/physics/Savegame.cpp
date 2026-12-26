@@ -910,9 +910,9 @@ void ActorManager::RestoreSavedState(ActorPtr actor, rapidjson::Value const& j_e
         }
     }
 
-    if (actor->m_transfer_case)
+    if (actor->m_transfer_case && j_entry.HasMember("transfercase")) // The vehicle file may have got it after saving
     {
-        actor->m_transfer_case->tr_4wd_mode = j_entry["transfercase"]["4WD"].GetBool();
+        actor->setTransferCase4WD(j_entry["transfercase"]["4WD"].GetBool() || !actor->m_transfer_case->tr_2wd);
         for (int k = 0; k < actor->m_transfer_case->tr_gear_ratios.size(); k++)
         {
             if (actor->m_transfer_case->tr_gear_ratios[0] != j_entry["transfercase"]["GearRatio"].GetFloat())

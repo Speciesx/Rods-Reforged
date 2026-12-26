@@ -2961,20 +2961,7 @@ void ActorSpawner::ProcessTransferCase(RigDef::TransferCase & def)
 
     m_actor->m_transfer_case = new TransferCase(def.a1, def.a2, def.has_2wd, def.has_2wd_lo, def.gear_ratios);
 
-    for (int i = 0; i < m_actor->ar_num_wheels; i++)
-    {
-        m_actor->ar_wheels[i].wh_propulsed = WheelPropulsion::NONE;
-    }
-    m_actor->ar_wheels[m_actor->m_wheel_diffs[def.a1]->di_idx_1].wh_propulsed = WheelPropulsion::FORWARD;
-    m_actor->ar_wheels[m_actor->m_wheel_diffs[def.a1]->di_idx_2].wh_propulsed = WheelPropulsion::FORWARD;
-    m_actor->m_num_proped_wheels = 2;
-    if (!def.has_2wd)
-    {
-        m_actor->ar_wheels[m_actor->m_wheel_diffs[def.a2]->di_idx_1].wh_propulsed = WheelPropulsion::FORWARD;
-        m_actor->ar_wheels[m_actor->m_wheel_diffs[def.a2]->di_idx_2].wh_propulsed = WheelPropulsion::FORWARD;
-        m_actor->m_num_proped_wheels = 4;
-        m_actor->m_transfer_case->tr_4wd_mode = true;
-    }
+    m_actor->setTransferCase4WD(!def.has_2wd);
 }
 
 void ActorSpawner::ProcessCruiseControl(RigDef::CruiseControl & def)
