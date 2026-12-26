@@ -601,7 +601,9 @@ void TerrainGeometryManager::configureTerrainDefaults()
     defaultimp.worldSize    = m_spec->world_size; // this is the scaled up size, like 12km
     defaultimp.inputScale   = m_spec->world_size_y;
     defaultimp.minBatchSize = m_spec->batch_size_min;
-    defaultimp.maxBatchSize = m_spec->batch_size_max;
+    // Always the largest tiles OGRE can do. Most maps have the old default, 65: a large map is split into almost 1000 tiles then,
+    // and each one costs the processor much more than some triangles more cost the graphics card.
+    defaultimp.maxBatchSize = std::max(m_spec->batch_size_max, std::min(static_cast<int>(Ogre::Terrain::TERRAIN_MAX_BATCH_SIZE), m_spec->page_size));
 
     // optimizations
     TerrainMaterialGeneratorA::SM2Profile* matProfile = nullptr;
