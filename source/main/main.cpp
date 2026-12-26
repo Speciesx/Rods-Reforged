@@ -133,6 +133,7 @@ namespace {
 /// shadow maps, water RTTs, envmap, videocameras, compositor scene passes) starts with `preFindVisibleObjects()`;
 /// the time until the next one is booked to that target. Compositor quad passes count to the preceding target.
 /// The time between `frameRenderingQueued()` and `frameEnded()` is the buffer swap (includes waiting for the GPU).
+/// Single parts which take very long are logged on their own, averages hide them.
 class PerfRenderListener: public Ogre::SceneManager::Listener, public Ogre::FrameListener
 {
 public:
@@ -145,12 +146,21 @@ public:
     }
     bool frameStarted(const Ogre::FrameEvent&) override
     {
-        m_current.clear();
+        if (m_current != BEFORE_FRAME) // Rendered from elsewhere, e.g. the loading screen
+        {
+            m_current.clear();
+        }
         this->Mark("(frame start)");
         return true;
     }
     bool frameRenderingQueued(const Ogre::FrameEvent&) override { this->Mark("(swap buffers / GPU wait)"); return true; }
-    bool frameEnded(const Ogre::FrameEvent&) override { this->Mark(""); return true; }
+    bool frameEnded(const Ogre::FrameEvent&) override { this->Mark("(after the frame)"); return true; } // Background tasks, freeing buffers
+    void BeginRender()
+    {
+        m_current.clear();
+        this->Mark(BEFORE_FRAME);
+    }
+    void EndRender() { this->Mark(""); }
 
 private:
     void Mark(const std::string& next, Ogre::RenderTarget* next_target = nullptr)
@@ -158,7 +168,13 @@ private:
         const auto now = RoR::PerfNow();
         if (!m_current.empty() && RoR::App::diag_perf_log->getBool())
         {
-            RoR::g_perf_render_ms[m_current] += std::chrono::duration<double, std::milli>(now - m_last).count();
+            const double ms = std::chrono::duration<double, std::milli>(now - m_last).count();
+            RoR::g_perf_render_ms[m_current] += ms;
+            const double LONG_MS = 100.0;
+            if (ms > LONG_MS)
+            {
+                LOG(fmt::format("[RoR|Perf] hitch: {} {:.0f} ms", m_current, ms));
+            }
             // A target rendered nested in another one (shadow maps inside the main view) is finished here,
             // so its statistics are complete. The main window's are complete at frameRenderingQueued().
             if (m_current_target && m_current_target != next_target)
@@ -168,25 +184,27 @@ private:
         m_current_target = next_target;
         m_last = now;
     }
+    const std::string BEFORE_FRAME = "(before the frame)";
     std::string m_current;
     Ogre::RenderTarget* m_current_target = nullptr;
     std::chrono::steady_clock::time_point m_last;
 };
 
+PerfRenderListener s_perf_render_listener;
+
 void UpdatePerfRenderListener()
 {
-    static PerfRenderListener s_listener;
     static Ogre::SceneManager* s_scene_manager = nullptr;
     if (!RoR::App::diag_perf_log->getBool() || !RoR::App::GetGfxScene()->GetSceneManager())
         return;
     if (s_scene_manager == nullptr) // Registered once, stays (inactive while diag_perf_log is off)
     {
-        RoR::App::GetAppContext()->GetOgreRoot()->addFrameListener(&s_listener);
+        RoR::App::GetAppContext()->GetOgreRoot()->addFrameListener(&s_perf_render_listener);
     }
     if (s_scene_manager != RoR::App::GetGfxScene()->GetSceneManager())
     {
         s_scene_manager = RoR::App::GetGfxScene()->GetSceneManager();
-        s_scene_manager->addListener(&s_listener);
+        s_scene_manager->addListener(&s_perf_render_listener);
     }
 }
 
@@ -2538,7 +2556,9 @@ int main(int argc, char *argv[])
             Ogre::RenderWindow* render_window = RoR::App::GetAppContext()->GetRenderWindow();
             UpdatePerfRenderListener();
             const auto perf_render = PerfNow();
+            s_perf_render_listener.BeginRender();
             App::GetAppContext()->GetOgreRoot()->renderOneFrame();
+            s_perf_render_listener.EndRender();
             PerfAdd(PERF_RENDER, perf_render);
             if (!render_window->isActive() && render_window->isVisible())
             {
