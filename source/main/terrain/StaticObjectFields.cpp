@@ -281,8 +281,9 @@ void StaticObjectFields::BuildField(LayerKey const& key, size_t size, Field& fie
         return;
     }
 
-    // Objects with a rendering distance aren't there in the distance
-    if (key.first == 0 && field.parts.size() > 1)
+    // Not worth the memory if the objects disappear soon after it would replace its parts
+    const bool is_seen_far = key.first == 0 || key.first > 2.f * FIELD_SIZES[size].distance;
+    if (is_seen_far && field.parts.size() > 1)
     {
         std::vector<Member const*> members;
         this->CollectMembers(field, members);
@@ -420,13 +421,14 @@ void StaticObjectFields::HideParts(Field& field)
     }
 }
 
-void StaticObjectFields::UpdateField(size_t size, Field& field, Vector3 const& camera_position, float view_distance)
+void StaticObjectFields::UpdateField(LayerKey const& key, size_t size, Field& field, Vector3 const& camera_position, float view_distance)
 {
     if (size > 0)
     {
         const float distance = FIELD_SIZES[size].distance * view_distance + (field.is_far ? -DISTANCE_HYSTERESIS : DISTANCE_HYSTERESIS);
-        const bool is_far = field.geometry != nullptr && field.bounds.distance(camera_position) > distance;
-        this->SetInScene(field, is_far);
+        const float camera_distance = field.bounds.distance(camera_position);
+        const bool is_far = field.geometry != nullptr && camera_distance > distance;
+        this->SetInScene(field, is_far && (key.first == 0 || camera_distance < key.first)); // OGRE would measure to its centre
         if (is_far && !field.is_far)
         {
             this->HideParts(field);
@@ -434,7 +436,7 @@ void StaticObjectFields::UpdateField(size_t size, Field& field, Vector3 const& c
         field.is_far = is_far;
         if (!is_far)
         {
-            for (Field* part : field.parts) { this->UpdateField(size - 1, *part, camera_position, view_distance); }
+            for (Field* part : field.parts) { this->UpdateField(key, size - 1, *part, camera_position, view_distance); }
         }
         return;
     }
@@ -445,7 +447,7 @@ void StaticObjectFields::Update(Vector3 const& camera_position, float view_dista
 {
     for (auto& layer : m_layers)
     {
-        for (auto& entry : layer.second.back()) { this->UpdateField(NUM_FIELD_SIZES - 1, entry.second, camera_position, view_distance); }
+        for (auto& entry : layer.second.back()) { this->UpdateField(layer.first, NUM_FIELD_SIZES - 1, entry.second, camera_position, view_distance); }
     }
 }
 

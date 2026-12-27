@@ -82,7 +82,7 @@ private:
     void           BuildField(LayerKey const& key, size_t size, Field& field);
     bool           BuildGeometry(LayerKey const& key, size_t size, Field& field, std::vector<Member const*> const& members);
     void           DestroyGeometry(Field& field);
-    void           UpdateField(size_t size, Field& field, Ogre::Vector3 const& camera_position, float view_distance);
+    void           UpdateField(LayerKey const& key, size_t size, Field& field, Ogre::Vector3 const& camera_position, float view_distance);
     void           SetInScene(Field& field, bool is_in_scene);
     void           HideParts(Field& field);
     void           CollectMembers(Field const& field, std::vector<Member const*>& members) const;
