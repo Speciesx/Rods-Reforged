@@ -17,10 +17,11 @@
 */
 
 /// @file
-/// @brief Digs river beds along points set with the mouse and fills them with water (terrain editor).
+/// @brief Digs river beds and lakes along points set with the mouse and fills them with water (terrain editor).
 
 #pragma once
 
+#include "LakeShape.h"
 #include "RiverCourse.h"
 #include "RiverShape.h"
 #include "TerrainEditorTool.h"
@@ -43,6 +44,7 @@ class TerrainTreePainter;
 /// With the terrain a file is saved which has the ground as it was before the rivers, so they can also be changed after loading it again.
 /// Rivers which meet are stacked: the first one is there as if it was alone, the later ones take on its height and are dug into its ground.
 /// What the user shapes or paints by hand in a river stays when the river is dug again.
+/// Lakes are in the same stack, below all rivers: a river which begins or ends in a lake always fits to it.
 class TerrainRiverBuilder: public TerrainTool
 {
 public:
@@ -50,22 +52,28 @@ public:
         TerrainTool(history, brush), m_sculptor(sculptor), m_painter(painter), m_tree_painter(tree_painter) {}
 
     RiverSettings settings; //!< Of the next river. Selecting one loads its own
+    LakeSettings lake_settings; //!< Same for lakes
+    bool fills_hollow = false;  //!< The next lake: false: its shore is drawn, true: a click fills the hollow there
     std::function<void()> on_ground_changed; //!< Its undo steps are joined
 
     /// Left click on an end: build on from there; on another point: select it; on the terrain: next point.
     /// Dragging moves a point, Shift+click removes it.
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;
-    void Deactivate() override { this->FinishRiver(); }
+    void Deactivate() override;
     bool UsesBrush() const override { return false; }
-    void OnWheel(float) override {}
+    void OnWheel(float direction) override; //!< Height of the water in a lake
+
+    void SetLakeMode(bool is_on) { m_is_lake_mode = is_on; } //!< Else it's about rivers
+    bool IsLakeMode() const { return m_is_lake_mode; }
 
     void ChooseLayers();  //!< Gravel and earth, if the terrain has them. Only once
     void ApplySettings(); //!< To the current river
     void DeletePoint();   //!< The selected one
-    bool IsRiverAt(Ogre::Vector3 const& position) const { return this->FindRiver(position).river != nullptr; } //!< On the bed or its banks
-    void SelectRiverAt(Ogre::Vector3 const& position); //!< With its nearest point. The next click doesn't build on
-    void FinishRiver();   //!< The next click starts a new one. Also with the middle mouse button
+    bool IsRiverAt(Ogre::Vector3 const& position) const { return this->FindRiver(position, /*is_lake:*/false).river != nullptr; } //!< On the bed or its banks
+    bool IsLakeAt(Ogre::Vector3 const& position) const { return this->FindRiver(position, /*is_lake:*/true).river != nullptr; }
+    void SelectAt(Ogre::Vector3 const& position); //!< A river, or a lake in its mode. With its nearest point. The next click doesn't build on
+    void FinishRiver();   //!< The next click starts a new one. Also with the middle mouse button. A drawn shore is closed
     void OnHistoryChanged(); //!< After undo or redo
     bool Save(std::string const& resource_group, std::string const& terrn2_filename) const; //!< False if a file couldn't be written
     void Load(std::string const& resource_group); //!< Once, before anything is changed
@@ -78,6 +86,19 @@ public:
     float GetSelectedWaterHeight() const; //!< Of the river at the selected section, below any height if it has none
     bool EndsInWater() const; //!< The current river flows into another one or into the sea, so it can't have a delta
     bool IsTooLow() const; //!< The heights of a terrain end at 0
+
+    /// Null if the current lake isn't finished, or if there can't be one
+    LakeShape const* GetLake() const { return m_river ? m_river->state.lake.get() : nullptr; }
+    bool IsLakeFinished() const { return m_river && m_river->state.is_finished; }
+    std::vector<Ogre::Vector2> const& GetShorePreview() const { return m_shore_preview; } //!< Of the lake as it's drawn or while a point is dragged
+    /// The heights from one side of the current lake to the other one, where it's longest
+    struct Cut
+    {
+        std::vector<float> before, after;
+        float              length = 0.f;
+    };
+    Cut const& GetLakeCut() const { return m_cut; }
+
     RiverShape const& GetPreview() const { return m_preview; } //!< While dragging or with the next point. Has no heights
 
     struct Handle
@@ -101,14 +122,22 @@ private:
     };
     struct State
     {
-        PointList     points;
+        PointList     points;        //!< Of a lake: its shore, or one in the hollow
         RiverSettings settings;
+        LakeSettings  lake_settings;
+        bool          is_finished = false; //!< The shore is closed
+        bool          is_filled = false;   //!< A hollow
         uint32_t      seed = 0;
         std::vector<float> marks;  //!< Of the points, see `RiverShape`
-        std::shared_ptr<RiverShape const>   shape;
+        std::shared_ptr<RiverShape const>   shape; //!< Null for a lake
+        std::shared_ptr<LakeShape const>    lake;
         std::shared_ptr<CarvedGround const> ground;
     };
-    struct River { State state; };
+    struct River
+    {
+        State state;
+        bool  is_lake = false;
+    };
     typedef std::shared_ptr<River> RiverPtr;
     struct RiverCommand;
     static void WriteGround(std::ostream& stream, CarvedGround const& ground);
@@ -122,12 +151,18 @@ private:
 
     bool IsEnd(PointRef const& ref) const;
     void ShowWater() const;
-    std::vector<RiverCourse> GetCourses() const;
+    InlandWater GetWater() const;
     bool SaveWater(std::string const& resource_group, std::string const& terrn2_filename) const; //!< For the game, the editor doesn't need it
-    PointRef FindRiver(Ogre::Vector3 const& position) const; //!< And its nearest point
+    PointRef FindRiver(Ogre::Vector3 const& position, bool is_lake) const; //!< And its nearest point
     PointRef FindPoint(TerrainEditorInput const& input) const;
+    bool HasHandles(RiverPtr const& river) const;
+    void Deselect();
+    bool CloseShore(); //!< False if there is none which is being drawn
     void Press(TerrainEditorInput const& input);
+    void PressInLakeMode(TerrainEditorInput const& input);
+    int  FindShorePiece(TerrainEditorInput const& input) const; //!< Between which points of the current lake the mouse is on its shore, or -1
     void Select(PointRef const& ref);
+    void UpdateCut();
     void UpdatePreview(TerrainEditorInput const& input);
     /// Texture layers while rivers are taken out and put in again; the terrain gets only the result
     class PaintBuffer;
@@ -143,15 +178,21 @@ private:
         std::map<Ogre::Terrain*, std::unordered_map<int, std::vector<float>>> pixels; //!< Of each layer above the base
     };
 
-    Ogre::Vector2 SnapToRiver(Ogre::Vector2 const& place, bool& is_snapped) const; //!< To the middle of another river
-    std::vector<RiverPtr> GetAffectedRivers(RiverShape const& new_course, RiverSettings const& new_settings) const; //!< Dug later than the current one, and touching it
+    Ogre::Vector2 SnapToRiver(Ogre::Vector2 const& place, bool& is_snapped) const; //!< To the middle of another river, or into a lake
+    struct Area { Ogre::Vector2 min, max; }; //!< X, Z
+    static void AddArea(State const& state, std::vector<Area>& areas);
+    std::vector<RiverPtr> GetAffectedRivers(State const& changed) const; //!< Dug later than the current one, and touching it before or after the change
     static void MarkEnd(PointList const& points, std::vector<float>& marks, bool is_front);
-    void Commit(PointList const& points, std::vector<float> const& marks, RiverSettings const& new_settings);
+    void Commit(State changed); //!< Of the current one
     Edits TakeOut(State const& state, PaintBuffer& paint); //!< Leaves the ground as it was before the river
     void Dig(RiverPtr const& river, State& state, Edits& edits, PaintBuffer& paint);
-    float GetNaturalGround(float x, float z) const;
-    RiverShape::Surroundings GetSurroundings(RiverPtr const& river); //!< Of a river which is about to be dug
-    static void FollowRiver(PointList& points, RiverShape const& before, RiverShape const& after); //!< Moves the ends which are in it
+    static std::shared_ptr<LakeShape const> MakeLake(State& state, LakeShape::GetHeight const& get_ground); //!< Null if there can't be one
+    /// @param taken_out In the order in which they were dug
+    static float GetGroundWithout(float x, float z, std::vector<RiverPtr> const& taken_out);
+    LakeShape::GetHeight GetGroundBefore(RiverPtr const& river) const; //!< As it was when this one was dug
+    RiverShape::Surroundings GetSurroundings(RiverPtr const& river) const; //!< Of a river which is about to be dug
+    static void FollowRiver(PointList& points, State const& before, State const& after); //!< Moves the ends which are in it
+    void ClearTrees(State const& state);
     void CarvePage(Ogre::Terrain* page, State const& state, std::vector<RiverShape const*> const& main_rivers, Edits& edits, CarvedGround& ground) const; //!< Removes the edits which it uses
     void PaintPage(Ogre::Terrain* page, State const& state, std::vector<RiverShape const*> const& main_rivers, Edits const& edits, CarvedGround& ground, PaintBuffer& paint) const;
 
@@ -159,8 +200,7 @@ private:
     TerrainPainter&       m_painter;
     TerrainTreePainter&   m_tree_painter;
     std::vector<RiverPtr> m_rivers;                  //!< In the order in which they are dug
-    RiverPtr              m_dug_river;               //!< See `GetNaturalGround()`
-    std::vector<RiverCourse> m_fixed_courses;        //!< Water of the map which can't be changed here: only the file for the game is there
+    InlandWater           m_fixed_water;             //!< Water of the map which can't be changed here: only the file for the game is there
     uint32_t              m_next_seed = 1;
     bool                  m_are_layers_chosen = false;
     bool                  m_is_loaded = false;
@@ -175,6 +215,10 @@ private:
     bool                  m_is_dragging = false;     //!< The mouse moved far enough, it isn't just a click
     Ogre::Vector2         m_drag_position = Ogre::Vector2::ZERO;
     RiverShape            m_preview;
+    std::vector<Ogre::Vector2> m_shore_preview;
+    bool                  m_is_lake_mode = false;
+    float                 m_apply_delay = 0.f;       //!< Seconds until the height is applied which was set with the wheel
+    Cut                   m_cut;
 };
 
 /// @} // addtogroup Terrain

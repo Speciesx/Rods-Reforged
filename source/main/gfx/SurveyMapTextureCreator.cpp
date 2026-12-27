@@ -212,7 +212,7 @@ void SurveyMapTextureCreator::createRiverStandIn()
     mRivers = scm->createManualObject("MapRttRivers-" + TOSTRING(counter));
     mRivers->begin(mRiverMaterial->getName(), Ogre::RenderOperation::OT_TRIANGLE_LIST, mRiverMaterial->getGroup());
     Ogre::uint32 row = 0;
-    for (RiverCourse const& course : terrain->GetRivers())
+    for (RiverCourse const& course : terrain->GetRivers().rivers)
     {
         const int last = static_cast<int>(course.sections.size()) - 1;
         for (int i = 0; i <= last && last > 0; i++, row++)
@@ -227,6 +227,31 @@ void SurveyMapTextureCreator::createRiverStandIn()
                 mRivers->normal(Ogre::Vector3::UNIT_Y);
             }
             if (i > 0) { mRivers->quad(row * 2 - 2, row * 2 - 1, row * 2 + 1, row * 2); }
+        }
+    }
+    Ogre::uint32 corner = row * 2;
+    for (LakeWater const& lake : terrain->GetRivers().lakes)
+    {
+        // Squares, the ground hides what is beyond the shore
+        static const float MIN_SQUARE = 4.f;
+        static const int   MAX_SQUARES = 256;
+        const ShoreLine shore(lake.shore);
+        const Ogre::Vector2 extent = shore.GetMax() - shore.GetMin();
+        const float size = std::max(MIN_SQUARE, std::max(extent.x, extent.y) / MAX_SQUARES);
+        for (float z = shore.GetMin().y; z < shore.GetMax().y; z += size)
+        {
+            for (float x = shore.GetMin().x; x < shore.GetMax().x; x += size)
+            {
+                if (shore.Locate(Ogre::Vector2(x + size * 0.5f, z + size * 0.5f), size).beside > size * 0.75f)
+                    continue;
+                for (Ogre::Vector2 const& place : { Ogre::Vector2(x, z), Ogre::Vector2(x, z + size), Ogre::Vector2(x + size, z + size), Ogre::Vector2(x + size, z) })
+                {
+                    mRivers->position(place.x, lake.height, place.y);
+                    mRivers->normal(Ogre::Vector3::UNIT_Y);
+                }
+                mRivers->quad(corner, corner + 1, corner + 2, corner + 3);
+                corner += 4;
+            }
         }
     }
     mRivers->end();

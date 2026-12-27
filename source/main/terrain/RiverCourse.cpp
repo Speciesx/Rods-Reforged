@@ -36,8 +36,11 @@ static int GetCell(float coord) { return static_cast<int>(std::floor(coord / CEL
 
 static uint64_t GetCellKey(int x, int z) { return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(z); }
 
-RiverHeights::RiverHeights(std::vector<RiverCourse> const& courses)
+RiverHeights::RiverHeights(InlandWater const& water)
 {
+    for (LakeWater const& lake : water.lakes) { m_lakes.push_back({ ShoreLine(lake.shore), lake.height }); }
+
+    std::vector<RiverCourse> const& courses = water.rivers;
     for (size_t river = 0; river < courses.size(); river++)
     {
         std::vector<RiverCourse::Section> const& sections = courses[river].sections;
@@ -61,11 +64,15 @@ RiverHeights::RiverHeights(std::vector<RiverCourse> const& courses)
 
 float RiverHeights::GetHeight(float x, float z) const
 {
+    float highest = RiverCourse::NO_WATER;
+    for (Lake const& lake : m_lakes)
+    {
+        if (lake.height > highest && lake.shore.IsInside(Ogre::Vector2(x, z))) { highest = lake.height; }
+    }
     const auto cell = m_cells.find(GetCellKey(GetCell(x), GetCell(z)));
     if (cell == m_cells.end())
-        return RiverCourse::NO_WATER;
+        return highest;
 
-    float highest = RiverCourse::NO_WATER;
     float height = RiverCourse::NO_WATER; // Of the current river
     float nearest = std::numeric_limits<float>::max();
     size_t river = cell->second.front().river;
@@ -94,23 +101,29 @@ float RiverHeights::GetHeight(float x, float z) const
     return std::max(highest, height);
 }
 
-std::string RiverCourse::Write(std::vector<RiverCourse> const& courses)
+std::string InlandWater::Write() const
 {
-    std::string text = "; Water of the rivers, made by the terrain editor\n";
-    for (RiverCourse const& course : courses)
+    std::string text = "; Water of the rivers and lakes, made by the terrain editor\n";
+    for (RiverCourse const& course : rivers)
     {
         text += fmt::format("river {:.3f} {:.3f} {:.3f}\n", course.speed, course.clarity, course.foam);
-        for (Section const& section : course.sections)
+        for (RiverCourse::Section const& section : course.sections)
         {
             text += fmt::format("{:.2f} {:.3f} {:.2f} {:.2f} {:.2f}\n",
                 section.surface.x, section.surface.y, section.surface.z, section.reach[0], section.reach[1]);
         }
     }
+    for (LakeWater const& lake : lakes)
+    {
+        text += fmt::format("lake {:.3f} {:.3f} {:.3f}\n", lake.height, lake.clarity, lake.waves);
+        for (Ogre::Vector2 const& place : lake.shore) { text += fmt::format("{:.2f} {:.2f}\n", place.x, place.y); }
+    }
     return text;
 }
 
-bool RiverCourse::Read(std::string const& text, std::vector<RiverCourse>& courses)
+bool InlandWater::Read(std::string const& text)
 {
+    bool is_lake = false; // Of the current lines
     std::istringstream lines(text);
     std::string line;
     while (std::getline(lines, line))
@@ -127,15 +140,32 @@ bool RiverCourse::Read(std::string const& text, std::vector<RiverCourse>& course
             std::string keyword;
             if (!(values >> keyword >> course.speed >> course.clarity >> course.foam) || keyword != "river")
                 return false;
-            courses.push_back(course);
+            rivers.push_back(course);
+            is_lake = false;
+        }
+        else if (line.find("lake") != std::string::npos)
+        {
+            LakeWater lake;
+            std::string keyword;
+            if (!(values >> keyword >> lake.height >> lake.clarity >> lake.waves) || keyword != "lake")
+                return false;
+            lakes.push_back(lake);
+            is_lake = true;
+        }
+        else if (is_lake)
+        {
+            Ogre::Vector2 place;
+            if (!(values >> place.x >> place.y))
+                return false;
+            lakes.back().shore.push_back(place);
         }
         else
         {
-            Section section;
-            if (courses.empty()
+            RiverCourse::Section section;
+            if (rivers.empty()
                 || !(values >> section.surface.x >> section.surface.y >> section.surface.z >> section.reach[0] >> section.reach[1]))
                 return false;
-            courses.back().sections.push_back(section);
+            rivers.back().sections.push_back(section);
         }
     }
     return true;

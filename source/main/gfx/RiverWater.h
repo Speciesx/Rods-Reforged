@@ -17,7 +17,7 @@
 */
 
 /// @file
-/// @brief The picture of flowing water in rivers.
+/// @brief The picture of the water in rivers and lakes.
 
 #pragma once
 
@@ -36,7 +36,7 @@ namespace RoR {
 /// @addtogroup Gfx
 /// @{
 
-/// One surface for the water of all rivers, a grid along them. How deep it is comes from the terrain, so the water ends where the banks
+/// One surface for the water of all rivers and lakes, a grid along them. How deep it is comes from the terrain, so the water ends where the banks
 /// come out of it. Where rivers meet, their heights and currents go over into each other.
 /// The shaders (RoRRiver_vp.glsl, RoRRiver_fp.glsl) move the waves along with the current.
 ///
@@ -68,7 +68,7 @@ public:
     explicit RiverWater(Ogre::SceneManager* scene_manager);
     ~RiverWater();
 
-    void SetCourses(std::vector<RiverCourse> const& courses) { m_courses = courses; m_is_outdated = true; m_rebuild_time = 0; }
+    void SetWater(InlandWater const& water) { m_water = water; m_is_outdated = true; m_rebuild_time = 0; }
     void NotifyHeightsEdited();
     bool NeedsRebuild(float sea_height) const; //!< Nobody may call `GetWaveScale()` during the next `Update()`
     void Update(Scene const& scene); //!< Call it before the scene is rendered
@@ -83,7 +83,7 @@ public:
 private:
     class Chunk;
     struct Vertex;
-    struct Surface; //!< A river on its way to the graphics card
+    struct Surface; //!< A river or lake on its way to the graphics card
     /// `GetWaveScale()` for a part of the world, in between it's interpolated
     struct WaveScaleMap
     {
@@ -111,12 +111,13 @@ private:
 
     void Rebuild(Scene const& scene);
     void MakeChunks(std::vector<Surface> const& surfaces, Scene const& scene);
-    void AddSquare(int column, int row, std::vector<Vertex> const& grid, Scene const& scene);
-    Vertex MakeVertex(Ogre::Vector2 const& place, std::vector<Surface> const& surfaces, std::vector<size_t> const& near_surfaces, Scene const& scene) const;
+    void AddSquare(int column, int row, std::vector<Vertex> const& grid, std::vector<Ogre::Vector2> const& currents, Scene const& scene);
+    /// @param current What moves things in the water. In a lake only its waves move
+    static Vertex MakeVertex(Ogre::Vector2 const& place, std::vector<Surface> const& surfaces, std::vector<size_t> const& near_surfaces, Scene const& scene, Ogre::Vector2& current);
     void CalmSea(std::vector<Surface> const& surfaces, float sea_height);
 
     Ogre::SceneManager*                 m_scene_manager;
-    std::vector<RiverCourse>            m_courses;
+    InlandWater                         m_water;
     std::vector<std::unique_ptr<Chunk>> m_chunks;
     WaveScaleMap                        m_wave_scale;
     SquareMap                           m_square_map;

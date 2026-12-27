@@ -48,6 +48,9 @@ static const float SEAM_FOAM = 0.35f;        //!< Where both currents meet it's 
 static const float SEAM_WIDTH = 3.f;         //!< To both sides
 static const float SEA_FADE_DEPTH = 0.7f;    //!< Part of the depth. A river turns into the sea where that much of it is above it
 static const float MIN_SEA_FADE = 0.35f;     //!< Meters
+static const float MIN_DRIFT = 0.1f, MAX_DRIFT = 1.6f; //!< Meters per second, of the waves on a lake
+static const Vector2 WIND(0.8f, 0.6f);
+static const float LAKE_FOAM = 0.4f;
 static const float SEA_CALM_HEIGHT = 1.2f;   //!< Lower rivers would have the waves of the sea above their surface
 
 static float Smooth(float value, float from, float to)
@@ -89,12 +92,20 @@ struct RiverWater::Surface
     };
     struct Area { Vector2 min, max; }; //!< X, Z
 
+    float             speed = 0.f, clarity = 1.f, foam = 0.f; //!< See `RiverWaterSettings`
     std::vector<Row>  rows;
     std::vector<Area> areas; //!< Of `AREA_ROWS` rows each, so that the nearest ones are found quickly
+
+    ShoreLine         shore;            //!< Of a lake, it has no rows
+    float             lake_height = 0.f;
+    bool              is_below_sea = false;
+    Vector2           drift = Vector2::ZERO; //!< Of its waves
 
     static const int AREA_ROWS = 32;
 
     Surface(RiverCourse const& course, std::function<float(float, float)> const& get_ground);
+    explicit Surface(LakeWater const& lake);
+    bool  IsLake() const { return !shore.GetPoints().empty(); }
     void  FadeOut(float sea_height);
     void  MixInto(std::vector<Surface> const& surfaces, size_t own_index); //!< Those before it are the rivers into which it may flow
     Place Locate(Vector2 const& place) const;
@@ -102,7 +113,15 @@ struct RiverWater::Surface
     float GetSize() const; //!< Square meters
 };
 
-RiverWater::Surface::Surface(RiverCourse const& course, std::function<float(float, float)> const& get_ground)
+RiverWater::Surface::Surface(LakeWater const& lake):
+    clarity(lake.clarity), foam(LAKE_FOAM), shore(lake.shore), lake_height(lake.height),
+    drift(WIND * Math::lerp(MIN_DRIFT, MAX_DRIFT, Math::Clamp(lake.waves, 0.f, 1.f)))
+{
+    if (this->IsLake()) { areas.push_back({ shore.GetMin() - Vector2(BANK_MARGIN), shore.GetMax() + Vector2(BANK_MARGIN) }); }
+}
+
+RiverWater::Surface::Surface(RiverCourse const& course, std::function<float(float, float)> const& get_ground):
+    speed(course.speed), clarity(course.clarity), foam(course.foam)
 {
     for (RiverCourse::Section const& section : course.sections)
     {
@@ -180,6 +199,7 @@ void RiverWater::Surface::FadeOut(float sea_height)
 {
     static const float ABOVE_SEA = 0.02f;
 
+    is_below_sea = lake_height < sea_height + ABOVE_SEA;
     for (Row& row : rows)
     {
         row.fade *= Smooth(row.height, sea_height + ABOVE_SEA, sea_height + std::max(row.depth * SEA_FADE_DEPTH, MIN_SEA_FADE));
@@ -190,6 +210,19 @@ void RiverWater::Surface::FadeOut(float sea_height)
 RiverWater::Surface::Place RiverWater::Surface::Locate(Vector2 const& place) const
 {
     static const float OPEN_LENGTH = 2.f; // In which it ends where there is no bank
+
+    if (this->IsLake())
+    {
+        Place lake;
+        lake.beside = -shore.Locate(place, JOIN_LENGTH * 2.f).beside;
+        if (is_below_sea || lake.beside < -BANK_MARGIN)
+            return Place();
+        lake.flow = drift;
+        lake.height = lake_height;
+        lake.cover = 1.f;
+        lake.share = Smooth(lake.beside, 0.f, JOIN_LENGTH);
+        return lake;
+    }
 
     float nearest = std::numeric_limits<float>::max();
     int found = -1;
@@ -239,7 +272,7 @@ RiverWater::Surface::Place RiverWater::Surface::Locate(Vector2 const& place) con
 
 float RiverWater::Surface::GetSize() const
 {
-    float size = 0.f;
+    float size = shore.GetSize();
     for (size_t i = 1; i < rows.size(); i++) { size += rows[i].middle.distance(rows[i - 1].middle) * (this->GetWidth(rows[i]) + 2.f * BANK_MARGIN); }
     return size;
 }
@@ -264,7 +297,7 @@ void RiverWater::Surface::MixInto(std::vector<Surface> const& surfaces, size_t o
 }
 
 /// All rivers together are one surface. So there are no two waters above each other where they meet, and no gaps
-RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surface> const& surfaces, std::vector<size_t> const& near_surfaces, Scene const& scene) const
+RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surface> const& surfaces, std::vector<size_t> const& near_surfaces, Scene const& scene, Vector2& current)
 {
     static const float SPEED_PER_SLOPE = 4.f; // Like in Manning's formula, with the root of the slope
     static const float MIN_SPEED = 0.15f;     // Part of it, where it's shallow
@@ -277,22 +310,24 @@ RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surf
     float height = 0.f, slope = 0.f, foam = 0.f, clarity = 0.f;
     bool is_beyond_bank = true;
     Vector2 flow = Vector2::ZERO;
+    current = Vector2::ZERO;
     for (size_t index : near_surfaces) // Each one covers those before it
     {
         const Surface::Place here = surfaces[index].Locate(place);
         if (here.cover <= 0.f)
             continue;
 
-        RiverCourse const& course = m_courses[index];
-        const float speed = course.speed * (0.7f + SPEED_PER_SLOPE * std::sqrt(here.slope))
+        Surface const& surface = surfaces[index];
+        const float speed = surface.IsLake() ? 1.f : surface.speed * (0.7f + SPEED_PER_SLOPE * std::sqrt(here.slope))
             * std::max(std::sqrt(Math::Clamp((here.height - ground) / here.depth, 0.f, 1.f)), MIN_SPEED);
         const float strength = here.cover * (1.f - main_share * (1.f - here.mix * Smooth(here.beside, 0.f, JOIN_LENGTH)));
         const float part = strength / std::max(strength + cover * (1.f - strength), 0.0001f);
         height = Math::lerp(height, here.height, part);
         slope = Math::lerp(slope, here.slope, part);
-        foam = Math::lerp(foam, course.foam, part);
-        clarity = Math::lerp(clarity, course.clarity, part);
+        foam = Math::lerp(foam, surface.foam, part);
+        clarity = Math::lerp(clarity, surface.clarity, part);
         flow = Math::lerp(flow, here.flow * speed, part);
+        current = Math::lerp(current, surface.IsLake() ? Vector2::ZERO : here.flow * speed, part);
         seam = std::max(seam, here.seam * here.mix * main_share);
         main_share = std::max(main_share, here.share);
         cover = 1.f - (1.f - cover) * (1.f - here.cover);
@@ -385,7 +420,7 @@ void RiverWater::NotifyHeightsEdited()
 
 bool RiverWater::NeedsRebuild(float sea_height) const
 {
-    return (m_is_outdated || (sea_height != m_sea_height && !m_courses.empty()))
+    return (m_is_outdated || (sea_height != m_sea_height && !m_water.IsEmpty()))
         && Root::getSingleton().getTimer()->getMilliseconds() >= m_rebuild_time;
 }
 
@@ -427,7 +462,8 @@ void RiverWater::Rebuild(Scene const& scene)
     m_sea_height = scene.sea_height;
 
     std::vector<Surface> surfaces;
-    for (RiverCourse const& course : m_courses) { surfaces.emplace_back(course, scene.get_ground); }
+    for (LakeWater const& lake : m_water.lakes) { surfaces.emplace_back(lake); }
+    for (RiverCourse const& course : m_water.rivers) { surfaces.emplace_back(course, scene.get_ground); }
     this->CalmSea(surfaces, scene.sea_height);
 
     for (size_t i = 0; i < surfaces.size(); i++)
@@ -455,6 +491,9 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
             {
                 for (int column = static_cast<int>(std::floor(first.x)); column <= static_cast<int>(std::floor(last.x)); column++)
                 {
+                    const Vector2 centre = Vector2(static_cast<float>(column) + 0.5f, static_cast<float>(row) + 0.5f) * chunk_size;
+                    if (surfaces[index].IsLake() && surfaces[index].shore.Locate(centre, chunk_size).beside > chunk_size * 0.75f + BANK_MARGIN)
+                        continue;
                     std::vector<size_t>& here = squares[{ column, row }];
                     if (here.empty() || here.back() != index) { here.push_back(index); }
                 }
@@ -484,13 +523,17 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
     for (auto const& square : squares)
     {
         std::vector<Vertex> grid;
+        std::vector<Vector2> currents;
         grid.reserve(ROW * ROW);
+        currents.reserve(ROW * ROW);
         for (int i = 0; i < ROW * ROW; i++) // Whole numbers, so that the edges of the squares fit together
         {
             const Vector2 place(static_cast<float>(square.first.first * CHUNK_CELLS + i % ROW), static_cast<float>(square.first.second * CHUNK_CELLS + i / ROW));
-            grid.push_back(this->MakeVertex(place * cell, surfaces, square.second, scene));
+            Vector2 current;
+            grid.push_back(MakeVertex(place * cell, surfaces, square.second, scene, current));
+            currents.push_back(current);
         }
-        this->AddSquare(square.first.first, square.first.second, grid, scene);
+        this->AddSquare(square.first.first, square.first.second, grid, currents, scene);
 
         // Only the triangles with water
         const float column = static_cast<float>(square.first.first), row = static_cast<float>(square.first.second);
@@ -534,6 +577,7 @@ void RiverWater::MakeChunks(std::vector<Surface> const& surfaces, Scene const& s
 void RiverWater::CalmSea(std::vector<Surface> const& surfaces, float sea_height)
 {
     static const float CALM_MARGIN = 3.f, WAVES_BEGIN = 2.5f; // Meters beside the river, and up to how many times that far it's calmer
+    static const float MAX_CALM_LENGTH = 100.f; // Around a large lake
     static const float MIN_CELL = 4.f;
     static const int   MAX_CELLS = 512;
 
@@ -555,6 +599,14 @@ void RiverWater::CalmSea(std::vector<Surface> const& surfaces, float sea_height)
             min.makeFloor(circle.centre - reach);
             max.makeCeil(circle.centre + reach);
         }
+        if (surface.IsLake() && surface.lake_height >= sea_height && surface.lake_height < sea_height + SEA_CALM_HEIGHT)
+        {
+            const Circle circle = { (surface.shore.GetMin() + surface.shore.GetMax()) * 0.5f, surface.shore.GetMin().distance(surface.shore.GetMax()) * 0.5f + CALM_MARGIN };
+            circles.push_back(circle);
+            const Vector2 reach(circle.radius + std::min(circle.radius * (WAVES_BEGIN - 1.f), MAX_CALM_LENGTH));
+            min.makeFloor(circle.centre - reach);
+            max.makeCeil(circle.centre + reach);
+        }
     }
     if (circles.empty())
         return;
@@ -567,7 +619,7 @@ void RiverWater::CalmSea(std::vector<Surface> const& surfaces, float sea_height)
     map.values.assign(static_cast<size_t>(map.columns) * map.rows, 1.f);
     for (Circle const& circle : circles)
     {
-        const float reach = circle.radius * WAVES_BEGIN;
+        const float reach = circle.radius + std::min(circle.radius * (WAVES_BEGIN - 1.f), MAX_CALM_LENGTH);
         const Vector2 first = (circle.centre - Vector2(reach) - min) / map.cell, last = (circle.centre + Vector2(reach) - min) / map.cell;
         for (int row = std::max(0, static_cast<int>(first.y)); row <= std::min(map.rows - 1, static_cast<int>(last.y) + 1); row++)
         {
@@ -581,19 +633,19 @@ void RiverWater::CalmSea(std::vector<Surface> const& surfaces, float sea_height)
     }
 }
 
-void RiverWater::AddSquare(int column, int row, std::vector<Vertex> const& grid, Scene const& scene)
+void RiverWater::AddSquare(int column, int row, std::vector<Vertex> const& grid, std::vector<Vector2> const& currents, Scene const& scene)
 {
     std::vector<Sample> samples;
     samples.reserve(grid.size());
-    for (Vertex const& vertex : grid)
+    for (size_t i = 0; i < grid.size(); i++)
     {
+        Vertex const& vertex = grid[i];
         Sample sample;
         sample.height = vertex.position.y;
         sample.ground = scene.get_ground(vertex.position.x, vertex.position.z);
         sample.cover = vertex.flow[3];
         sample.clarity = vertex.look[2];
-        const float speed = std::sqrt(vertex.flow[0] * vertex.flow[0] + vertex.flow[1] * vertex.flow[1]);
-        sample.current = Vector3(vertex.flow[0], -vertex.look[0] * speed, vertex.flow[1]) * sample.cover;
+        sample.current = Vector3(currents[i].x, -vertex.look[0] * currents[i].length(), currents[i].y) * sample.cover;
         samples.push_back(sample);
     }
     m_square_map.numbers[static_cast<size_t>(row - m_square_map.first_row) * m_square_map.columns + column - m_square_map.first_column] = static_cast<int>(m_squares.size());

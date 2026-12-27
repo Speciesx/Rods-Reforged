@@ -305,6 +305,7 @@ void TerrainEditor::SetMode(TerrainEditorMode mode)
     this->Deactivate();
     m_mode = mode;
     m_is_select_requested = false;
+    m_river_builder->SetLakeMode(mode == TerrainEditorMode::LAKE);
     m_placer->rails = (mode == TerrainEditorMode::RAILS);
     m_road_builder->SetRailMode(mode == TerrainEditorMode::RAILWAY);
     m_placer->vehicles = (mode == TerrainEditorMode::VEHICLES);
@@ -325,7 +326,8 @@ TerrainTool* TerrainEditor::GetActiveTool() const
     switch (this->GetMode())
     {
     case TerrainEditorMode::SHAPE:   return m_sculptor.get();
-    case TerrainEditorMode::RIVER:   return m_river_builder.get();
+    case TerrainEditorMode::RIVER:
+    case TerrainEditorMode::LAKE:    return m_river_builder.get();
     case TerrainEditorMode::PAINT:   return m_painter.get();
     case TerrainEditorMode::OBJECTS:
     case TerrainEditorMode::VEHICLES:
@@ -529,10 +531,10 @@ void TerrainEditor::UpdateInputEvents(float dt)
             m_was_mouse_down = true; // This click is used up
             return;
         }
-        else if (pick.is_ground && m_river_builder->IsRiverAt(pick.position)) // Same
+        else if (pick.is_ground && (m_river_builder->IsRiverAt(pick.position) || m_river_builder->IsLakeAt(pick.position))) // Same
         {
-            this->SetMode(TerrainEditorMode::RIVER);
-            m_river_builder->SelectRiverAt(pick.position);
+            this->SetMode(m_river_builder->IsRiverAt(pick.position) ? TerrainEditorMode::RIVER : TerrainEditorMode::LAKE);
+            m_river_builder->SelectAt(pick.position);
             m_was_mouse_down = true;
             return;
         }

@@ -116,6 +116,9 @@ struct RiverHit
 /// -1 to 1, changes over `length` meters and also over shorter distances. Always the same at the same place
 float GetGroundNoise(float x, float z, float length);
 
+/// Goes through all points without loops or overshooting. `part`: 0 - 1, from the second to the third one
+Ogre::Vector2 GetCurvePoint(std::array<Ogre::Vector2, 4> const& p, float part);
+
 /// Places in the world in rows and columns
 struct RiverGrid
 {
@@ -129,6 +132,8 @@ struct RiverGrid
     static RiverGrid Crop(float left, float top, float step_x, float step_z, int size, Ogre::Vector2 const& area_min, Ogre::Vector2 const& area_max);
 };
 
+class LakeShape;
+
 class RiverShape
 {
 public:
@@ -140,6 +145,7 @@ public:
         GetHeight get_ground;         //!< As it is now. Null: only the course and width, for a preview
         std::vector<RiverShape const*> main_rivers;  //!< Where this one meets them, it takes on their height
         std::vector<RiverShape const*> other_rivers; //!< An end in one of these is open, without a bank around it. Includes `main_rivers`
+        std::vector<LakeShape const*>  lakes; //!< A river which begins or ends in one has the height of its water there
         float     sea_height = std::numeric_limits<float>::lowest();
     };
     /// The nearest place of a river
@@ -156,6 +162,7 @@ public:
     /// @param points X, Z; at least two
     /// @param seed Another river changes its width and banks in another way
     /// @param marks For each point, where in this pattern it is, in meters. So the rest of a river stays as it is when a point moves
+    /// An end in one of the lakes is shortened, the current doesn't go on through the whole lake.
     /// An end in one of the `main_rivers` turns into the direction of its current, and runs along its bank for a while
     RiverShape(std::vector<Ogre::Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const& surroundings);
 
@@ -191,6 +198,7 @@ private:
         std::vector<Ogre::Vector2> points;      //!< Away from the river, in place of its end. Empty: there is none
         std::vector<float>         half_widths;
     };
+    static Junction FindLake(std::vector<Ogre::Vector2> const& points, bool is_last, RiverSettings const& settings, Surroundings const& surroundings);
     static Junction FindJunction(std::vector<Ogre::Vector2> const& points, bool is_last, RiverSettings const& settings, Surroundings const& surroundings);
     void ComputeCourse(std::vector<Ogre::Vector2> const& points, std::array<Junction, 2> const& junctions, std::vector<float>& fixed_widths, std::vector<float>& fixed_shares);
     void MakeDelta(RiverSettings const& settings, uint32_t seed, GetHeight const& get_ground);
@@ -200,6 +208,7 @@ private:
     void JoinRiver(RiverShape const& main);
     void JoinWater(RiverShape const& main);
     void KeepWaterBetweenBanks(RiverSettings const& settings, Surroundings const& surroundings);
+    void JoinLake(LakeShape const& lake, RiverSettings const& settings, bool is_water);
     std::vector<Place> LocateSections(RiverShape const& main) const;
     void JoinHeights(std::vector<float>& heights, std::vector<Place> const& places, float RiverHit::* main_height) const;
     float GetDepth(RiverSettings const& settings, int section) const;

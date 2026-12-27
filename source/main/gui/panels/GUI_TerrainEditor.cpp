@@ -243,6 +243,7 @@ void TerrainEditorPanel::Draw()
     {
     case TerrainEditorMode::SHAPE:   this->DrawShapeWindow(); break;
     case TerrainEditorMode::RIVER:   this->DrawRiverWindow(); this->DrawRiverSection(); break;
+    case TerrainEditorMode::LAKE:    this->DrawLakeWindow(); this->DrawLakeCut(); break;
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
     case TerrainEditorMode::OBJECTS: this->DrawObjectBrowser(); this->DrawPlacementWindow(); break;
     case TerrainEditorMode::VEHICLES: this->DrawVehicleBrowser(); this->DrawVehicleWindow(); break;
@@ -317,6 +318,11 @@ void TerrainEditorPanel::DrawToolbar()
     if (Toggle(_LC("TerrainEditor", "Rivers"), mode == TerrainEditorMode::RIVER, size))
     {
         editor->SetMode(TerrainEditorMode::RIVER);
+        editor->GetRiverBuilder().ChooseLayers();
+    }
+    if (Toggle(_LC("TerrainEditor", "Lakes"), mode == TerrainEditorMode::LAKE, size))
+    {
+        editor->SetMode(TerrainEditorMode::LAKE);
         editor->GetRiverBuilder().ChooseLayers();
     }
     if (Toggle(_LC("TerrainEditor", "Paint"), mode == TerrainEditorMode::PAINT, size))
@@ -588,6 +594,142 @@ void TerrainEditorPanel::DrawRiverSection()
         ImGui::TextColored(COLOR_UNSAVED, "%s %.1f m", _LC("TerrainEditor", "Dry, above the water by"), -water_depth);
     if (RiverShape const* shape = builder.GetShape())
         ImGui::Text("%s %.0f m, %s %.1f %%", _LC("TerrainEditor", "Length"), shape->GetLength(), _LC("TerrainEditor", "slope"), shape->GetSlope() * 100.f);
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawLakeWindow()
+{
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Lakes"), 1.f, 19.f, /*from_right:*/true))
+    {
+        this->DrawLakeSettings();
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawLakeSettings()
+{
+    static const float LEVEL_RANGE = 50.f; // Meters, up and down from the lowest place of the shore
+
+    TerrainRiverBuilder& builder = GetEditor()->GetRiverBuilder();
+    LakeSettings& settings = builder.lake_settings;
+    LakeShape const* lake = builder.GetLake();
+    const bool is_finished = builder.IsLakeFinished();
+    const bool is_hollow = lake ? lake->IsFilled() : builder.fills_hollow;
+    const ImVec2 half(ColumnWidth(2), 0.f);
+    if (!builder.HasRiver())
+    {
+        if (Toggle(_LC("TerrainEditor", "Draw shore"), !builder.fills_hollow, half)) { builder.fills_hollow = false; }
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Fill hollow"), builder.fills_hollow, half)) { builder.fills_hollow = true; }
+        ImGui::TextWrapped("%s", builder.fills_hollow ? _LC("TerrainEditor", "Click into a hollow, the water rises up to its lowest rim")
+            : _LC("TerrainEditor", "Set points around the lake and click the first one again"));
+    }
+
+    bool is_changed = false;
+    if (is_finished)
+    {
+        const float middle = lake ? lake->GetLowestShore() : settings.level;
+        if (Slider(_LC("TerrainEditor", "Water level"), "##lake_level", settings.level, std::max(0.f, middle - LEVEL_RANGE), middle + LEVEL_RANGE, "%.1f m"))
+        {
+            settings.is_level_automatic = false;
+            is_changed = true;
+        }
+        is_changed |= ImGui::Checkbox(_LC("TerrainEditor", "As high as the ground allows"), &settings.is_level_automatic);
+    }
+    if (!is_hollow)
+    {
+        is_changed |= Slider(_LC("TerrainEditor", "Depth in the middle"), "##lake_depth", settings.depth, 0.5f, 60.f, "%.1f m", 2.f);
+        is_changed |= RangeSlider(_LC("TerrainEditor", "Angle of the shore"), settings.angle, 5.f, 70.f, "%.0f\xC2\xB0");
+        is_changed |= Slider(_LC("TerrainEditor", "Shallow edge"), "##lake_edge", settings.shallow_edge, 0.f, 40.f, "%.0f m");
+    }
+    if (GetEditor()->GetPainter().GetLayerNames().size() > 1)
+    {
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Textures"));
+        is_changed |= this->DrawLayerCombo(_LC("TerrainEditor", "Lake bed"), settings.bed_layer);
+        if (!is_hollow) { is_changed |= this->DrawLayerCombo(_LC("TerrainEditor", "Steep shore"), settings.shore_layer); }
+    }
+    is_changed |= Slider(_LC("TerrainEditor", "Clear down to"), "##lake_clarity", settings.clarity, 0.2f, 20.f, "%.1f m", 2.f);
+    is_changed |= PercentSlider(_LC("TerrainEditor", "Waves"), "##lake_waves", settings.waves, 0.f);
+    if (!is_hollow)
+    {
+        is_changed |= ImGui::Checkbox(_LC("TerrainEditor", "Raise the ground where it's too low"), &settings.raises_ground);
+    }
+    is_changed |= ImGui::Checkbox(_LC("TerrainEditor", "Remove trees in the water"), &settings.removes_trees);
+    if (is_changed)
+    {
+        builder.ApplySettings();
+        lake = builder.GetLake();
+    }
+
+    if (lake)
+    {
+        const Ogre::Vector2 extent = lake->GetShore().GetMax() - lake->GetShore().GetMin();
+        ImGui::TextColored(COLOR_GOOD, "%.2f ha, %.0f x %.0f m", lake->GetShore().GetSize() / 10000.f, std::max(extent.x, extent.y), std::min(extent.x, extent.y));
+        if (!is_hollow && !settings.raises_ground && lake->GetWaterHeight() > lake->GetLowestShore())
+        {
+            ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "The shore is lower than the water"));
+        }
+    }
+    else if (is_finished)
+    {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "No lake here: the water would run out, or it would be larger than 400 ha"));
+        ImGui::PopTextWrapPos();
+    }
+    if (builder.IsTooLow())
+    {
+        ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "The ground can't go below 0 m here"));
+    }
+    if (builder.HasRiver())
+    {
+        if (ImGui::Button(is_hollow ? _LC("TerrainEditor", "Delete lake") : _LC("TerrainEditor", "Delete point"), half))
+            builder.DeletePoint();
+        ImGui::SameLine();
+        if (Toggle(is_finished ? _LC("TerrainEditor", "Done") : _LC("TerrainEditor", "Close shore"), true, half))
+            builder.FinishRiver();
+    }
+}
+
+void TerrainEditorPanel::DrawLakeCut()
+{
+    TerrainRiverBuilder& builder = GetEditor()->GetRiverBuilder();
+    TerrainRiverBuilder::Cut const& cut = builder.GetLakeCut();
+    LakeShape const* lake = builder.GetLake();
+    if (!lake || cut.after.size() < 2)
+        return;
+
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(em * 0.85f, ImGui::GetIO().DisplaySize.y - em * 13.f), ImGuiCond_FirstUseEver);
+    ImGui::Begin(_LC("TerrainEditor", "Cut through the lake"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+    const ImVec2 size(em * 22.f, em * 7.f);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(size);
+
+    // Heights are drawn larger than lengths, the water is in the middle
+    const float water = lake->GetWaterHeight();
+    const float lowest = std::min(water, *std::min_element(cut.after.begin(), cut.after.end()));
+    const float half_height = std::max(water - lowest, 1.f) * 1.3f;
+    const float bottom = pos.y + size.y;
+    auto get_place = [&](std::vector<float> const& heights, size_t i)
+    {
+        const float part = Ogre::Math::Clamp((heights[i] - water + half_height) / (2.f * half_height), 0.f, 1.f);
+        return ImVec2(pos.x + size.x * i / (heights.size() - 1), bottom - part * size.y);
+    };
+    ImDrawList* drawlist = ImGui::GetWindowDrawList();
+    const ImU32 earth = IM_COL32(75, 58, 42, 255), white = IM_COL32(255, 255, 255, 255);
+    const float surface = bottom - size.y * 0.5f;
+    for (size_t i = 1; i < cut.after.size(); i++)
+    {
+        const ImVec2 a = get_place(cut.after, i - 1), b = get_place(cut.after, i);
+        const bool is_wet = std::max(a.y, b.y) > surface && a.x > pos.x + size.x * 0.05f && b.x < pos.x + size.x * 0.95f;
+        if (is_wet) { drawlist->AddRectFilled(ImVec2(a.x, surface), ImVec2(b.x, bottom), IM_COL32(63, 126, 166, 255)); }
+        const ImVec2 corners[4] = { a, b, ImVec2(b.x, bottom), ImVec2(a.x, bottom) };
+        drawlist->AddConvexPolyFilled(corners, 4, earth);
+        drawlist->AddLine(a, b, IM_COL32(170, 160, 140, 255), 2.f);
+        if (i % 2 == 0) { drawlist->AddLine(get_place(cut.before, i - 1), get_place(cut.before, i), IM_COL32(170, 160, 140, 160), 1.5f); }
+    }
+    drawlist->AddText(ImVec2(pos.x + size.x * 0.5f - em * 1.5f, surface - em * 1.2f), white, fmt::format("{:.1f} m", water).c_str());
+    ImGui::Text("%s %.0f m, %s %.1f m", _LC("TerrainEditor", "Length"), cut.length, _LC("TerrainEditor", "depth"), water - lowest);
     this->EndWindow();
 }
 
@@ -1113,7 +1255,7 @@ void TerrainEditorPanel::DrawRiverHandles()
     static const float MIN_PIXELS = 3.f; // Far away, the sections are closer together than that
 
     TerrainEditor* editor = GetEditor();
-    if (editor->GetMode() != TerrainEditorMode::RIVER)
+    if (editor->GetMode() != TerrainEditorMode::RIVER && editor->GetMode() != TerrainEditorMode::LAKE)
         return;
 
     const ImU32 yellow = IM_COL32(255, 210, 60, 255), white = IM_COL32(255, 255, 255, 255);
@@ -1151,6 +1293,40 @@ void TerrainEditorPanel::DrawRiverHandles()
         draw_line(shape, yellow, 2.5f, false, [](RiverSection const&) { return 0.f; });
         for (RiverShape const& arm : shape.GetArms()) { draw_line(arm, yellow, 1.5f, true, [](RiverSection const&) { return 0.f; }); }
     };
+    // The shore is where the water is, not on the ground below
+    auto draw_shore = [&](std::vector<Ogre::Vector2> const& shore, ImU32 color, float thickness, bool is_dashed, float water)
+    {
+        ImVec2 last;
+        bool has_last = false;
+        for (size_t i = 0; i <= shore.size() && shore.size() > 1; i++)
+        {
+            Ogre::Vector2 const& place = shore[i % shore.size()];
+            ImVec2 screen;
+            const bool is_visible = ProjectToScreen(Ogre::Vector3(place.x, std::max(water, terrain->getHeightAt(place.x, place.y)), place.y), screen);
+            if (is_visible && has_last && i < shore.size() && Ogre::Vector2(screen.x - last.x, screen.y - last.y).squaredLength() < MIN_PIXELS * MIN_PIXELS)
+                continue;
+            if (is_visible && has_last && !(is_dashed && i % 4 >= 2)) { drawlist->AddLine(last, screen, color, thickness); }
+            last = screen;
+            has_last = is_visible;
+        }
+    };
+    if (!builder.GetShorePreview().empty())
+    {
+        draw_shore(builder.GetShorePreview(), IM_COL32(110, 220, 110, 255), 2.5f, true, std::numeric_limits<float>::lowest());
+    }
+    else if (LakeShape const* lake = builder.GetLake())
+    {
+        draw_shore(lake->GetShore().GetPoints(), yellow, 2.5f, false, lake->GetWaterHeight());
+        ImVec2 screen;
+        Ogre::Vector2 const& lowest = lake->GetLowestPlace();
+        if (ProjectToScreen(Ogre::Vector3(lowest.x, terrain->getHeightAt(lowest.x, lowest.y), lowest.y), screen))
+        {
+            const std::string text = fmt::format("{} {:.1f} m", _LC("TerrainEditor", "Lowest place of the shore:"), lake->GetLowestShore());
+            drawlist->AddCircle(screen, 6.f, yellow, 24, 2.f);
+            drawlist->AddText(ImVec2(screen.x + 12.f, screen.y - ImGui::GetFontSize() * 0.5f), yellow, text.c_str());
+        }
+    }
+
     RiverShape const& preview = builder.GetPreview();
     if (!preview.GetSections().empty())
     {
@@ -2169,6 +2345,20 @@ void TerrainEditorPanel::DrawHintBar()
             Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "finish or deselect river"));
         }
         break;
+    case TerrainEditorMode::LAKE:
+        Hint(lmb.c_str(), GetEditor()->GetRiverBuilder().fills_hollow && !GetEditor()->GetRiverBuilder().HasRiver()
+            ? _LC("TerrainEditor", "fill the hollow") : _LC("TerrainEditor", "set or pick point"), true);
+        Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "move point"));
+        Hint("Shift + click", _LC("TerrainEditor", "remove point"));
+        if (GetEditor()->GetRiverBuilder().IsLakeFinished())
+        {
+            Hint("Ctrl + wheel", _LC("TerrainEditor", "water level"));
+        }
+        if (GetEditor()->GetRiverBuilder().HasRiver())
+        {
+            Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "close or deselect lake"));
+        }
+        break;
     case TerrainEditorMode::PAINT:
         Hint(lmb.c_str(), _LC("TerrainEditor", "paint"), true);
         Hint("Shift", _LC("TerrainEditor", "erase"));
@@ -2524,7 +2714,7 @@ void TerrainEditorPanel::DrawCursorOutline()
         return;
     if ((mode == TerrainEditorMode::ROADS || mode == TerrainEditorMode::RAILWAY) && editor->GetRoadBuilder().IsMouseOnRoad())
         return;
-    if (mode == TerrainEditorMode::RIVER && editor->GetRiverBuilder().IsMouseOnPoint())
+    if ((mode == TerrainEditorMode::RIVER || mode == TerrainEditorMode::LAKE) && editor->GetRiverBuilder().IsMouseOnPoint())
         return;
     const bool uses_brush = mode == TerrainEditorMode::SHAPE || mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::TREES || mode == TerrainEditorMode::GRASS;
     const float radius = uses_brush ? editor->GetBrush().radius : 2.f;

@@ -18,6 +18,8 @@
 
 #include "RiverShape.h"
 
+#include "LakeShape.h"
+
 #include <OgreMath.h>
 
 #include <algorithm>
@@ -145,7 +147,7 @@ RiverGrid RiverGrid::Crop(float left, float top, float step_x, float step_z, int
 }
 
 /// Centripetal Catmull-Rom spline: goes through all points without loops or overshooting
-static Vector2 GetCurvePoint(std::array<Vector2, 4> const& p, float part)
+Vector2 RoR::GetCurvePoint(std::array<Vector2, 4> const& p, float part)
 {
     std::array<float, 4> t = { 0.f };
     for (int i = 1; i < 4; i++) { t[i] = t[i - 1] + std::sqrt(std::max(p[i - 1].distance(p[i]), 0.01f)); }
@@ -199,8 +201,13 @@ static Vector2 GetPlaceBeside(RiverSection const& section, int side, float dista
 RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& settings, uint32_t seed, std::vector<float> const& marks, Surroundings const& surroundings)
 {
     std::vector<float> fixed_widths, fixed_shares;
-    this->ComputeCourse(points, { FindJunction(points, /*is_last:*/false, settings, surroundings), FindJunction(points, /*is_last:*/true, settings, surroundings) },
-        fixed_widths, fixed_shares);
+    std::array<Junction, 2> junctions;
+    for (int end = 0; end < 2; end++)
+    {
+        junctions[end] = FindLake(points, end != 0, settings, surroundings);
+        if (junctions[end].points.empty()) { junctions[end] = FindJunction(points, end != 0, settings, surroundings); }
+    }
+    this->ComputeCourse(points, junctions, fixed_widths, fixed_shares);
     for (size_t i = 1; i < m_point_sections.size(); i++)
     {
         const float start = m_sections[m_point_sections[i - 1]].along;
@@ -234,10 +241,24 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
     if (!surroundings.get_ground)
         return;
 
-    this->ComputeHeights(settings, surroundings.get_natural_ground);
+    this->ComputeHeights(settings, [&surroundings](float x, float z)
+    {
+        float height = surroundings.get_natural_ground(x, z);
+        for (LakeShape const* lake : surroundings.lakes)
+        {
+            if (lake->IsInside(Vector2(x, z))) { height = std::max(height, lake->GetWaterHeight()); }
+        }
+        return height;
+    });
     for (RiverShape const* main : surroundings.main_rivers)
     {
         this->JoinRiver(*main);
+    }
+    for (LakeShape const* lake : surroundings.lakes)
+    {
+        this->JoinLake(*lake, settings, /*is_water:*/false);
+        m_open_ends[0] = m_open_ends[0] || lake->IsInside(Vector2(m_sections.front().position.x, m_sections.front().position.z));
+        m_open_ends[1] = m_open_ends[1] || lake->IsInside(Vector2(m_sections.back().position.x, m_sections.back().position.z));
     }
     for (RiverShape const* other : surroundings.other_rivers)
     {
@@ -254,10 +275,43 @@ RiverShape::RiverShape(std::vector<Vector2> const& points, RiverSettings const& 
     {
         this->JoinWater(*main);
     }
+    for (LakeShape const* lake : surroundings.lakes)
+    {
+        this->JoinLake(*lake, settings, /*is_water:*/true);
+    }
     if (settings.has_delta && !this->EndsInRiver() && this->GetMouth().ground > surroundings.sea_height)
     {
         this->MakeDelta(settings, seed, surroundings.get_ground);
     }
+}
+
+RiverShape::Junction RiverShape::FindLake(std::vector<Vector2> const& points, bool is_last, RiverSettings const& settings, Surroundings const& surroundings)
+{
+    static const float STEP = 1.f;
+    static const float MIN_DISTANCE = 8.f, MAX_DISTANCE = 25.f; // Meters from the shore
+    static const float MIN_LENGTH = 1.f;
+
+    Junction junction;
+    Vector2 const& end = is_last ? points.back() : points.front();
+    Vector2 const& before = is_last ? points[points.size() - 2] : points[1];
+    for (LakeShape const* lake : surroundings.lakes)
+    {
+        if (!lake->IsInside(end) || lake->IsInside(before))
+            continue;
+
+        const Vector2 way = (end - before).normalisedCopy();
+        const float length = before.distance(end);
+        float distance = 0.f;
+        while (distance < length && !lake->IsInside(before + way * distance)) { distance += STEP; }
+        distance += Math::Clamp(settings.width.to, MIN_DISTANCE, MAX_DISTANCE);
+        if (distance < length && distance > MIN_LENGTH && lake->IsInside(before + way * distance))
+        {
+            junction.points = { before + way * distance };
+            junction.half_widths = { 0.f }; // As wide as it is
+        }
+        break;
+    }
+    return junction;
 }
 
 RiverShape::Junction RiverShape::FindJunction(std::vector<Vector2> const& points, bool is_last, RiverSettings const& settings, Surroundings const& surroundings)
@@ -544,7 +598,9 @@ void RiverShape::KeepWaterBetweenBanks(RiverSettings const& settings, Surroundin
             const float max_depth = top - GetFreeboard(this->GetDepth(settings, i)) - section.position.y;
             const Vector2 edge = GetPlaceBeside(section, side, section.edge[side]);
             if (max_depth < depth && std::none_of(surroundings.other_rivers.begin(), surroundings.other_rivers.end(),
-                [&edge](RiverShape const* other) { return other->Locate(edge).is_inside; })) // Else the water of that one is there, and not a bank
+                [&edge](RiverShape const* other) { return other->Locate(edge).is_inside; })
+                && std::none_of(surroundings.lakes.begin(), surroundings.lakes.end(),
+                [&edge](LakeShape const* lake) { return lake->IsInside(edge); })) // Else the water of that one is there, and not a bank
             {
                 depth = max_depth;
             }
@@ -781,6 +837,28 @@ void RiverShape::JoinWater(RiverShape const& main)
 {
     this->JoinHeights(m_water_heights, this->LocateSections(main), &RiverHit::water);
     for (size_t i = 0; i < m_sections.size(); i++) { m_water_heights[i] = std::max(m_water_heights[i], m_sections[i].position.y); }
+}
+
+void RiverShape::JoinLake(LakeShape const& lake, RiverSettings const& settings, bool is_water)
+{
+    std::vector<Place> places;
+    std::vector<float> heights;
+    for (int i = 0; i < static_cast<int>(m_sections.size()); i++)
+    {
+        RiverSection const& section = m_sections[i];
+        Place place;
+        place.hit.beside = lake.IsInside(Vector2(section.position.x, section.position.z)) ? -1.f : 1.f;
+        place.hit.water = lake.GetWaterHeight();
+        place.hit.bed = lake.GetWaterHeight() - this->GetDepth(settings, i) * settings.water.level; // So it opens the shore, too
+        places.push_back(place);
+        heights.push_back(is_water ? m_water_heights[i] : section.position.y);
+    }
+    this->JoinHeights(heights, places, is_water ? &RiverHit::water : &RiverHit::bed);
+    for (size_t i = 0; i < m_sections.size(); i++)
+    {
+        if (is_water) { m_water_heights[i] = std::max(heights[i], m_sections[i].position.y); }
+        else          { m_sections[i].position.y = heights[i]; }
+    }
 }
 
 void RiverShape::JoinHeights(std::vector<float>& heights, std::vector<Place> const& places, float RiverHit::* main_height) const

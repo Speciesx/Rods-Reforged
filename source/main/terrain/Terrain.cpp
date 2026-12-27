@@ -476,28 +476,28 @@ void RoR::Terrain::initRivers()
     if (m_def->rivers_file.empty())
         return;
 
-    std::vector<RiverCourse> courses;
+    InlandWater water;
     try
     {
         const std::string text = ResourceGroupManager::getSingleton().openResource(m_def->rivers_file, this->getTerrainFileResourceGroup())->getAsString();
-        if (!RiverCourse::Read(text, courses))
+        if (!water.Read(text))
         {
-            LOG(fmt::format("[RoR|Terrain] '{}' is damaged, some rivers are missing", m_def->rivers_file));
+            LOG(fmt::format("[RoR|Terrain] '{}' is damaged, some rivers or lakes are missing", m_def->rivers_file));
         }
     }
     catch (...)
     {
         RoR::HandleGenericException("Loading the rivers");
     }
-    this->SetRivers(courses);
+    this->SetRivers(water);
     this->UpdateRivers();
 }
 
-void RoR::Terrain::SetRivers(std::vector<RiverCourse> const& courses)
+void RoR::Terrain::SetRivers(InlandWater const& water)
 {
-    m_rivers = courses;
-    m_river_heights = RiverHeights(courses);
-    if (App::gfx_water_mode->getEnum<GfxWaterMode>() == GfxWaterMode::NONE || (m_river_water == nullptr && courses.empty()))
+    m_rivers = water;
+    m_river_heights = RiverHeights(water);
+    if (App::gfx_water_mode->getEnum<GfxWaterMode>() == GfxWaterMode::NONE || (m_river_water == nullptr && water.IsEmpty()))
         return;
 
     if (m_river_water == nullptr)
@@ -505,7 +505,7 @@ void RoR::Terrain::SetRivers(std::vector<RiverCourse> const& courses)
         App::GetGameContext()->GetActorManager()->SyncWithSimThread(); // The physics reads the waves
         m_river_water.reset(new RiverWater(App::GetGfxScene()->GetSceneManager()));
     }
-    m_river_water->SetCourses(courses);
+    m_river_water->SetWater(water);
 }
 
 void RoR::Terrain::UpdateRivers()

@@ -17,9 +17,11 @@
 */
 
 /// @file
-/// @brief The water of a river, as it's saved with a map (.rivers file).
+/// @brief The water of rivers and lakes, as it's saved with a map (.rivers file).
 
 #pragma once
+
+#include "ShoreLine.h"
 
 #include <OgreVector.h>
 
@@ -35,9 +37,6 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
-/// Text file, listed in the .terrn2 file as `RiversFile`. A river begins with the line `river <speed> <clarity> <foam>`,
-/// see `RiverWaterSettings`. Each line after it is a cross-section, downstream: `<x> <height of the water> <z> <left> <right>`,
-/// the last two are how far the water may reach to both sides, in meters. Lines with a semicolon are comments.
 struct RiverCourse
 {
     struct Section
@@ -52,18 +51,38 @@ struct RiverCourse
     std::vector<Section> sections;
 
     static constexpr float NO_WATER = -1.0e6f;
-
-    static std::string Write(std::vector<RiverCourse> const& courses);
-    static bool Read(std::string const& text, std::vector<RiverCourse>& courses); //!< False if there is something else in it
 };
 
-/// The water of all rivers at a place. Vegetation asks for each blade of grass, so only what is near is looked at,
+struct LakeWater
+{
+    float height = 0.f;
+    float clarity = 1.f; //!< See `RiverWaterSettings`
+    float waves = 0.f;   //!< 0 - 1
+    std::vector<Ogre::Vector2> shore; //!< X, Z. The last one is connected with the first one
+};
+
+/// Text file, listed in the .terrn2 file as `RiversFile`. A river begins with the line `river <speed> <clarity> <foam>`,
+/// see `RiverWaterSettings`. Each line after it is a cross-section, downstream: `<x> <height of the water> <z> <left> <right>`,
+/// the last two are how far the water may reach to both sides, in meters.
+/// A lake begins with `lake <height of the water> <clarity> <waves>`. Each line after it is a point of its shore: `<x> <z>`.
+/// Lines with a semicolon are comments.
+struct InlandWater
+{
+    std::vector<RiverCourse> rivers; //!< Those which flow into another one come after it
+    std::vector<LakeWater>   lakes;
+
+    bool IsEmpty() const { return rivers.empty() && lakes.empty(); }
+    std::string Write() const;
+    bool Read(std::string const& text); //!< False if there is something else in it
+};
+
+/// The water of all rivers and lakes at a place. Vegetation asks for each blade of grass, so only what is near is looked at,
 /// no matter how many rivers there are.
 class RiverHeights
 {
 public:
     RiverHeights() = default;
-    explicit RiverHeights(std::vector<RiverCourse> const& courses);
+    explicit RiverHeights(InlandWater const& water);
 
     float GetHeight(float x, float z) const; //!< The highest one, or `RiverCourse::NO_WATER`. It can be below the ground.
 
@@ -74,7 +93,14 @@ private:
         RiverCourse::Section from, to;
     };
 
+    struct Lake
+    {
+        ShoreLine shore;
+        float     height;
+    };
+
     std::unordered_map<uint64_t, std::vector<Piece>> m_cells; //!< Squares, with all pieces which reach into them
+    std::vector<Lake>                                m_lakes;
 };
 
 /// @} // addtogroup Terrain

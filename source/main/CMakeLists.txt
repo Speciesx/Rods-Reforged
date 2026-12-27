@@ -247,8 +247,10 @@ set(SOURCE_FILES
         terrain/SurfaceDock.{h,cpp}
         terrain/RailPath.{h,cpp}
         terrain/RailTrack.{h,cpp}
+        terrain/LakeShape.{h,cpp}
         terrain/RiverCourse.{h,cpp}
         terrain/RiverShape.{h,cpp}
+        terrain/ShoreLine.{h,cpp}
         terrain/RoadFootprint.{h,cpp}
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}

@@ -58,7 +58,10 @@ private:
     void DrawRiverSettings();
     bool DrawLayerCombo(const char* label, int& layer); //!< Returns true if changed
     void DrawRiverSection();     //!< Cut through the river at the selected point
-    void DrawRiverHandles();
+    void DrawLakeWindow();
+    void DrawLakeSettings();
+    void DrawLakeCut();          //!< Through the current lake, where it's longest
+    void DrawRiverHandles();     //!< And those of lakes
     void DrawPaintWindow();
     void UpdateObjectList();
     void DrawObjectBrowser();
