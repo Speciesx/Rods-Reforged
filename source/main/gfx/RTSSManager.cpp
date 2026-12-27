@@ -209,6 +209,9 @@ RTSSManager::~RTSSManager()
 MaterialPtr RTSSManager::CloneMaterial(const Material& mat, const String& name, const String& new_group)
 {
     MaterialPtr copy = mat.clone(name, new_group);
+    // The copy is also as far loaded as the original. If that's only prepared, OGRE wouldn't look again which techniques
+    // are supported after they have changed: the copy would have none, and what uses it is drawn with the default material.
+    copy->unload();
 
     const Ogre::RTShader::ShaderGenerator* generator = Ogre::RTShader::ShaderGenerator::getSingletonPtr();
     if (generator != nullptr && generator->hasShaderBasedTechnique(mat, MSN_DEFAULT, MSN_SHADERGEN))
