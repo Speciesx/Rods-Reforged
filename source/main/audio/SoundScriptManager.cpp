@@ -330,27 +330,8 @@ void SoundScriptManager::update(float dt)
         App::sim_state->getEnum<SimState>() == SimState::EDITOR_MODE)
     {
         Ogre::SceneNode* camera_node = App::GetCameraManager()->GetCameraNode();
-        static Vector3 last_camera_position;
         Ogre::Vector3 camera_position = camera_node->getPosition();
-        const Vector3 camera_movement = camera_position - last_camera_position;
-        last_camera_position = camera_position;
-
-        // The camera has moved with the vehicles since the last frame, so what counts is how long the simulation took,
-        // not how long the frame took. No step (slow motion): nothing has moved, everything keeps its velocity.
-        ActorManager* actor_manager = App::GetGameContext()->GetActorManager();
-        const float movement_time = (App::sim_state->getEnum<SimState>() == SimState::RUNNING) ? actor_manager->GetLastStepTime() : dt;
-        Vector3 camera_velocity = sound_manager->GetListenerVelocity();
-        if (movement_time > 0.f)
-        {
-            const Vector3 new_velocity = camera_movement / movement_time;
-            // More than the speed of sound at once: another camera was chosen, that's no movement
-            const bool jumped = !m_camera_jumped && (new_velocity - camera_velocity).length() > sound_manager->GetSpeedOfSound();
-            if (!jumped)
-            {
-                camera_velocity = new_velocity;
-            }
-            m_camera_jumped = jumped;
-        }
+        Ogre::Vector3 camera_velocity = App::GetCameraManager()->GetVelocity();
         Ogre::Vector3 camera_up = camera_node->getOrientation() * Ogre::Vector3::UNIT_Y;
         // Direction points down -Z by default (adapted from Ogre::Camera)
         Ogre::Vector3 camera_direction = camera_node->getOrientation() * -Ogre::Vector3::UNIT_Z;
@@ -358,7 +339,7 @@ void SoundScriptManager::update(float dt)
         this->SetListener(camera_position, camera_direction, camera_up, camera_velocity);
 
         // From the same moment as the camera
-        for (const ActorPtr& actor : actor_manager->GetActors())
+        for (const ActorPtr& actor : App::GetGameContext()->GetActorManager()->GetActors())
         {
             if (actor->ar_state != ActorState::LOCAL_SLEEPING)
             {

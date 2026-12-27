@@ -61,6 +61,9 @@ public:
     CameraBehaviors   GetCurrentBehavior() const  { return m_current_behavior; }
     Ogre::SceneNode*  GetCameraNode()             { return m_camera_node; }
     Ogre::Camera*     GetCamera()                 { return m_camera; }
+    /// Of what the camera follows: the vehicle, or zero. Choosing another camera, looking around or placing the camera
+    /// somewhere else is no movement.
+    Ogre::Vector3     GetVelocity() const;
 
     void NotifyContextChange();
     void NotifyVehicleChanged(ActorPtr new_vehicle);

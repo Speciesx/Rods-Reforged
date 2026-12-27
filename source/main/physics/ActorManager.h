@@ -96,7 +96,6 @@ public:
     bool           IsSimulationPaused() const              { return m_simulation_paused; }
     void           SetSimulationPaused(bool v)             { m_simulation_paused = v; }
     float          GetTotalTime() const                    { return m_total_sim_time; }
-    float          GetLastStepTime() const                 { return m_physics_steps * PHYSICS_DT; } //!< Simulated time between the last two states of the actors
     RoR::CmdKeyInertiaConfig& GetInertiaConfig()           { return m_inertia_config; }
     
 

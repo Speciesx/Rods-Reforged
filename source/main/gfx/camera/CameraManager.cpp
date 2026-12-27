@@ -240,6 +240,27 @@ void CameraManager::UpdateCurrentBehavior()
     }
 }
 
+Ogre::Vector3 CameraManager::GetVelocity() const
+{
+    if (m_cct_player_actor == nullptr)
+    {
+        return Vector3::ZERO;
+    }
+
+    switch (m_current_behavior)
+    {
+    case CAMERA_BEHAVIOR_VEHICLE:
+    case CAMERA_BEHAVIOR_VEHICLE_SPLINE:
+        return m_cct_player_actor->ar_nodes[0].Velocity;
+
+    case CAMERA_BEHAVIOR_VEHICLE_CINECAM:
+        return m_cct_player_actor->ar_nodes[m_cct_player_actor->ar_cinecam_node[m_cct_player_actor->ar_current_cinecam]].Velocity;
+
+    default:
+        return Vector3::ZERO;
+    }
+}
+
 void CameraManager::UpdateInputEvents(float dt) // Called every frame
 {
     if (App::sim_state->getEnum<SimState>() != SimState::RUNNING &&
