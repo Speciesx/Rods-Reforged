@@ -1,6 +1,7 @@
 // Built-in airplane dashboard of Rigs of Rods, drawn with DearIMGUI from AngelScript.
 // Loaded by 'imgui_airplane.dashboard' (a dashboard without '.layout' file), see DashBoardManager::loadDashBoard().
 // Movable by dragging the background; gear button: choose instruments, scale, reset position.
+// Full panel or one of two minimal views (settings).
 // Layout is in "design units", scaled by the user-adjustable factor.
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -19,6 +20,12 @@ const color COL_MUTED   = Col(154, 161, 171);
 const color COL_ACC_DEF = Col(239, 159, 39);  // default accent (needles)
 const color COL_BG_DEF  = Col(18, 20, 23);    // default background
 const int   BG_PCT_DEF  = 88;                 // default background opacity [%]
+const color COL_NEEDLE_DEF = Col(245, 247, 250);
+const color COL_DIM     = Col(107, 118, 131); // lamps which are off, small ticks
+const color COL_TRACK   = Col(42, 49, 58);     // empty part of rings and levers
+const color COL_LAMP_ON = Col(63, 185, 80);
+const color COL_TARGET  = Col(74, 163, 238);   // what the autopilot is set to
+const color COL_BOX     = Col(13, 18, 23, 220);
 const color COL_PILL    = Col(255, 255, 255, 26);
 const color COL_BLUE    = Col(55, 138, 221);
 const color COL_GREEN   = Col(29, 158, 117);
@@ -41,9 +48,28 @@ int   round_i(float v) { return int(floor(v + 0.5f)); }
 const array<bool> SHOW_DEF = { true, true, true, true, true, true, true, true, true };
 array<bool> g_show = SHOW_DEF; // 0..5: airspeed, altitude, vertical speed, attitude, AOA, heading; 6..8: engine RPM, pitch, torque
 bool  g_show_temp = true;
+
+const int VIEW_FULL = 0;
+const int VIEW_ONE = 1;      // minimal: airspeed ring with the horizon in the middle
+const int VIEW_TWO = 2;      // minimal: airspeed and altitude, small gauges beside them
+const int VIEW_COUNT = 3;
+int   g_view = VIEW_FULL;
+
+const int SM_ALT = 0;        // one gauge: altitude and vertical speed
+const int SM_HDG = 1;        // one gauge: heading
+const int SM_LEVERS = 2;
+const int SM_LAMPS = 3;
+const int SM_VS = 4;         // two gauges: small ones
+const int SM_ATT = 5;
+const int SM_COMPASS = 6;
+const int SM_TARGETS = 7;    // autopilot targets
+const array<bool> SHOW_MIN_DEF = { true, true, true, true, true, true, true, true };
+array<bool> g_show_min = SHOW_MIN_DEF; // minimal views, SM_*
+
 float g_scale_mul = 1.f;
 color g_col_acc = COL_ACC_DEF;
 color g_col_bg = COL_BG_DEF;
+color g_col_needle = COL_NEEDLE_DEF; // minimal views
 int   g_bg_pct = BG_PCT_DEF;
 LocalStorageClass@ g_storage;
 
@@ -82,12 +108,16 @@ void ResetSettings()
 {
     g_show = SHOW_DEF;
     g_show_temp = true;
+    g_view = VIEW_FULL;
+    g_show_min = SHOW_MIN_DEF;
     g_scale_mul = 1.f;
     g_col_acc = COL_ACC_DEF;
     g_col_bg = COL_BG_DEF;
     g_bg_pct = BG_PCT_DEF;
+    g_col_needle = COL_NEEDLE_DEF;
     g_snap = true;
-    ResetLayout();
+    for (int v = 0; v < VIEW_COUNT; v++)
+        ResetLayout(v);
 }
 
 /// Deletes the vehicle's own settings (the current values stay as they are)
@@ -183,6 +213,12 @@ void ReadSettings()
             g_show[i] = g_storage.getBool("airplane_show" + i);
     }
     if (g_storage.exists("airplane_show_temp"))   g_show_temp = g_storage.getBool("airplane_show_temp");
+    if (g_storage.exists("airplane_view"))        g_view = int(clampf(float(g_storage.getInt("airplane_view")), 0.f, float(VIEW_COUNT - 1)));
+    for (uint i = 0; i < g_show_min.length(); i++)
+    {
+        if (g_storage.exists("airplane_min" + i))
+            g_show_min[i] = g_storage.getBool("airplane_min" + i);
+    }
     LoadLayout();
     if (g_storage.exists("airplane_scale"))       g_scale_mul = clampf(g_storage.getFloat("airplane_scale"), 0.6f, 2.f);
 }
@@ -197,6 +233,9 @@ void SaveSettings()
     for (uint i = 0; i < g_show.length(); i++)
         StBool("airplane_show" + i, g_show[i]);
     StBool("airplane_show_temp", g_show_temp);
+    StInt("airplane_view", g_view);
+    for (uint i = 0; i < g_show_min.length(); i++)
+        StBool("airplane_min" + i, g_show_min[i]);
     SaveLayout();
     StFloat("airplane_scale", g_scale_mul);
     g_storage.save();
@@ -260,6 +299,19 @@ class Ctx
     void Line(float x1, float y1, float x2, float y2, const color&in col, float w)
     {
         dl.AddLine(P(x1, y1), P(x2, y2), col, w * k);
+    }
+    void Arc(float cx, float cy, float r, float from_deg, float to_deg, const color&in col, float w) // clockwise from top
+    {
+        const float a = fmin(from_deg, to_deg), b = fmax(from_deg, to_deg);
+        if (b - a < 0.5f)
+            return;
+        dl.PathClear();
+        dl.PathArcTo(P(cx, cy), r * k, (a - 90.f) * DEG2RAD, (b - 90.f) * DEG2RAD, int(fmax(6.f, (b - a) / 3.f)));
+        dl.PathStroke(col, false, w * k);
+    }
+    void Ray(float cx, float cy, float deg, float r0, float r1, const color&in col, float w) // along the radius
+    {
+        dl.AddLine(Pol(cx, cy, r0, deg), Pol(cx, cy, r1, deg), col, w * k);
     }
 }
 
@@ -343,6 +395,18 @@ float AirspeedScaleKt(float current_kt)
             return scales[i];
     }
     return scales[scales.length() - 1];
+}
+
+/// Between the numbers on the airspeed dial [kt]
+float AirspeedStep()
+{
+    const array<float> steps = { 20.f, 25.f, 40.f, 50.f, 100.f, 200.f, 250.f, 400.f };
+    for (uint i = 0; i < steps.length(); i++)
+    {
+        if (g_asi_full / steps[i] <= 8.f)
+            return steps[i];
+    }
+    return steps[steps.length() - 1];
 }
 
 // ---- Clickable areas ----
@@ -489,6 +553,14 @@ void frameStep(float dt)
     g_dirv = thisActor.getDirection();
     g_hdg_value = (g_ap !is null) ? g_ap.getHeadingValue() : 0;
 
+    ReadAttitude();
+
+    if (g_view != VIEW_FULL)
+    {
+        LayoutMinimal();
+        return;
+    }
+
     // ---- Layout (design units) ----
     const float FULL_W = 120.f, HALF_W = 64.f;
     const array<float> slot_w = { FULL_W, FULL_W, HALF_W, FULL_W, HALF_W, FULL_W };
@@ -519,8 +591,28 @@ void frameStep(float dt)
 const int EL_STRIP = 0;      // autopilot, outside temperature, settings
 const int EL_ASI = 1;        // airspeed, altitude, vertical speed, attitude, AOA, HSI: EL_ASI + 0..5
 const int EL_ENGINES = 7;
-const int EL_COUNT = 8;
-const int EL_SETTINGS = EL_STRIP; // element with the settings button (and popup)
+// Minimal views. Each view has its own ones, so each keeps its own arrangement.
+const int EL_ONE = 8;        // + MIN_*
+const int EL_TWO = 16;       // + MIN_*
+const int EL_COUNT = 24;
+
+const int MIN_SPEED = 0;
+const int MIN_LEVERS = 1;
+const int MIN_LAMPS = 2;
+const int MIN_GEAR = 3;      // settings
+const int MIN_ALT = 4;
+const int MIN_VS = 5;
+const int MIN_ATT = 6;
+const int MIN_COMPASS = 7;
+
+/// Element with the settings button (and popup)
+int SettingsElement()
+{
+    if (g_view == VIEW_ONE)
+        return EL_ONE + MIN_GEAR;
+    return (g_view == VIEW_TWO) ? EL_TWO + MIN_GEAR : EL_STRIP;
+}
+
 const float STRIP_END = 630.f;
 
 AutopilotClass@ g_ap;
@@ -538,7 +630,9 @@ color DialBg()
 
 void DrawElement(const Elem@ e)
 {
-    if (e.id == EL_STRIP)
+    if (e.id >= EL_ONE)
+        DrawMinimal(e);
+    else if (e.id == EL_STRIP)
         DrawStrip();
     else if (e.id == EL_ENGINES)
     {
@@ -547,6 +641,13 @@ void DrawElement(const Elem@ e)
     }
     else
         DrawInstrument(e.id - EL_ASI, e.x);
+}
+
+void DrawGear(float x, float y, float s, const color&in col)
+{
+    c.dl.AddCircle(c.P(x, y), 3.5f * s * c.k, col, 16, 1.6f * s * c.k);
+    for (int i = 0; i < 8; i++)
+        c.Ray(x, y, i * 45.f, 3.5f * s, 6.f * s, col, 2.f * s);
 }
 
 void DrawStrip()
@@ -604,9 +705,7 @@ void DrawStrip()
     // Settings gear
     {
         const float gx = 618.f, gy = 20.f;
-        c.dl.AddCircle(c.P(gx, gy), 3.5f * k, COL_TEXT, 16, 1.6f * k);
-        for (int i = 0; i < 8; i++)
-            c.dl.AddLine(c.Pol(gx, gy, 3.5f, i * 45.f), c.Pol(gx, gy, 6.f, i * 45.f), COL_TEXT, 2.f * k);
+        DrawGear(gx, gy, 1.f, COL_TEXT);
         if (Hit(gx - 9.f, gy - 9.f, 18.f, 18.f))
             ImGui::OpenPopup("AirDashSettings");
     }
@@ -622,14 +721,7 @@ void DrawInstrument(int which, float x)
     {
         const float cx = x + 120.f * 0.5f;
         g_asi_full = AirspeedScaleKt(kt);
-        float step = 20.f;
-        const array<float> steps = { 20.f, 25.f, 40.f, 50.f, 100.f, 200.f, 250.f, 400.f };
-        for (uint i = 0; i < steps.length(); i++)
-        {
-            step = steps[i];
-            if (g_asi_full / step <= 8.f)
-                break;
-        }
+        const float step = AirspeedStep();
         array<float> tv;
         array<string> tl;
         for (float v = 0.f; v <= g_asi_full + 0.5f; v += step)
@@ -663,7 +755,7 @@ void DrawInstrument(int which, float x)
     // Attitude indicator
     else if (which == 3)
     {
-        DrawAttitude(x + 120.f * 0.5f, cy, R, g_dirv);
+        DrawAttitude(x + 120.f * 0.5f, cy, R);
     }
     // AOA (half dial)
     else if (which == 4)
@@ -679,7 +771,7 @@ void DrawInstrument(int which, float x)
     // HSI
     else if (which == 5)
     {
-        DrawHsi(x + 120.f * 0.5f, cy, R, g_dirv, g_ap, g_hdg_value);
+        DrawHsi(x + 120.f * 0.5f, cy, R, g_ap, g_hdg_value);
     }
 }
 
@@ -700,18 +792,20 @@ void DrawSettings()
     ImGui::PopStyleVar();
     if (!open)
         return;
-    const array<string> names = { "Airspeed", "Altitude", "Vertical speed", "Attitude", "AOA", "Heading (HSI)",
-                                  "Engine RPM", "Engine pitch", "Engine torque" };
-    bool changed = false;
     ImGui::TextDisabled("Airplane dashboard");
     ImGui::Separator();
+    bool changed = false;
+    ImGui::TextDisabled("View");
+    const int view = g_view;
+    if (ImGui::RadioButton("Minimal - one gauge##v1", view, VIEW_ONE)) { g_view = VIEW_ONE; changed = true; }
+    if (ImGui::RadioButton("Minimal - two gauges##v2", view, VIEW_TWO)) { g_view = VIEW_TWO; changed = true; }
+    if (ImGui::RadioButton("Full panel##v0", view, VIEW_FULL)) { g_view = VIEW_FULL; changed = true; }
+    ImGui::Separator();
     ImGui::TextDisabled("Show");
-    for (uint i = 0; i < names.length(); i++)
-    {
-        bool v = g_show[i];
-        if (ImGui::Checkbox(names[i] + "##show" + i, v)) { g_show[i] = v; changed = true; }
-    }
-    if (ImGui::Checkbox("Outside temperature##showtemp", g_show_temp)) changed = true;
+    if (view == VIEW_FULL)
+        ShowFullSettings(changed);
+    else
+        ShowMinimalSettings(view, changed);
     LayoutSettings(changed);
     if (changed)
     {
@@ -726,6 +820,31 @@ void DrawSettings()
     ImGui::EndPopup();
 }
 
+void ShowMinimalSettings(int view, bool &inout changed)
+{
+    const array<string> names = { "Altitude and vertical speed", "Heading", "Engine levers", "Warning lights",
+                                  "Vertical speed", "Attitude", "Heading (compass)", "Autopilot targets (blue)" };
+    for (int i = 0; i < int(names.length()); i++)
+    {
+        if ((view == VIEW_TWO && i <= SM_HDG) || (view == VIEW_ONE && i >= SM_VS && i <= SM_COMPASS))
+            continue; // not in this view
+        bool v = g_show_min[i];
+        if (ImGui::Checkbox(names[i] + "##min" + i, v)) { g_show_min[i] = v; changed = true; }
+    }
+}
+
+void ShowFullSettings(bool &inout changed)
+{
+    const array<string> names = { "Airspeed", "Altitude", "Vertical speed", "Attitude", "AOA", "Heading (HSI)",
+                                  "Engine RPM", "Engine pitch", "Engine torque" };
+    for (uint i = 0; i < names.length(); i++)
+    {
+        bool v = g_show[i];
+        if (ImGui::Checkbox(names[i] + "##show" + i, v)) { g_show[i] = v; changed = true; }
+    }
+    if (ImGui::Checkbox("Outside temperature##showtemp", g_show_temp)) changed = true;
+}
+
 // ---- Layout: every part is a separate element that can be moved ('Arrange' in the settings) ----
 
 class Elem
@@ -738,7 +857,8 @@ const float GRID = 10.f;     // design units
 array<Elem@> g_elems;
 array<float> g_off_x(EL_COUNT);   // user offset per element [design units]
 array<float> g_off_y(EL_COUNT);
-float g_grp_x = 0.f, g_grp_y = 0.f; // whole dashboard moved
+array<float> g_grp_x(VIEW_COUNT);   // whole view moved
+array<float> g_grp_y(VIEW_COUNT);
 bool  g_arrange = false;
 bool  g_snap = true;
 int   g_drag_el = -1;
@@ -776,6 +896,11 @@ void SaveColor(const string&in key, const color&in col)
     StFloat(key + "_b", col.b);
 }
 
+string GroupKey(int view)
+{
+    return (view == VIEW_FULL) ? "airplane_grp" : "airplane_grp" + view; // the full panel is older than the other views
+}
+
 void LoadLayout()
 {
     LoadColor("airplane_col_acc", g_col_acc);
@@ -785,7 +910,12 @@ void LoadLayout()
     else if (g_storage.exists("airplane_transparent") && g_storage.getBool("airplane_transparent"))
         g_bg_pct = 0; // older setting
     if (g_storage.exists("airplane_snap")) g_snap = g_storage.getBool("airplane_snap");
-    if (g_storage.exists("airplane_grp_x")) { g_grp_x = g_storage.getFloat("airplane_grp_x"); g_grp_y = g_storage.getFloat("airplane_grp_y"); }
+    LoadColor("airplane_col_needle", g_col_needle);
+    for (int v = 0; v < VIEW_COUNT; v++)
+    {
+        const string key = GroupKey(v);
+        if (g_storage.exists(key + "_x")) { g_grp_x[v] = g_storage.getFloat(key + "_x"); g_grp_y[v] = g_storage.getFloat(key + "_y"); }
+    }
     for (int e = 0; e < EL_COUNT; e++)
     {
         const string key = "airplane_off" + e;
@@ -799,8 +929,12 @@ void SaveLayout()
     SaveColor("airplane_col_bg", g_col_bg);
     StInt("airplane_bg_pct", g_bg_pct);
     StBool("airplane_snap", g_snap);
-    StFloat("airplane_grp_x", g_grp_x);
-    StFloat("airplane_grp_y", g_grp_y);
+    SaveColor("airplane_col_needle", g_col_needle);
+    for (int v = 0; v < VIEW_COUNT; v++)
+    {
+        StFloat(GroupKey(v) + "_x", g_grp_x[v]);
+        StFloat(GroupKey(v) + "_y", g_grp_y[v]);
+    }
     for (int e = 0; e < EL_COUNT; e++)
     {
         const string key = "airplane_off" + e;
@@ -813,23 +947,42 @@ void SaveLayout()
     }
 }
 
-/// Back to the default arrangement (place and order of the parts)
-void ResetLayout()
+/// Back to the default arrangement of the view
+void ResetLayout(int view)
 {
-    for (int e = 0; e < EL_COUNT; e++)
+    const array<int> first = { 0, EL_ONE, EL_TWO, EL_COUNT };
+    for (int e = first[view]; e < first[view + 1]; e++)
     {
         g_off_x[e] = 0.f;
         g_off_y[e] = 0.f;
     }
-    g_grp_x = 0.f;
-    g_grp_y = 0.f;
+    g_grp_x[view] = 0.f;
+    g_grp_y[view] = 0.f;
 }
 
 /// Draws all elements, each in its own window. 'base' = screen position of the layout origin.
 void RunLayout(vector2 base, float k, bool element_bg)
 {
     const vector2 scr = game.getDisplaySize();
-    base = base + vector2(g_grp_x * k, g_grp_y * k);
+    const int view = g_view; // the settings may change it below
+    const int settings_element = SettingsElement();
+    const float pad = g_arrange ? 3.f : 1.f; // room for the frame (and for the edges: the window snaps to whole pixels)
+    base = base + vector2(g_grp_x[view] * k, g_grp_y[view] * k);
+
+    // Keep the dashboard on the screen as one block: parts kept there one by one would pile up at the edge
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (uint n = 0; n < g_elems.length(); n++)
+    {
+        const Elem@ e = g_elems[n];
+        x0 = fmin(x0, e.x + g_off_x[e.id] - pad); x1 = fmax(x1, e.x + g_off_x[e.id] + e.w + pad);
+        y0 = fmin(y0, e.y + g_off_y[e.id] - pad); y1 = fmax(y1, e.y + g_off_y[e.id] + e.h + pad);
+    }
+    const float left = base.x + x0 * k, top = base.y + y0 * k;
+    const float dx = clampf(left, 0.f, fmax(0.f, scr.x - (x1 - x0) * k)) - left;
+    const float dy = clampf(top, 0.f, fmax(0.f, scr.y - (y1 - y0) * k)) - top;
+    base = base + vector2(dx, dy);
+    g_grp_x[view] += dx / k; g_grp_y[view] += dy / k; // dragging back reacts at once
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, vector2(0.f, 0.f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, color(0.f, 0.f, 0.f, 0.f));
@@ -844,14 +997,10 @@ void RunLayout(vector2 base, float k, bool element_bg)
     for (uint n = 0; n < g_elems.length(); n++)
     {
         Elem@ e = g_elems[n];
-        const float pad = g_arrange ? 3.f : 1.f; // room for the frame (and for the edges: the window snaps to whole pixels)
-        float ox = g_off_x[e.id], oy = g_off_y[e.id];
-        // keep it on the screen
-        const float sx = base.x + (e.x + ox - pad) * k, sy = base.y + (e.y + oy - pad) * k;
+        const float ox = g_off_x[e.id], oy = g_off_y[e.id];
+        const float cx = base.x + (e.x + ox - pad) * k, cy = base.y + (e.y + oy - pad) * k;
         const float sw = (e.w + 2.f * pad) * k, sh = (e.h + 2.f * pad) * k;
-        const float cx = clampf(sx, 0.f, fmax(0.f, scr.x - sw)), cy = clampf(sy, 0.f, fmax(0.f, scr.y - sh));
-        ox += (cx - sx) / k; oy += (cy - sy) / k;
-        if (e.id == EL_SETTINGS)
+        if (e.id == settings_element)
         {
             done_pos = vector2(cx + sw, cy);
             done_bottom = cy + sh;
@@ -859,7 +1008,8 @@ void RunLayout(vector2 base, float k, bool element_bg)
         ImGui::SetNextWindowPos(vector2(cx, cy), ImGuiCond_Always);
         ImGui::SetNextWindowSize(vector2(sw, sh));
         bool window_open = true;
-        if (ImGui::Begin("AirDashboard##" + e.id, window_open, flags))
+        // The one with the settings has the same name in all views: the popup stays open when the view changes
+        if (ImGui::Begin("AirDashboard##" + (e.id == settings_element ? "settings" : "" + e.id), window_open, flags))
         {
             @c.dl = ImGui::GetWindowDrawList();
             c.o = vector2(base.x + ox * k, base.y + oy * k); // layout coordinates -> screen
@@ -902,11 +1052,11 @@ void RunLayout(vector2 base, float k, bool element_bg)
                 {
                     const vector2 d = ImGui::GetMouseDragDelta(0, 1.f);
                     ImGui::ResetMouseDragDelta(0);
-                    g_grp_x += d.x / k; g_grp_y += d.y / k;
+                    g_grp_x[view] += d.x / k; g_grp_y[view] += d.y / k;
                     g_drag_el = 99;
                 }
             }
-            if (e.id == EL_SETTINGS)
+            if (e.id == settings_element)
                 DrawSettings();
         }
         ImGui::End();
@@ -994,7 +1144,9 @@ void LayoutSettings(bool &inout changed)
     ImGui::Separator();
     ImGui::TextDisabled("Colours");
     ImGui::SetNextItemWidth(200.f);
-    if (ImGui::ColorEdit3("Accent (needles)##colacc", g_col_acc)) g_save_pending = true; // saved after the mouse is released
+    if (ImGui::ColorEdit3((g_view == VIEW_FULL ? "Accent (needles)" : "Accent (ring, levers)") + "##colacc", g_col_acc)) g_save_pending = true; // saved after the mouse is released
+    ImGui::SetNextItemWidth(200.f);
+    if (g_view != VIEW_FULL && ImGui::ColorEdit3("Needles##colneedle", g_col_needle)) g_save_pending = true;
     ImGui::SetNextItemWidth(200.f);
     if (ImGui::ColorEdit3("Background##colbg", g_col_bg)) g_save_pending = true;
     ImGui::SetNextItemWidth(160.f);
@@ -1003,6 +1155,7 @@ void LayoutSettings(bool &inout changed)
     {
         g_col_acc = COL_ACC_DEF;
         g_col_bg = COL_BG_DEF;
+        g_col_needle = COL_NEEDLE_DEF;
         g_bg_pct = BG_PCT_DEF;
         changed = true;
     }
@@ -1019,7 +1172,7 @@ void LayoutSettings(bool &inout changed)
     ImGui::SameLine(0.f, 6.f);
     if (ImGui::Button("Reset arrangement##resetlayout", vector2(half, 0.f)))
     {
-        ResetLayout();
+        ResetLayout(g_view);
         changed = true;
     }
     if (g_arrange)
@@ -1042,57 +1195,80 @@ vector2 Rot(float px, float py)
     return c.P(g_att_cx + px * g_att_cr - py * g_att_sr, g_att_cy + px * g_att_sr + py * g_att_cr);
 }
 
-void DrawAttitude(float cx, float cy, float R, const vector3&in dirv)
+float g_pitch_deg = 0.f, g_roll_deg = 0.f;
+
+void ReadAttitude()
 {
-    const float k = c.k;
     const int pos_node = thisActor.getCameraPosNode(0);
     const int roll_node = thisActor.getCameraRollNode(0);
     vector3 rollv = thisActor.getNodePosition(pos_node) - thisActor.getNodePosition(roll_node);
     rollv.normalise();
-    float roll = asin(clampf(rollv.y, -1.f, 1.f));
-    const float pitch = asin(clampf(dirv.y, -1.f, 1.f));
-    const vector3 upv = dirv.crossProduct(rollv * -1.f);
-    if (upv.y < 0.f)
-        roll = 3.14159f - roll;
-    g_att_cx = cx; g_att_cy = cy; g_att_cr = cos(roll); g_att_sr = sin(roll);
-    const float pitch_deg = pitch / DEG2RAD;
-    const float ar = R - 8.f;
-    const float ppd = 1.1f; // design units per degree of pitch
-    const float d = clampf(pitch_deg * ppd, -ar * 1.5f, ar * 1.5f);
-    c.dl.AddCircleFilled(c.P(cx, cy), R * k, DialBg(), 48);
-    c.dl.AddCircleFilled(c.P(cx, cy), ar * k, COL_SKY, 48);
+    const vector3 upv = g_dirv.crossProduct(rollv * -1.f);
+    g_pitch_deg = asin(clampf(g_dirv.y, -1.f, 1.f)) / DEG2RAD;
+    g_roll_deg = atan2(rollv.y, upv.y) / DEG2RAD; // both get smaller with the pitch, so the angle stays right in a steep climb
+}
+
+/// Sky, ground, pitch ladder and roll pointer. 'ar' = radius, 'ppd' = design units per degree of pitch, 's' = size of the marks
+void DrawHorizon(float cx, float cy, float ar, float ppd, float s, int ladder_deg, bool ladder_numbers)
+{
+    const float k = c.k;
+    const int segments = (ar > 50.f) ? 96 : 48;
+    g_att_cx = cx; g_att_cy = cy; g_att_cr = cos(g_roll_deg * DEG2RAD); g_att_sr = sin(g_roll_deg * DEG2RAD);
+    const float d = clampf(g_pitch_deg * ppd, -ar * 1.5f, ar * 1.5f);
+    c.dl.AddCircleFilled(c.P(cx, cy), ar * k, COL_SKY, segments);
     if (d <= -ar)
     {
-        c.dl.AddCircleFilled(c.P(cx, cy), ar * k, COL_GROUND, 48);
+        c.dl.AddCircleFilled(c.P(cx, cy), ar * k, COL_GROUND, segments);
     }
     else if (d < ar)
     {
         const float phi = acos(d / ar);
+        const int steps = segments / 2 + 4;
         c.dl.PathClear();
-        for (int i = 0; i <= 28; i++)
+        for (int i = 0; i <= steps; i++)
         {
-            const float tt = phi - 2.f * phi * i / 28.f; // clockwise on screen
+            const float tt = phi - 2.f * phi * i / steps; // clockwise on screen
             c.dl.PathLineTo(Rot(ar * sin(tt), ar * cos(tt)));
         }
         c.dl.PathFillConvex(COL_GROUND);
     }
     // pitch ladder with degree numbers
-    for (int deg = -40; deg <= 40; deg += 10)
+    for (int deg = -ladder_deg; deg <= ladder_deg; deg += 10)
     {
         const float y = d - deg * ppd;
-        if (deg == 0 || abs(y) > ar - 7.f) continue;
+        if (deg == 0 || abs(y) > ar - 7.f * s) continue;
         const bool major = (deg % 20 == 0);
-        const float hw = major ? 12.f : 6.f;
+        const float hw = (major ? 12.f : 6.f) * s;
         c.dl.AddLine(Rot(-hw, y), Rot(hw, y), COL_WHITE, 1.2f * k);
-        if (major)
+        if (major && ladder_numbers)
         {
-            const string s = formatInt(int(abs(deg)));
-            c.TextAt(Rot(-hw - 8.f, y), s, 8.f, COL_WHITE);
-            c.TextAt(Rot(hw + 8.f, y), s, 8.f, COL_WHITE);
+            const string text = formatInt(int(abs(deg)));
+            c.TextAt(Rot(-hw - 8.f * s, y), text, 8.f * s, COL_WHITE);
+            c.TextAt(Rot(hw + 8.f * s, y), text, 8.f * s, COL_WHITE);
         }
     }
     if (abs(d) < ar)
-        c.dl.AddLine(Rot(-ar, d), Rot(ar, d), COL_WHITE, 1.3f * k);
+    {
+        const float half = sqrt(ar * ar - d * d); // to the edge of the disc
+        c.dl.AddLine(Rot(-half, d), Rot(half, d), COL_WHITE, 1.3f * k);
+    }
+    // roll pointer (moves with the horizon)
+    c.dl.AddTriangleFilled(Rot(0.f, -ar + 1.f), Rot(-3.f * s, -ar + 1.f + 7.f * s), Rot(3.f * s, -ar + 1.f + 7.f * s), COL_WHITE);
+}
+
+/// Fixed aircraft reference
+void DrawAircraftMark(float cx, float cy, float s)
+{
+    c.Line(cx - 36.f * s, cy, cx - 11.f * s, cy, g_col_acc, 3.f * s);
+    c.Line(cx + 11.f * s, cy, cx + 36.f * s, cy, g_col_acc, 3.f * s);
+    c.dl.AddCircleFilled(c.P(cx, cy), 3.f * s * c.k, g_col_acc, 16);
+}
+
+void DrawAttitude(float cx, float cy, float R)
+{
+    const float k = c.k;
+    c.dl.AddCircleFilled(c.P(cx, cy), R * k, DialBg(), 48);
+    DrawHorizon(cx, cy, R - 8.f, 1.1f, 1.f, 40, true);
     // roll scale on the outer ring (fixed): 0, 30, 60
     c.dl.AddCircle(c.P(cx, cy), R * k, COL_RING, 48, 1.f);
     const array<float> roll_marks = { -60.f, -30.f, 0.f, 30.f, 60.f };
@@ -1102,22 +1278,26 @@ void DrawAttitude(float cx, float cy, float R, const vector3&in dirv)
         if (roll_marks[i] != 0.f)
             c.TextAt(c.Pol(cx, cy, R + 7.f, roll_marks[i]), formatInt(int(abs(roll_marks[i]))), 7.f, COL_MUTED);
     }
-    // roll pointer (moves with the horizon) and fixed aircraft reference
-    c.dl.AddTriangleFilled(Rot(0.f, -ar + 1.f), Rot(-3.f, -ar + 8.f), Rot(3.f, -ar + 8.f), COL_WHITE);
     c.dl.AddTriangleFilled(c.P(cx, cy - R + 1.f), c.P(cx - 3.f, cy - R - 5.f), c.P(cx + 3.f, cy - R - 5.f), g_col_acc);
-    c.Line(cx - 36.f, cy, cx - 11.f, cy, g_col_acc, 3.f);
-    c.Line(cx + 11.f, cy, cx + 36.f, cy, g_col_acc, 3.f);
-    c.dl.AddCircleFilled(c.P(cx, cy), 3.f * k, g_col_acc, 10);
-    float rd = roll / DEG2RAD;
-    while (rd > 180.f) rd -= 360.f;
-    while (rd < -180.f) rd += 360.f;
-    Under(cx, "ATTITUDE", "P " + formatInt(int(pitch_deg), "+") + "  R " + formatInt(int(rd), "+"));
+    DrawAircraftMark(cx, cy, 1.f);
+    Under(cx, "ATTITUDE", "P " + formatInt(int(g_pitch_deg), "+") + "  R " + formatInt(int(g_roll_deg), "+"));
 }
 
-void DrawHsi(float cx, float cy, float R, const vector3&in dirv, AutopilotClass@ ap, int hdg_value)
+float Heading() // degrees, -180..180
+{
+    return atan2(g_dirv.x, -g_dirv.z) / DEG2RAD;
+}
+
+string HeadingText()
+{
+    const float h = Heading() + 360.f;
+    return Pad3(int(h - 360.f * floor(h / 360.f)));
+}
+
+void DrawHsi(float cx, float cy, float R, AutopilotClass@ ap, int hdg_value)
 {
     const float k = c.k;
-    const float hdg = atan2(dirv.x, -dirv.z) / DEG2RAD;
+    const float hdg = Heading();
     c.dl.AddCircleFilled(c.P(cx, cy), R * k, DialBg(), 48);
     c.dl.AddCircle(c.P(cx, cy), R * k, COL_RING, 48, 1.f);
     const array<string> names = { "N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33" };
@@ -1138,9 +1318,21 @@ void DrawHsi(float cx, float cy, float R, const vector3&in dirv, AutopilotClass@
         c.Line(cx + hd, cy - 28.f, cx + hd, cy + 28.f, COL_GREEN, 1.5f);
         c.Line(cx - 28.f, cy + vd, cx + 28.f, cy + vd, COL_GREEN, 1.5f);
     }
-    float hd360 = hdg + 360.f;
-    hd360 -= 360.f * floor(hd360 / 360.f);
-    Under(cx, "HEADING", Pad3(int(hd360)));
+    Under(cx, "HEADING", HeadingText());
+}
+
+/// Dragging a throttle lever; 'ty' and 'th' = top and height of its track (handle: 8 units)
+void ThrottleArea(AircraftEngineClass@ ae, int i, float x, float w, float ty, float th)
+{
+    ImGui::SetCursorScreenPos(c.P(x, ty - 4.f));
+    ImGui::PushID(1000 + i);
+    ImGui::InvisibleButton("thr", vector2(w * c.k, (th + 8.f) * c.k));
+    ImGui::PopID();
+    if (ImGui::IsItemActive())
+    {
+        const float v = 1.f - ((ImGui::GetMousePos().y - c.P(0.f, ty).y - 4.f * c.k) / ((th - 8.f) * c.k));
+        ae.setThrottle(clampf(v, 0.f, 1.f));
+    }
 }
 
 void DrawEngine(int i, float x0, bool has_dials)
@@ -1185,15 +1377,7 @@ void DrawEngine(int i, float x0, bool has_dials)
     const float thr = clampf(ae.getThrottle(), 0.f, 1.f);
     const float hy = ty + (1.f - thr) * (th - 8.f);
     c.dl.AddRectFilled(c.P(tx - 3.f, hy), c.P(tx + 11.f, hy + 8.f), g_col_acc, 2.f * k);
-    ImGui::SetCursorScreenPos(c.P(tx - 6.f, ty - 4.f));
-    ImGui::PushID(1000 + i);
-    ImGui::InvisibleButton("thr", vector2(20.f * k, (th + 8.f) * k));
-    ImGui::PopID();
-    if (ImGui::IsItemActive())
-    {
-        const float v = 1.f - ((ImGui::GetMousePos().y - c.P(0.f, ty).y - 4.f * k) / ((th - 8.f) * k));
-        ae.setThrottle(clampf(v, 0.f, 1.f));
-    }
+    ThrottleArea(ae, i, tx - 6.f, 20.f, ty, th);
     // Start button, centered under the lever (turns red with FIRE on engine failure)
     const float px0 = tx + 4.f - 14.f;
     const bool failed = ae.isFailed();
@@ -1202,6 +1386,361 @@ void DrawEngine(int i, float x0, bool has_dials)
     c.Text(px0 + 14.f, 189.f, failed ? "FIRE" : (ignition ? "ON" : "OFF"), 8.f, COL_WHITE);
     if (Hit(px0, 183.f, 28.f, 12.f))
         ae.flipStart();
+}
+
+// ---- Minimal views (same design units as the car dashboard) ----
+
+const float MIN_R = 120.f;       // airspeed
+const float MIN_ALT_R = 105.f;
+const float MIN_SMALL_R = 42.f;
+const float MIN_LEVER_H = 112.f;
+const float MIN_LAMP_H = 33.f;
+const float MIN_LAMP_W = 287.f;
+const float MIN_GAP = 8.f;
+
+float LeversWidth()
+{
+    return fmax(39.f, 19.5f * g_n);
+}
+
+void LayoutMinimal()
+{
+    g_asi_full = AirspeedScaleKt(g_kt);
+    const bool two = (g_view == VIEW_TWO);
+    const int first = two ? EL_TWO : EL_ONE;
+    const float speed_w = 2.f * MIN_R, alt_w = 2.f * MIN_ALT_R, small_w = 2.f * MIN_SMALL_R;
+    const bool small_column = two && (g_show_min[SM_VS] || g_show_min[SM_ATT] || g_show_min[SM_COMPASS]);
+
+    float W = MIN_GAP + speed_w + MIN_GAP;
+    if (g_show_min[SM_LEVERS]) W += LeversWidth() + MIN_GAP;
+    if (two)                   W += alt_w + MIN_GAP;
+    if (small_column)          W += small_w + MIN_GAP;
+    if (g_show_min[SM_LAMPS])  W = fmax(W, MIN_LAMP_W + 2.f * MIN_GAP);
+    const float lamps_h = g_show_min[SM_LAMPS] ? MIN_LAMP_H + MIN_GAP : 0.f;
+    const float H = MIN_GAP + 24.f + 6.f + speed_w + lamps_h + MIN_GAP;
+    const float bottom = H - MIN_GAP - lamps_h; // of the gauges
+
+    // from the right to the left
+    g_elems.resize(0);
+    float x = W - MIN_GAP - speed_w;
+    AddEl(first + MIN_GEAR, W - MIN_GAP - 24.f, MIN_GAP, 24.f, 24.f);
+    AddEl(first + MIN_SPEED, x, bottom - speed_w, speed_w, speed_w);
+    if (g_show_min[SM_LAMPS])
+        AddEl(first + MIN_LAMPS, W - MIN_GAP - MIN_LAMP_W, H - MIN_GAP - MIN_LAMP_H, MIN_LAMP_W, MIN_LAMP_H);
+    if (g_show_min[SM_LEVERS])
+    {
+        x -= MIN_GAP + LeversWidth();
+        AddEl(first + MIN_LEVERS, x, bottom - MIN_LEVER_H, LeversWidth(), MIN_LEVER_H);
+    }
+    if (two)
+    {
+        x -= MIN_GAP + alt_w;
+        AddEl(first + MIN_ALT, x, bottom - alt_w, alt_w, alt_w);
+        x -= MIN_GAP + small_w;
+        float y = bottom - small_w;
+        const array<int> shown = { SM_COMPASS, SM_ATT, SM_VS };
+        const array<int> elements = { MIN_COMPASS, MIN_ATT, MIN_VS };
+        for (uint i = 0; i < shown.length(); i++)
+        {
+            if (!g_show_min[shown[i]])
+                continue;
+            AddEl(first + elements[i], x, y, small_w, small_w);
+            y -= small_w + 6.f;
+        }
+    }
+
+    const vector2 scr = game.getDisplaySize();
+    const float k = fmax(0.4f, fmin(scr.y / 1300.f * g_scale_mul, scr.x * 0.98f / W));
+    RunLayout(vector2(scr.x - W * k - 8.f, scr.y - H * k - 8.f), k, false);
+}
+
+void DrawMinimal(const Elem@ e)
+{
+    const int part = (e.id >= EL_TWO) ? e.id - EL_TWO : e.id - EL_ONE;
+    const float cx = e.x + e.w * 0.5f, cy = e.y + e.h * 0.5f;
+    if (part == MIN_SPEED)
+        DrawMinSpeed(cx, cy, e.id < EL_TWO);
+    else if (part == MIN_ALT)
+        DrawMinAltitude(cx, cy);
+    else if (part == MIN_VS)
+        DrawMinVerticalSpeed(cx, cy);
+    else if (part == MIN_ATT)
+        DrawMinAttitude(cx, cy);
+    else if (part == MIN_COMPASS)
+        DrawMinCompass(cx, cy);
+    else if (part == MIN_LEVERS)
+        DrawMinLevers(e);
+    else if (part == MIN_LAMPS)
+        DrawMinLamps(e);
+    else if (part == MIN_GEAR)
+    {
+        MinCard(e.x, e.y, e.w, e.h, 6.f);
+        DrawGear(cx, cy, 1.1f, g_col_acc);
+        if (Hit(e.x, e.y, e.w, e.h))
+            ImGui::OpenPopup("AirDashSettings");
+    }
+}
+
+void MinFace(float cx, float cy, float r)
+{
+    c.dl.AddCircleFilled(c.P(cx, cy), r * c.k, BgCol(), 96);
+    c.dl.AddCircle(c.P(cx, cy), (r - 0.5f) * c.k, BgBorder(), 96, 1.f);
+}
+
+void MinCard(float x, float y, float w, float h, float rounding)
+{
+    c.dl.AddRectFilled(c.P(x, y), c.P(x + w, y + h), BgCol(), rounding * c.k);
+    c.dl.AddRect(c.P(x, y), c.P(x + w, y + h), BgBorder(), rounding * c.k, 15, 1.f);
+}
+
+void MinTick(float cx, float cy, float r, float deg, bool major)
+{
+    c.Ray(cx, cy, deg, r * (major ? 0.83f : 0.87f), r * 0.91f, major ? COL_TICK : COL_DIM, major ? 2.2f : 1.2f);
+}
+
+/// Needle: only at the rim, so it never covers the numbers
+void MinNeedle(float cx, float cy, float r, float deg)
+{
+    c.Ray(cx, cy, deg, r * 0.84f, r * 0.97f, g_col_needle, 4.6f);
+}
+
+/// Blue mark at the rim: what the autopilot is set to
+void MinTarget(float cx, float cy, float r, float deg, float size)
+{
+    const float half = size * 0.55f / r / DEG2RAD;
+    c.dl.AddTriangleFilled(c.Pol(cx, cy, r - size, deg), c.Pol(cx, cy, r, deg - half), c.Pol(cx, cy, r, deg + half), COL_TARGET);
+}
+
+/// 2450 -> "2,450"
+string Thousands(int v)
+{
+    const string s = formatInt((v < 0) ? -v : v);
+    const string sign = (v < 0) ? "-" : "";
+    if (s.length() <= 3)
+        return sign + s;
+    return sign + s.substr(0, s.length() - 3) + "," + s.substr(s.length() - 3, 3);
+}
+
+int VerticalSpeedFpm()
+{
+    return round_i(g_velo.y * 19.685f) * 10; // tens: the last digit would never stand still
+}
+
+/// Text parts next to each other, centered together
+void TextRow(float cx, float cy, const string&in a, float size_a, const string&in b, float size_b, float gap)
+{
+    const float wa = c.Size(a, size_a).x / c.k, wb = c.Size(b, size_b).x / c.k;
+    const float x = cx - (wa + gap + wb) * 0.5f;
+    c.TextL(x, cy, a, size_a, COL_WHITE);
+    c.TextL(x + wa + gap, cy + (size_a - size_b) * 0.3f, b, size_b, COL_TICK);
+}
+
+float AngleMinSpeed(float kt)
+{
+    return -135.f + clampf(kt, 0.f, g_asi_full) / g_asi_full * 270.f;
+}
+
+void DrawMinSpeed(float cx, float cy, bool with_horizon)
+{
+    const float R = MIN_R;
+    MinFace(cx, cy, R);
+    c.Arc(cx, cy, R * 0.94f, -135.f, 135.f, COL_TRACK, 4.8f);
+    c.Arc(cx, cy, R * 0.94f, -135.f, AngleMinSpeed(g_kt), g_col_acc, 4.8f);
+    const float step = AirspeedStep();
+    const float label_size = (g_asi_full >= 1000.f) ? 13.f : 15.5f;
+    for (int i = 0; i * step / 5.f <= g_asi_full + 0.5f; i++)
+    {
+        const float a = AngleMinSpeed(i * step / 5.f);
+        MinTick(cx, cy, R, a, i % 5 == 0);
+        if (i % 5 == 0)
+            c.TextAt(c.Pol(cx, cy, R * 0.685f, a), formatInt(int(i * step / 5.f)), label_size, COL_TICK);
+    }
+    if (g_show_min[SM_TARGETS] && g_ap !is null && g_ap.getIASMode())
+        MinTarget(cx, cy, R * 0.97f, AngleMinSpeed(g_ap.getIASValue()), 9.f);
+    MinNeedle(cx, cy, R, AngleMinSpeed(g_kt));
+
+    const string speed = formatInt(int(g_kt));
+    if (!with_horizon)
+    {
+        c.Text(cx, cy - 33.f, "AIRSPEED", 9.5f, COL_MUTED);
+        c.Text(cx, cy, speed, 43.f, COL_WHITE);
+        c.Text(cx, cy + 28.f, "kt", 13.f, COL_MUTED);
+        const float aoa = (g_kt < 10.f) ? 0.f : thisActor.getAircraftWingAOA();
+        c.Text(cx, cy + 74.f, "AOA", 9.5f, COL_MUTED);
+        c.Text(cx, cy + 90.f, formatFloat(aoa, "", 0, 1), 15.5f, COL_TICK);
+        return;
+    }
+
+    DrawHorizon(cx, cy, 63.f, 1.9f, 1.25f, 10, false);
+    DrawAircraftMark(cx, cy, 1.f);
+    if (g_show_min[SM_ALT])
+    {
+        const int vs = VerticalSpeedFpm();
+        const string alt = Thousands(int(g_alt_ft));
+        const string vs_text = formatInt((vs < 0) ? -vs : vs);
+        const float wa = c.Size(alt, 13.5f).x / c.k, wv = c.Size(vs_text, 11.5f).x / c.k;
+        const float w = wa + 15.f + 14.f + wv;
+        const float x = cx - w * 0.5f, y = cy - 33.f;
+        c.dl.AddRectFilled(c.P(x - 6.f, y - 10.f), c.P(x + w + 6.f, y + 10.f), COL_BOX, 3.f * c.k);
+        c.TextL(x, y, alt, 13.5f, COL_WHITE);
+        c.TextL(x + wa + 3.f, y + 1.f, "ft", 9.5f, COL_TICK);
+        const float ax = x + wa + 21.f;
+        if (vs > 0)
+            c.dl.AddTriangleFilled(c.P(ax, y - 4.f), c.P(ax + 4.f, y + 3.f), c.P(ax - 4.f, y + 3.f), COL_LAMP_ON);
+        else if (vs < 0)
+            c.dl.AddTriangleFilled(c.P(ax - 4.f, y - 3.f), c.P(ax + 4.f, y - 3.f), c.P(ax, y + 4.f), g_col_acc);
+        c.TextL(ax + 8.f, y, vs_text, 11.5f, COL_WHITE);
+    }
+    const float half = (c.Size(speed, 25.f).x + c.Size("kt", 11.f).x) / c.k * 0.5f + 8.f;
+    c.dl.AddRectFilled(c.P(cx - half, cy + 17.f), c.P(cx + half, cy + 46.f), COL_BOX, 4.f * c.k);
+    TextRow(cx, cy + 31.5f, speed, 25.f, "kt", 11.f, 4.f);
+    if (g_show_min[SM_HDG])
+    {
+        c.Text(cx, cy + 77.f, "HDG", 9.5f, COL_MUTED);
+        c.Text(cx, cy + 94.f, HeadingText(), 20.f, g_col_acc);
+        if (g_show_min[SM_TARGETS] && g_ap !is null && g_ap.getHeadingMode() == HEADING_FIXED)
+            c.Text(cx, cy + 110.f, Pad3(g_hdg_value), 10.f, COL_TARGET);
+    }
+}
+
+/// One revolution = 1000 ft
+void DrawMinAltitude(float cx, float cy)
+{
+    const float R = MIN_ALT_R;
+    MinFace(cx, cy, R);
+    c.dl.AddCircle(c.P(cx, cy), R * 0.94f * c.k, COL_TRACK, 96, 4.8f * c.k);
+    for (int i = 0; i < 50; i++)
+    {
+        MinTick(cx, cy, R, i * 7.2f, i % 5 == 0);
+        if (i % 5 == 0)
+            c.TextAt(c.Pol(cx, cy, R * 0.70f, i * 7.2f), formatInt(i / 5), 15.5f, COL_TICK);
+    }
+    const bool hold = g_show_min[SM_TARGETS] && g_ap !is null && g_ap.getAltitudeMode() == ALT_FIXED;
+    if (hold)
+        MinTarget(cx, cy, R * 0.97f, g_ap.getAltitudeValue() * 0.36f, 9.f);
+    MinNeedle(cx, cy, R, (g_alt_ft - 1000.f * floor(g_alt_ft / 1000.f)) * 0.36f);
+    c.Text(cx, cy - 27.f, "ALTITUDE x100", 9.f, COL_MUTED);
+    c.Text(cx, cy - 4.f, Thousands(int(g_alt_ft)), 28.f, COL_WHITE);
+    c.Text(cx, cy + 17.f, "ft", 12.f, COL_MUTED);
+    if (hold)
+        c.Text(cx, cy + 37.f, "AP " + Thousands(g_ap.getAltitudeValue()), 11.f, COL_TARGET);
+}
+
+/// 0 at 9 o'clock, 6000 ft/min in each direction; the needle never gets to the right side, where the number is
+void DrawMinVerticalSpeed(float cx, float cy)
+{
+    const float R = MIN_SMALL_R;
+    const int vs = VerticalSpeedFpm();
+    const float a = -90.f + clampf(float(vs), -6000.f, 6000.f) * 0.0225f;
+    MinFace(cx, cy, R);
+    c.Arc(cx, cy, R * 0.91f, -225.f, 45.f, COL_TRACK, 2.6f);
+    c.Arc(cx, cy, R * 0.91f, -90.f, a, (vs >= 0) ? COL_LAMP_ON : g_col_acc, 3.f);
+    for (int i = -6; i <= 6; i++)
+    {
+        const bool major = (i % 2 == 0);
+        c.Ray(cx, cy, -90.f + i * 22.5f, R * (major ? 0.74f : 0.8f), R * 0.86f, major ? COL_TICK : COL_DIM, major ? 1.5f : 1.f);
+    }
+    c.Ray(cx, cy, a, -5.f, R * 0.7f, g_col_needle, 2.2f);
+    c.dl.AddCircleFilled(c.P(cx, cy), 2.8f * c.k, g_col_needle, 16);
+    c.Text(cx + 17.f, cy - 2.f, (vs == 0) ? "0" : formatInt(vs, "+"), 10.5f, COL_WHITE);
+    c.Text(cx + 17.f, cy + 9.f, "fpm", 8.5f, COL_MUTED);
+}
+
+void DrawMinAttitude(float cx, float cy)
+{
+    const float R = MIN_SMALL_R;
+    MinFace(cx, cy, R);
+    DrawHorizon(cx, cy, R - 4.f, 1.1f, 0.8f, 0, false);
+    DrawAircraftMark(cx, cy, 0.62f);
+    c.dl.AddRectFilled(c.P(cx - 27.f, cy + 14.5f), c.P(cx + 27.f, cy + 28.f), COL_BOX, 3.f * c.k);
+    c.Text(cx, cy + 21.f, formatInt(round_i(g_pitch_deg), "+") + " / " + formatInt(round_i(g_roll_deg), "+"), 10.f, COL_WHITE);
+}
+
+void DrawMinCompass(float cx, float cy)
+{
+    const float R = MIN_SMALL_R;
+    const float hdg = Heading();
+    const array<string> names = { "N", "E", "S", "W" };
+    MinFace(cx, cy, R);
+    for (int i = 0; i < 36; i++)
+    {
+        const bool major = (i % 3 == 0);
+        const float a = i * 10.f - hdg;
+        c.Ray(cx, cy, a, R * (major ? 0.8f : 0.86f), R * 0.93f, major ? COL_TICK : COL_DIM, major ? 1.4f : 1.f);
+        if (i % 9 == 0)
+            c.TextAt(c.Pol(cx, cy, R * 0.64f, a), names[i / 9], 11.f, (i == 0) ? g_col_acc : COL_TICK);
+    }
+    if (g_show_min[SM_TARGETS] && g_ap !is null && g_ap.getHeadingMode() == HEADING_FIXED)
+        MinTarget(cx, cy, R * 0.97f, float(g_hdg_value) - hdg, 7.f);
+    c.dl.AddTriangleFilled(c.P(cx, cy - R + 8.f), c.P(cx - 3.5f, cy - R + 1.f), c.P(cx + 3.5f, cy - R + 1.f), g_col_acc);
+    c.Text(cx, cy, HeadingText(), 13.f, COL_WHITE);
+}
+
+/// Throttle per engine; the number below starts and stops the engine: green = running, red = failed
+void DrawMinLevers(const Elem@ e)
+{
+    MinCard(e.x, e.y, e.w, e.h, 9.f);
+    const float col_w = (e.w - 4.f) / g_n;
+    const float ty = e.y + 9.f, th = e.h - 32.f;
+    for (int i = 0; i < g_n; i++)
+    {
+        AircraftEngineClass@ ae = thisActor.getAircraftEngine(i);
+        if (ae is null)
+            continue;
+        const float cx = e.x + 2.f + col_w * (i + 0.5f);
+        const float hy = ty + (1.f - clampf(ae.getThrottle(), 0.f, 1.f)) * (th - 8.f) + 4.f; // middle of the handle
+        c.dl.AddRectFilled(c.P(cx - 3.f, ty), c.P(cx + 3.f, ty + th), COL_TRACK, 3.f * c.k);
+        c.dl.AddRectFilled(c.P(cx - 3.f, hy), c.P(cx + 3.f, ty + th), g_col_acc, 3.f * c.k);
+        c.dl.AddRectFilled(c.P(cx - 6.f, hy - 3.f), c.P(cx + 6.f, hy + 3.f), g_col_needle, 2.f * c.k);
+        ThrottleArea(ae, i, cx - col_w * 0.5f, col_w, ty, th);
+
+        const bool failed = ae.isFailed();
+        const bool running = ae.getIgnition();
+        const float by = ty + th + 5.f;
+        c.Text(cx, by + 7.f, formatInt(i + 1), 12.f, failed ? COL_RED : (running ? COL_LAMP_ON : COL_DIM));
+        if (Hit(cx - col_w * 0.5f, by, col_w, 15.f))
+            ae.flipStart();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Engine " + (i + 1) + ": " + (failed ? "failed" : (running ? "on - click to stop" : "off - click to start")));
+    }
+}
+
+/// Returns true when clicked
+bool MinLamp(float &inout x, float cy, float w, const string&in text, bool on, const color&in col)
+{
+    const color shown = on ? col : COL_DIM;
+    c.dl.AddRect(c.P(x, cy - 9.f), c.P(x + w, cy + 9.f), shown, 3.f * c.k, 15, 1.f * c.k);
+    c.Text(x + w * 0.5f, cy, text, 10.6f, shown);
+    const bool clicked = Hit(x, cy - 9.f, w, 18.f);
+    x += w + 6.f;
+    return clicked;
+}
+
+void DrawMinLamps(const Elem@ e)
+{
+    AutopilotClass@ ap = g_ap;
+    MinCard(e.x, e.y, e.w, e.h, 9.f);
+    const float cy = e.y + e.h * 0.5f;
+    const bool brake = thisActor.getParkingBrake();
+    const color brake_col = brake ? COL_RED : COL_DIM;
+    c.dl.AddCircle(c.P(e.x + 20.f, cy), 9.f * c.k, brake_col, 32, 1.7f * c.k);
+    c.Text(e.x + 20.f, cy, "P", 11.5f, brake_col);
+    if (Hit(e.x + 11.f, cy - 9.f, 18.f, 18.f))
+        thisActor.parkingbrakeToggle();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Parking brake");
+
+    float x = e.x + 36.f;
+    const int flaps = thisActor.getAircraftFlaps();
+    MinLamp(x, cy, 55.f, "FLAPS " + flaps, flaps > 0, g_col_acc);
+    MinLamp(x, cy, 52.f, "AIR BRK", thisActor.getAirbrakeIntensity() > 0.f, g_col_acc);
+    MinLamp(x, cy, 28.f, "AP", ap !is null && (ap.getHeadingMode() != HEADING_NONE || ap.getAltitudeMode() != ALT_NONE), COL_LAMP_ON);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Autopilot: set it up in the full panel");
+    if (MinLamp(x, cy, 38.f, "ATHR", ap !is null && ap.getIASMode(), COL_LAMP_ON) && ap !is null)
+        ap.toggleIAS();
+    if (MinLamp(x, cy, 42.f, "GPWS", ap !is null && ap.getGPWSMode(), COL_LAMP_ON) && ap !is null)
+        ap.toggleGPWS();
 }
 
 void main()
