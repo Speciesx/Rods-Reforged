@@ -80,7 +80,7 @@ public:
     void DeleteNearest(Ogre::Vector3 const& position); //!< A vehicle if placing those, else a static object
     bool IsMapObject(std::string const& name); //!< The .odef comes with the terrain
     static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
-    /// Folder 'editor_content' next to 'projects': own .odef files with meshes, materials and textures, also in subfolders and .zip files. Created and loaded once, at startup; returns the resource group.
+    /// Folder 'editor_content' next to 'editor_projects': own .odef files with meshes, materials and textures, also in subfolders and .zip files. Created and loaded once, at startup; returns the resource group.
     static std::string EnsureContentGroup();
     void LoadNewContent(); //!< What was put into the folder since then
     bool IsOwnObject(std::string const& name); //!< The .odef is in 'editor_content'

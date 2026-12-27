@@ -453,7 +453,7 @@ bool TerrainEditorMapSelector::DrawList(float min_x)
     if (m_selected && m_selected->resource_bundle_type == "FileSystem")
     {
         if (!TerrainEditor::CanDeleteProject(m_selected))
-            ImGui::TextDisabled("%s", _LC("TerrainEditor", "This map can't be deleted: it is open, or not in the folder 'projects'."));
+            ImGui::TextDisabled("%s", _LC("TerrainEditor", "This map can't be deleted: it is open, or not in the folder 'editor_projects'."));
         else if (ImGui::Button(_LC("TerrainEditor", "Delete project ...")))
             m_is_delete_asked = true;
     }

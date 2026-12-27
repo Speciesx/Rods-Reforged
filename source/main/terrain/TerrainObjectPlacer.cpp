@@ -143,7 +143,7 @@ static bool UpdateContentLocations(std::string const& folder)
     return is_changed;
 }
 
-/// Own objects: a folder next to 'projects' with .odef files, meshes, materials and textures
+/// Own objects: a folder next to 'editor_projects' with .odef files, meshes, materials and textures
 std::string TerrainObjectPlacer::EnsureContentGroup()
 {
     Ogre::ResourceGroupManager& resources = Ogre::ResourceGroupManager::getSingleton();

@@ -39,6 +39,7 @@
 #include <set>
 
 #define CACHE_FILE "mods.cache"
+#define PROJECTS_DIRNAME "editor_projects" //!< In the user directory. Not 'projects': that's the one of Rigs of Rods, which uses the same user directory.
 #define CACHE_FILE_FORMAT 15
 #define CACHE_FILE_FRESHNESS 86400 // 60*60*24 = one day
 
@@ -207,7 +208,7 @@ enum class CreateProjectRequestType
     ACTOR_PROJECT,           //!< Like DEFAULT but fixes up name + category in the truckfile.
 };
 
-/// Creates subdirectory in 'My Games\Rigs of Rods\projects', pre-populates it with files and adds modcache entry.
+/// Creates subdirectory in 'My Games\Rigs of Rods\editor_projects', pre-populates it with files and adds modcache entry.
 struct CreateProjectRequest
 {
     CreateProjectRequest();
@@ -315,7 +316,7 @@ public:
 
     /// @name Projects
     /// @{
-    CacheEntryPtr         CreateProject(CreateProjectRequest* request); //!< Creates subdirectory in 'My Games\Rigs of Rods\projects', pre-populates it with files and adds modcache entry.
+    CacheEntryPtr         CreateProject(CreateProjectRequest* request); //!< Creates subdirectory in 'My Games\Rigs of Rods\editor_projects', pre-populates it with files and adds modcache entry.
     void                  ModifyProject(ModifyProjectRequest* request);
     void                  DeleteProject(CacheEntryPtr& entry);
     /// @}

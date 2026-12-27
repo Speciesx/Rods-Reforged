@@ -508,7 +508,7 @@ enum CacheCategoryId
     CID_GadgetsActor = 301,
     CID_GadgetsTerrain = 302,
 
-    CID_Projects = 8000, //!< For truck files under 'projects/' directory, to allow listing from editors.
+    CID_Projects = 8000, //!< For truck files under 'editor_projects/' directory, to allow listing from editors.
     CID_Tuneups = 8001, //!< For unsorted tuneup files.
     CID_Trains = 8002, //!< Virtual category: every `.train` file is listed here, regardless of its `fileinfo` category.
 

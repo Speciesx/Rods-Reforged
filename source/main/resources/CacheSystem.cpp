@@ -148,7 +148,7 @@ CacheSystem::CacheSystem()
     m_content_dirs.push_back("packs");
     m_content_dirs.push_back("terrains");
     m_content_dirs.push_back("vehicles");
-    m_content_dirs.push_back("projects");
+    m_content_dirs.push_back(PROJECTS_DIRNAME);
 }
 
 void CacheSystem::LoadModCache(CacheValidity validity)

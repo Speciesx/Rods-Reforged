@@ -253,7 +253,7 @@ int main(int argc, char *argv[])
         App::sys_screenshot_dir->setStr(PathCombine(App::sys_user_dir->getStr(), "screenshots"));
         App::sys_scripts_dir   ->setStr(PathCombine(App::sys_user_dir->getStr(), "scripts"));
         App::sys_server_scripts_dir->setStr(PathCombine(App::sys_user_dir->getStr(), "server_scripts"));
-        App::sys_projects_dir  ->setStr(PathCombine(App::sys_user_dir->getStr(), "projects"));
+        App::sys_projects_dir  ->setStr(PathCombine(App::sys_user_dir->getStr(), PROJECTS_DIRNAME));
         App::sys_repo_attachments_dir->setStr(PathCombine(App::sys_user_dir->getStr(), "repo_attachments"));
 
         // Load RoR.cfg - updates cvars

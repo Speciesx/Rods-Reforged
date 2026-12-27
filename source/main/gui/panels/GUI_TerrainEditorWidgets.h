@@ -83,7 +83,7 @@ inline bool BeginDialogWindow(const char* title, float width, float center_x)
     return open;
 }
 
-/// The part of a path which tells the user something: 'projects\my_map'
+/// The part of a path which tells the user something: 'editor_projects\my_map'
 inline std::string GetShortPath(std::string const& path)
 {
     const std::string user_dir = App::sys_user_dir->getStr();
