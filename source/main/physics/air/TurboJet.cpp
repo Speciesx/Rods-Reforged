@@ -184,7 +184,11 @@ void TurbojetVisual::UpdateVisuals(RoR::GfxActor* gfx_actor)
     {
         m_flame_scenenode->setVisible(true);
         float flamelength = (ae_buf.simbuf_tj_ab_thrust / 15.0) * (ae_buf.simbuf_ae_rpmpc / 100.0);
-        flamelength = flamelength * (1.0 + (((Real)rand() / (Real)RAND_MAX) - 0.5) / 10.0);
+        if (App::GetGfxScene()->GetEffectTimeFactor(gfx_actor) > 0.f)
+        {
+            m_flame_flicker = 1.0 + (((Real)rand() / (Real)RAND_MAX) - 0.5) / 10.0;
+        }
+        flamelength = flamelength * m_flame_flicker;
         m_flame_scenenode->setScale(flamelength, m_radius * 2.0, m_radius * 2.0);
         m_flame_scenenode->setPosition(node_buf[m_node_back].AbsPosition + dir * Vector3(-0.2, 0.0, 0.0));
         m_flame_scenenode->setOrientation(dir);

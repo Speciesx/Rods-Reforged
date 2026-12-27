@@ -47,6 +47,7 @@ private:
     Ogre::Entity*         m_nozzle_entity;
     Ogre::SceneNode*      m_nozzle_scenenode;
 
+    float    m_flame_flicker = 1.f; //!< Changes the length of the flame a bit each frame
     bool     m_visible = false; // Needed for flames which are hidden by default.
     int      m_number;
     float    m_radius;
