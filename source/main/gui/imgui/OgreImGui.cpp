@@ -66,16 +66,6 @@ void OgreImGui::Init(float font_scale)
     io.KeyMap[ImGuiKey_X] = KC_X;
     io.KeyMap[ImGuiKey_Y] = KC_Y;
     io.KeyMap[ImGuiKey_Z] = KC_Z;
-    io.KeyMap[ImGuiKey_KeyPad0] = KC_NUMPAD0;
-    io.KeyMap[ImGuiKey_KeyPad1] = KC_NUMPAD1;
-    io.KeyMap[ImGuiKey_KeyPad2] = KC_NUMPAD2;
-    io.KeyMap[ImGuiKey_KeyPad3] = KC_NUMPAD3;
-    io.KeyMap[ImGuiKey_KeyPad4] = KC_NUMPAD4;
-    io.KeyMap[ImGuiKey_KeyPad5] = KC_NUMPAD5;
-    io.KeyMap[ImGuiKey_KeyPad6] = KC_NUMPAD6;
-    io.KeyMap[ImGuiKey_KeyPad7] = KC_NUMPAD7;
-    io.KeyMap[ImGuiKey_KeyPad8] = KC_NUMPAD8;
-    io.KeyMap[ImGuiKey_KeyPad9] = KC_NUMPAD9;
     io.KeyMap[ImGuiKey_Slash] = KC_SLASH;
 
     // Load font
