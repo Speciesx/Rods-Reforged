@@ -243,6 +243,7 @@ set(SOURCE_FILES
         terrain/ProceduralManager.{h,cpp}
         terrain/ProceduralRoad.{h,cpp}
         terrain/RailFinder.{h,cpp}
+        terrain/StaticObjectFields.{h,cpp}
         terrain/SurfaceDock.{h,cpp}
         terrain/RailPath.{h,cpp}
         terrain/RailTrack.{h,cpp}

@@ -41,6 +41,7 @@
 #include "PropertyMaps.h"
 #include "ScriptEngine.h"
 #include "SoundScriptManager.h"
+#include "StaticObjectFields.h"
 #include "TerrainGeometryManager.h"
 #include "TerrainRoadBuilder.h"
 #include "Terrain.h"
@@ -91,14 +92,7 @@ TerrainObjectManager::TerrainObjectManager(Terrain* terrainManager) :
 TerrainObjectManager::~TerrainObjectManager()
 {
     this->SetViewDistance(1.f); // The camera stays
-    for (auto& entry : m_static_batches)
-    {
-        if (entry.second.geom)
-            App::GetGfxScene()->GetSceneManager()->destroyStaticGeometry(entry.second.geom);
-        if (entry.second.far_geom)
-            App::GetGfxScene()->GetSceneManager()->destroyStaticGeometry(entry.second.far_geom);
-    }
-    m_static_batches.clear();
+    m_static_objects.reset();
     m_procedural_manager->clearFarRoads(); // Scripts may hold the manager for longer than the scene exists
 
     for (MeshObject* mo : m_mesh_objects)
@@ -1636,7 +1630,10 @@ bool TerrainObjectManager::UpdateTerrainObjects(float dt)
     }
     Forests::StaticBillboardSet::updateAll(App::GetCameraManager()->GetCamera()->getDerivedDirection()); // Those of all together
 
-    this->UpdateStaticBatches();
+    if (m_static_objects != nullptr)
+    {
+        m_static_objects->Update(App::GetCameraManager()->GetCamera()->getDerivedPosition(), m_view_distance);
+    }
     m_procedural_manager->updateFarRoads(App::GetCameraManager()->GetCamera()->getDerivedPosition());
     this->UpdateAnimatedObjects(dt);
     this->UpdateParticleEffectObjects();
@@ -1679,34 +1676,12 @@ void TerrainObjectManager::ProcessODefCollisionBoxes(TerrainEditorObjectPtr obj,
 }
 
 // ---------------------------------------------------------------------------------------------
-// Static terrain objects (gfx_static_objects): the plain meshes of the .tobj files (fences, rocks, road pieces...)
-// are merged into OGRE StaticGeometry regions - one draw call per region and material instead of one per object.
-// Objects stay in the editor list with their entity, but outside of the scene: OGRE goes through all parts of an object for
-// each view before it looks whether it's hidden. Moving or destroying one takes it out of its batch.
+// Static terrain objects (gfx_static_objects): the plain meshes of the .tobj files (buildings, fences, rocks, road pieces...)
+// are drawn together, see `StaticObjectFields`. Objects stay in the editor list with their entity, but outside of the scene: OGRE
+// goes through all parts of an object for each view before it looks whether it's hidden.
 
-// StaticGeometry region size: each region draws its objects with one call per material
-static const Ogre::Vector3 STATIC_GEOMETRY_REGION_SIZE(200.f, 1000.f, 200.f);
-
-// Small regions are good nearby, as most of them are outside of the picture and the shadow maps. But hundreds of them are seen in the
-// distance. So all objects of a large block are in a second StaticGeometry with one region, for when the camera is far from the whole block.
 const float TerrainObjectManager::STATIC_BLOCK_SIZE = 1600.f;
 static const float STATIC_BLOCK_FAR_DISTANCE = 1000.f; // From the edge of the block
-
-// StaticGeometry addresses regions -512..511 per axis around its origin (REGION_MIN_INDEX/REGION_MAX_INDEX in
-// OgreStaticGeometry.cpp); an object reaching further makes the whole StaticGeometry fail to build
-static bool IsInStaticGeometryRange(const Ogre::AxisAlignedBox& bounds, const Ogre::Vector3& region_size)
-{
-    if (!bounds.isFinite())
-    {
-        return false;
-    }
-    const Ogre::Vector3 lowest = region_size * -512.f;
-    const Ogre::Vector3 beyond = region_size * 512.f;
-    const Ogre::Vector3& min = bounds.getMinimum();
-    const Ogre::Vector3& max = bounds.getMaximum();
-    return min.x >= lowest.x && min.y >= lowest.y && min.z >= lowest.z
-        && max.x < beyond.x && max.y < beyond.y && max.z < beyond.z;
-}
 
 void TerrainObjectManager::BakeStaticObjects()
 {
@@ -1715,12 +1690,10 @@ void TerrainObjectManager::BakeStaticObjects()
         return;
     }
 
-    Ogre::SceneManager* sm = App::GetGfxScene()->GetSceneManager();
-    const float lod_range = Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f);
-    const Ogre::Vector3 region_size = STATIC_GEOMETRY_REGION_SIZE;
-    int num_incompatible = 0;
-    std::map<std::string, std::string> incompatibility_by_mesh; // mesh name -> reason, empty = can be batched
-
+    if (m_static_objects == nullptr)
+    {
+        m_static_objects.reset(new StaticObjectFields());
+    }
     for (TerrainEditorObjectPtr& obj : m_editor_objects)
     {
         if (!obj->static_geometry_candidate || obj->static_geometry_baked || obj->static_object_node == nullptr)
@@ -1730,59 +1703,11 @@ void TerrainObjectManager::BakeStaticObjects()
 
         for (Ogre::MovableObject* mova : obj->static_object_node->getAttachedObjects())
         {
-            if (mova->getMovableType() != Ogre::MOT_ENTITY)
+            if (mova->getMovableType() != Ogre::MOT_ENTITY || !mova->getVisible()) // not isVisible(): that also checks the viewport mask (none while loading)
             {
                 continue;
             }
-            Ogre::Entity* ent = static_cast<Ogre::Entity*>(mova);
-            if (!ent->getVisible()) // not isVisible(): that also checks the viewport mask (none while loading)
-            {
-                continue;
-            }
-            auto found = incompatibility_by_mesh.find(ent->getMesh()->getName());
-            if (found == incompatibility_by_mesh.end())
-            {
-                const std::string reason = GetStaticGeometryIncompatibility(ent->getMesh());
-                if (!reason.empty())
-                {
-                    LOG(fmt::format("[RoR|Terrain] Static terrain objects: '{}' stays an entity ({})", ent->getMesh()->getName(), reason));
-                }
-                found = incompatibility_by_mesh.emplace(ent->getMesh()->getName(), reason).first;
-            }
-            if (!found->second.empty())
-            {
-                num_incompatible++;
-                continue;
-            }
-            if (!IsInStaticGeometryRange(ent->getWorldBoundingBox(true), region_size))
-            {
-                LOG(fmt::format("[RoR|Terrain] Static terrain objects: '{}' ({}) stays an entity (outside the StaticGeometry range)",
-                    ent->getName(), ent->getMesh()->getName()));
-                num_incompatible++;
-                continue;
-            }
-
-            // One batch per rendering distance (StaticGeometry has a single one), shadow casting
-            // and mesh LOD strategy (a StaticGeometry region refuses to mix strategies)
-            const int dist = (int)ent->getRenderingDistance();
-            const bool shadows = ent->getCastShadows();
-            const Ogre::LodStrategy* lod_strategy = ent->getMesh()->getLodStrategy();
-            const std::string lod_name = lod_strategy ? lod_strategy->getName() : "none";
-            const Ogre::Vector3 centre = ent->getWorldBoundingBox(true).getCenter();
-            const int block_x = static_cast<int>(std::floor(centre.x / STATIC_BLOCK_SIZE));
-            const int block_z = static_cast<int>(std::floor(centre.z / STATIC_BLOCK_SIZE));
-            StaticBatch& batch = m_static_batches[StaticBatchKey(dist, shadows, lod_name, block_x, block_z)];
-            batch.bounds.merge(ent->getWorldBoundingBox());
-            if (batch.geom == nullptr)
-            {
-                batch.geom = sm->createStaticGeometry(fmt::format("TerrainObjects/{}/{}/{}/{}/{}/{}", (void*)this, dist, shadows ? "s" : "ns", lod_name, block_x, block_z));
-                batch.geom->setRegionDimensions(region_size);
-                batch.geom->setRenderingDistance((float)dist); // already scaled by gfx_lod_range
-                batch.geom->setCastShadows(shadows);
-            }
-            batch.members.push_back({ obj.GetRef(), ent, obj->static_object_node->getParentSceneNode() });
-            ent->setVisible(false);
-            obj->static_geometry_baked = true;
+            obj->static_geometry_baked |= m_static_objects->Add(obj.GetRef(), static_cast<Ogre::Entity*>(mova));
         }
 
         Ogre::SceneNode* node = obj->static_object_node;
@@ -1791,33 +1716,7 @@ void TerrainObjectManager::BakeStaticObjects()
             node->getParentSceneNode()->removeChild(node);
         }
     }
-
-    // Count after building: a group OGRE refused has fallen back to regular entities
-    size_t num_baked = 0;
-    size_t num_groups = 0;
-    for (auto& entry : m_static_batches)
-    {
-        this->RebuildStaticBatch(entry.second);
-        if (!entry.second.members.empty())
-        {
-            this->BuildFarStaticBatch(entry.first, entry.second);
-            num_baked += entry.second.members.size();
-            num_groups++;
-        }
-    }
-    LOG(fmt::format("[RoR|Terrain] Static terrain objects: {} meshes batched in {} StaticGeometry groups, {} meshes kept as entities (LOD range {:.1f})",
-        num_baked, num_groups, num_incompatible, lod_range));
-}
-
-std::string TerrainObjectManager::GetStaticGeometryIncompatibility(const Ogre::MeshPtr& mesh)
-{
-    // StaticGeometry keeps only the full detail mesh of manual LOD levels (separate .mesh files)
-    if (mesh->hasManualLodLevel())
-    {
-        return "manual LOD levels";
-    }
-
-    return "";
+    m_static_objects->Build();
 }
 
 void TerrainObjectManager::SetInScene(Ogre::StaticGeometry* geom, bool is_in_scene)
@@ -1838,36 +1737,6 @@ void TerrainObjectManager::SetInScene(Ogre::StaticGeometry* geom, bool is_in_sce
             root->removeChild(node);
         }
     }
-}
-
-void TerrainObjectManager::ReturnToScene(StaticMember const& member)
-{
-    member.entity->setVisible(true);
-    if (member.object->static_object_node->getParent() == nullptr)
-    {
-        member.parent_node->addChild(member.object->static_object_node);
-    }
-}
-
-void TerrainObjectManager::AddToStaticGeometry(Ogre::StaticGeometry* geom, StaticMember const& member)
-{
-    Ogre::SceneNode* node = member.object->static_object_node;
-    node->_update(/*updateChildren=*/false, /*parentHasChanged=*/true);
-    geom->addEntity(member.entity, node->_getDerivedPosition(), node->_getDerivedOrientation(), node->_getDerivedScale());
-}
-
-void TerrainObjectManager::BuildFarStaticBatch(StaticBatchKey const& key, StaticBatch& batch)
-{
-    if (std::get<0>(key) > 0 || batch.geom->getRegions().size() < 2)
-        return; // Not drawn in the distance anyway, or already one region
-
-    batch.far_geom = CreateFarGeometry(batch.geom->getName() + "/far", batch.bounds, std::get<1>(key), [&batch](Ogre::StaticGeometry* geom)
-        {
-            for (auto const& member : batch.members)
-            {
-                AddToStaticGeometry(geom, member);
-            }
-        });
 }
 
 Ogre::StaticGeometry* TerrainObjectManager::CreateFarGeometry(std::string const& name, Ogre::AxisAlignedBox const& bounds, bool cast_shadows,
@@ -1900,99 +1769,18 @@ bool TerrainObjectManager::IsBlockFar(Ogre::AxisAlignedBox const& bounds, Ogre::
     return bounds.distance(camera_position) > STATIC_BLOCK_FAR_DISTANCE + (was_far ? -HYSTERESIS : HYSTERESIS);
 }
 
-void TerrainObjectManager::UpdateStaticBatches()
-{
-    const Ogre::Vector3 position = App::GetCameraManager()->GetCamera()->getDerivedPosition();
-    for (auto& entry : m_static_batches)
-    {
-        StaticBatch& batch = entry.second;
-        if (batch.far_geom == nullptr)
-            continue;
-
-        const bool is_far = IsBlockFar(batch.bounds, position, batch.is_far);
-        if (is_far != batch.is_far)
-        {
-            batch.is_far = is_far;
-            SetInScene(batch.geom, !is_far);
-            SetInScene(batch.far_geom, is_far);
-        }
-    }
-}
-
-void TerrainObjectManager::RebuildStaticBatch(StaticBatch& batch)
-{
-    if (batch.far_geom != nullptr)
-    {
-        // An object was taken out in the terrain editor. The small regions are enough from now on, building both would take too long there
-        App::GetGfxScene()->GetSceneManager()->destroyStaticGeometry(batch.far_geom);
-        batch.far_geom = nullptr;
-        batch.is_far = false;
-    }
-    batch.geom->reset();
-    try
-    {
-        for (auto& member : batch.members)
-        {
-            AddToStaticGeometry(batch.geom, member);
-        }
-        if (!batch.members.empty())
-        {
-            batch.geom->build();
-        }
-    }
-    catch (Ogre::Exception& e)
-    {
-        // Never let batching break the terrain load - fall back to the regular entities
-        LOG(fmt::format("[RoR|Terrain] Static terrain objects: batch '{}' failed ({} meshes), using regular entities. {}",
-            batch.geom->getName(), batch.members.size(), e.getDescription()));
-        batch.geom->reset();
-        for (auto& member : batch.members)
-        {
-            ReturnToScene(member);
-            member.object->static_geometry_baked = false;
-        }
-        batch.members.clear();
-    }
-}
-
 void TerrainObjectManager::UnbakeObject(TerrainEditorObject* obj)
 {
     if (!obj->static_geometry_baked)
         return;
-    obj->static_geometry_baked = false;
-
-    for (auto& entry : m_static_batches)
-    {
-        StaticBatch& batch = entry.second;
-        const size_t before = batch.members.size();
-        auto end = std::remove_if(batch.members.begin(), batch.members.end(),
-            [obj](StaticMember const& member)
-            {
-                if (member.object != obj)
-                    return false;
-                ReturnToScene(member);
-                return true;
-            });
-        batch.members.erase(end, batch.members.end());
-        if (batch.members.size() != before)
-        {
-            this->RebuildStaticBatch(batch);
-        }
-    }
+    m_static_objects->Remove(obj);
 }
 
 void TerrainObjectManager::FindBatchedObjects(Ogre::Ray const& ray, std::vector<std::pair<Ogre::Real, Ogre::MovableObject*>>& results)
 {
-    for (auto const& entry : m_static_batches)
+    if (m_static_objects != nullptr)
     {
-        for (StaticMember const& member : entry.second.members)
-        {
-            const std::pair<bool, Ogre::Real> hit = ray.intersects(member.entity->getWorldBoundingBox(/*derive:*/true));
-            if (hit.first && !member.entity->isInScene())
-            {
-                results.push_back(std::make_pair(hit.second, member.entity));
-            }
-        }
+        m_static_objects->Find(ray, results);
     }
 }
 
@@ -2008,17 +1796,9 @@ void TerrainObjectManager::QueueStaticObjects(Ogre::Camera* camera, Ogre::Render
             object->static_object_node->_findVisibleObjects(camera, queue, &bounds, true, false, false);
         }
     }
-    for (auto& entry : m_static_batches) // Their entities are hidden. The small regions, this isn't about the distance
+    if (m_static_objects != nullptr) // Their entities are hidden
     {
-        if (entry.second.geom == nullptr)
-            continue;
-        for (auto const& region : entry.second.geom->getRegions())
-        {
-            if (camera->isVisible(region.second->getWorldBoundingBox(true)))
-            {
-                queue->processVisibleObject(region.second, camera, false, &bounds);
-            }
-        }
+        m_static_objects->Queue(camera, queue, &bounds);
     }
 }
 

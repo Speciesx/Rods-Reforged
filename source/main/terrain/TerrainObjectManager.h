@@ -38,6 +38,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -46,6 +47,8 @@
 namespace Forests { class TreeLoader2D; }
 
 namespace RoR {
+
+class StaticObjectFields;
 
 /// @addtogroup Terrain
 /// @{
@@ -116,7 +119,7 @@ public:
     float          GetViewDistance() const { return m_view_distance; }
     void           RefreshRailTracks();  //!< Tells the roads where they run across rails; call `ProceduralManager::updateJunctions()` afterwards
     void           ClearRoads();         //!< Leaves out grass and trees of the .tobj files where procedural roads and buildings are
-    void           BakeStaticObjects();                     //!< Batches the plain .tobj meshes into StaticGeometry (gfx_static_objects)
+    void           BakeStaticObjects();                     //!< Draws the plain .tobj meshes together (gfx_static_objects)
     void           FindBatchedObjects(Ogre::Ray const& ray, std::vector<std::pair<Ogre::Real, Ogre::MovableObject*>>& results); //!< Scene queries don't see them. With their distance
     void           UnbakeObject(TerrainEditorObject* obj);  //!< Takes an object out of its batch (it is being moved/destroyed)
 
@@ -208,24 +211,6 @@ protected:
     Ogre::SceneNode*          m_angelscript_grouping_node = nullptr; //!< For even more readable scene graph (via inspector script)
 
 
-    // StaticGeometry batches of plain terrain objects, one per (rendering distance, casts shadows, mesh LOD strategy) and block of the map
-    struct StaticMember
-    {
-        TerrainEditorObject* object;
-        Ogre::Entity*        entity;
-        Ogre::SceneNode*     parent_node; //!< Where the node of the object goes when it leaves the batch
-    };
-    struct StaticBatch
-    {
-        Ogre::StaticGeometry* geom = nullptr;
-        Ogre::StaticGeometry* far_geom = nullptr; //!< The same objects as one single region, shown in place of `geom` from far away. Null if it wouldn't help
-        Ogre::AxisAlignedBox  bounds;             //!< Of all members
-        bool                  is_far = false;     //!< What is shown now
-        std::vector<StaticMember> members;
-    };
-    typedef std::tuple<int, bool, std::string, int, int> StaticBatchKey;
-    void           RebuildStaticBatch(StaticBatch& batch);
-    void           BuildFarStaticBatch(StaticBatchKey const& key, StaticBatch& batch);
 public:
     /// One region with everything inside of `bounds`, not in the scene yet. Null if OGRE refused it
     static Ogre::StaticGeometry* CreateFarGeometry(std::string const& name, Ogre::AxisAlignedBox const& bounds, bool cast_shadows,
@@ -234,11 +219,7 @@ public:
     static bool    IsBlockFar(Ogre::AxisAlignedBox const& bounds, Ogre::Vector3 const& camera_position, bool was_far);
     static const float STATIC_BLOCK_SIZE;
 private:
-    static void    AddToStaticGeometry(Ogre::StaticGeometry* geom, StaticMember const& member);
-    static void    ReturnToScene(StaticMember const& member);
-    void           UpdateStaticBatches();
-    static std::string GetStaticGeometryIncompatibility(const Ogre::MeshPtr& mesh); //!< Why StaticGeometry can't render it unchanged; empty if it can
-    std::map<StaticBatchKey, StaticBatch> m_static_batches;
+    std::unique_ptr<StaticObjectFields> m_static_objects; //!< Plain objects which are drawn together (gfx_static_objects)
 
     std::vector<Forests::PagedGeometry*> m_paged_geometry;
     std::vector<Forests::TreeLoader2D*>  m_tree_loaders; //!< Page loaders of those in `m_paged_geometry` with trees
