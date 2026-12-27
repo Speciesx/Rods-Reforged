@@ -210,7 +210,7 @@ int Collisions::loadGroundModelsConfigFile(Ogre::String filename)
     // check the version
     if (this->collision_version != LATEST_GROUND_MODEL_VERSION)
     {
-        ErrorUtils::ShowError(_L("Configuration error"), _L("Your ground configuration is too old, please copy skeleton/config/ground_models.cfg to My Documents/Rigs of Rods/config"));
+        ErrorUtils::ShowError(_L("Configuration error"), _L("Your ground configuration is too old, please copy skeleton/config-reforged/ground_models.cfg to My Documents/Rigs of Rods/config-reforged"));
         exit(124);
     }
     return 0;
