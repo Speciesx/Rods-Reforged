@@ -248,6 +248,16 @@ private:
      */
     void assign(int source_index, int hardware_index);
 
+    /// Plays the sound assigned to the hardware source from its beginning; for loops see `FindLoopStart()`
+    void StartHardwareSource(const int hardware_index) const;
+
+    /**
+     * The same loop played twice at (nearly) the same position, for example by the two engines of a jet, cancels out parts
+     * of itself. The Doppler shift is a bit different for each of them, so what's missing changes all the time ("flanging").
+     * @return Position [samples] as far as possible from all others playing this loop, 0 if there are none.
+     */
+    ALint FindLoopStart(const int hardware_index, const ALuint buffer) const;
+
     /**
      * Stops and the removes an audio source from hardware source.
      * @param source_index The index of the audio source.

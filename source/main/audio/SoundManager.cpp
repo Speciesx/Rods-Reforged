@@ -31,6 +31,9 @@
 
 #include <OgreResourceGroupManager.h>
 
+#include <algorithm>
+#include <vector>
+
 #define LOGSTREAM Ogre::LogManager::getSingleton().stream() << "[RoR|Audio] "
 
 bool _checkALErrors(const char* filename, int linenum)
@@ -1369,7 +1372,7 @@ void SoundManager::recomputeSource(int source_index, int reason, float vfl, Vect
             {
             case Sound::REASON_PLAY:
                 this->UpdateSourceFilters(audio_sources[source_index]->hardware_index);
-                alSourcePlay(hw_source);
+                this->StartHardwareSource(audio_sources[source_index]->hardware_index);
                 break;
             case Sound::REASON_STOP: alSourceStop(hw_source);
                 break;
@@ -1452,10 +1455,72 @@ void SoundManager::assign(int source_index, int hardware_index)
     if (audio_source->should_play)
     {
         this->UpdateSourceFilters(audio_sources[source_index]->hardware_index);
-        alSourcePlay(hw_source);
+        this->StartHardwareSource(hardware_index);
     }
 
     hardware_sources_in_use_count++;
+}
+
+void SoundManager::StartHardwareSource(const int hardware_index) const
+{
+    const ALuint hw_source = hardware_sources[hardware_index];
+    const SoundPtr& sound = audio_sources[hardware_sources_map[hardware_index]];
+
+    alSourceRewind(hw_source); // the start position only counts for a source which isn't playing
+    if (sound->loop)
+    {
+        alSourcei(hw_source, AL_SAMPLE_OFFSET, this->FindLoopStart(hardware_index, sound->buffer));
+    }
+    alSourcePlay(hw_source);
+}
+
+ALint SoundManager::FindLoopStart(const int hardware_index, const ALuint buffer) const
+{
+    ALint size = 0, bits = 0, channels = 0;
+    alGetBufferi(buffer, AL_SIZE, &size);
+    alGetBufferi(buffer, AL_BITS, &bits);
+    alGetBufferi(buffer, AL_CHANNELS, &channels);
+    if (size <= 0 || bits < 8 || channels <= 0)
+    {
+        return 0;
+    }
+    const ALint num_samples = size / (channels * (bits / 8));
+
+    // Where the others are in the loop
+    std::vector<ALint> positions;
+    for (int i = 0; i < hardware_sources_num; i++)
+    {
+        if (i == hardware_index || hardware_sources_map[i] == -1)
+        {
+            continue;
+        }
+
+        const SoundPtr& other = audio_sources[hardware_sources_map[i]];
+        if (other->buffer == buffer && other->loop && other->should_play)
+        {
+            ALint position = 0;
+            alGetSourcei(hardware_sources[i], AL_SAMPLE_OFFSET, &position);
+            positions.push_back(position);
+        }
+    }
+    if (positions.empty())
+    {
+        return 0;
+    }
+
+    // The middle of the largest gap between them; the last gap goes around the end of the loop
+    std::sort(positions.begin(), positions.end());
+    ALint gap_start = positions.back();
+    ALint gap = positions.front() + num_samples - positions.back();
+    for (size_t i = 1; i < positions.size(); i++)
+    {
+        if (positions[i] - positions[i - 1] > gap)
+        {
+            gap_start = positions[i - 1];
+            gap = positions[i] - positions[i - 1];
+        }
+    }
+    return (gap_start + gap / 2) % num_samples;
 }
 
 void SoundManager::retire(int source_index)
