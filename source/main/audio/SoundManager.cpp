@@ -459,6 +459,8 @@ void SoundManager::UpdateEfxSpecificProperties(const float dt)
 
 void SoundManager::UpdateSourceSpecificDopplerFactor(const int hardware_index) const
 {
+    if (hardware_sources_map[hardware_index] == -1) { return; } // no sound assigned to hardware source
+
     const SoundPtr&    corresponding_sound = audio_sources[hardware_sources_map[hardware_index]];
     const ActorPtrVec& actors              = App::GetGameContext()->GetActorManager()->GetActors();
 
@@ -1451,6 +1453,7 @@ void SoundManager::assign(int source_index, int hardware_index)
     alSourcef(hw_source, AL_PITCH, audio_source->pitch);
     alSource3f(hw_source, AL_POSITION, audio_source->position.x, audio_source->position.y, audio_source->position.z);
     alSource3f(hw_source, AL_VELOCITY, audio_source->velocity.x, audio_source->velocity.y, audio_source->velocity.z);
+    alSource3f(hw_source, AL_DIRECTION, 0.f, 0.f, 0.f); // in all directions, see `UpdateDirectedSounds()` for the others
 
     if (audio_source->should_play)
     {
