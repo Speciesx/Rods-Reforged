@@ -248,6 +248,12 @@ private:
      */
     void assign(int source_index, int hardware_index);
 
+    /**
+     * Submits the positions and velocities of the listener and all sources at once. OpenAL mixes on a thread of its own:
+     * with a gap in between, a camera in a fast vehicle hears the engine from the wrong distance now and then.
+     */
+    void UpdateAlPositions();
+
     /// Plays the sound assigned to the hardware source from its beginning; for loops see `FindLoopStart()`
     void StartHardwareSource(const int hardware_index) const;
 
@@ -303,6 +309,8 @@ private:
     const EFXEAXREVERBPROPERTIES*                   m_listener_efx_reverb_properties = nullptr;
     std::map<std::string, EFXEAXREVERBPROPERTIES>   m_efx_properties_map;
     std::map<ALuint, ALuint>                        m_efx_effect_id_map;  //<! maps from auxiliary effect slot id to effect id
+    LPALDEFERUPDATESSOFT                            alDeferUpdatesSOFT = nullptr;
+    LPALPROCESSUPDATESSOFT                          alProcessUpdatesSOFT = nullptr;
     LPALGENEFFECTS                                  alGenEffects = nullptr;
     LPALDELETEEFFECTS                               alDeleteEffects = nullptr;
     LPALISEFFECT                                    alIsEffect = nullptr;

@@ -102,6 +102,12 @@ SoundManager::SoundManager()
     if (alcGetString(audio_device, ALC_DEVICE_SPECIFIER)) LOG("SoundManager: OpenAL device is: " + String(alcGetString(audio_device, ALC_DEVICE_SPECIFIER)));
     if (alcGetString(audio_device, ALC_EXTENSIONS)) LOG("SoundManager: OpenAL ALC extensions are: " + String(alcGetString(audio_device, ALC_EXTENSIONS)));
 
+    if (alIsExtensionPresent("AL_SOFT_deferred_updates"))
+    {
+        alDeferUpdatesSOFT = (LPALDEFERUPDATESSOFT)alGetProcAddress("alDeferUpdatesSOFT");
+        alProcessUpdatesSOFT = (LPALPROCESSUPDATESSOFT)alGetProcAddress("alProcessUpdatesSOFT");
+    }
+
     // initialize use of OpenAL EFX extensions
     m_efx_is_available = alcIsExtensionPresent(audio_device, "ALC_EXT_EFX");
     if (m_efx_is_available)
@@ -412,7 +418,7 @@ void SoundManager::Update(const float dt)
 
     this->UpdateGlobalDopplerFactor();
     this->recomputeAllSources();
-    this->UpdateAlListener();
+    this->UpdateAlPositions();
     this->UpdateListenerEnvironment();
     this->UpdateEfxSpecificProperties(dt);
 }
@@ -532,6 +538,31 @@ void SoundManager::UpdateListenerEnvironment()
         {
             m_listener_efx_reverb_properties = this->GetReverbPresetAt(m_listener_position);
         }
+    }
+}
+
+void SoundManager::UpdateAlPositions()
+{
+    const bool deferred = alDeferUpdatesSOFT != nullptr && alProcessUpdatesSOFT != nullptr;
+    if (deferred)
+    {
+        this->alDeferUpdatesSOFT();
+    }
+
+    this->UpdateAlListener();
+    for (int i = 0; i < hardware_sources_num; i++)
+    {
+        if (hardware_sources_map[i] != -1)
+        {
+            const SoundPtr& sound = audio_sources[hardware_sources_map[i]];
+            alSource3f(hardware_sources[i], AL_POSITION, sound->position.x, sound->position.y, sound->position.z);
+            alSource3f(hardware_sources[i], AL_VELOCITY, sound->velocity.x, sound->velocity.y, sound->velocity.z);
+        }
+    }
+
+    if (deferred)
+    {
+        this->alProcessUpdatesSOFT();
     }
 }
 
@@ -1384,9 +1415,8 @@ void SoundManager::recomputeSource(int source_index, int reason, float vfl, Vect
                 break;
             case Sound::REASON_PTCH: alSourcef(hw_source, AL_PITCH, vfl);
                 break;
-            case Sound::REASON_POSN: alSource3f(hw_source, AL_POSITION, vvec->x, vvec->y, vvec->z);
-                break;
-            case Sound::REASON_VLCT: alSource3f(hw_source, AL_VELOCITY, vvec->x, vvec->y, vvec->z);
+            case Sound::REASON_POSN:
+            case Sound::REASON_VLCT: // together with the listener, see `UpdateAlPositions()`
                 break;
             case Sound::REASON_MUFF: this->UpdateSourceFilters(audio_sources[source_index]->hardware_index);
                 break;

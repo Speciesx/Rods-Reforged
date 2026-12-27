@@ -3757,7 +3757,6 @@ void Actor::updateVisual(float dt)
 {
     Vector3 ref(Vector3::UNIT_Y);
     autoBlinkReset();
-    updateSoundSources();
 
 #ifdef USE_OPENAL
     // airplane radio chatter - cockpit radio, only for the airplane the player sits in

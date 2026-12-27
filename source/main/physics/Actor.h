@@ -297,7 +297,7 @@ public:
 
     /// @name Audio
     /// @{
-    void              updateSoundSources();
+    void              updateSoundSources(); //!< Called each frame by `SoundScriptManager::update()`
     void              muteAllSounds();
     void              unmuteAllSounds();
     //! @}

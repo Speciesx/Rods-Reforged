@@ -376,6 +376,7 @@ private:
     void SetListenerEnvironment(Ogre::Vector3 position);
 
     SoundManager* sound_manager;
+    bool          m_camera_jumped = false; //!< In the last frame
 };
 
 /// @}
