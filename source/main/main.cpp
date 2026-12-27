@@ -243,10 +243,10 @@ int main(int argc, char *argv[])
         App::GetAppContext()->SetUpLogging();
 
         // User directories
-        // Not 'config': that's the one of Rigs of Rods, whose settings (`RoR.cfg`, `ogre.cfg`, `input.map`) are different ones.
-        // The folder has the same name in 'skeleton.zip'.
+        // Not 'config' and 'cache': those are the ones of Rigs of Rods, whose settings (`RoR.cfg`, `ogre.cfg`, `input.map`) and mod folders are different ones.
+        // The folders have the same names in 'skeleton.zip'.
         App::sys_config_dir    ->setStr(PathCombine(App::sys_user_dir->getStr(), "config-reforged"));
-        App::sys_cache_dir     ->setStr(PathCombine(App::sys_user_dir->getStr(), "cache"));
+        App::sys_cache_dir     ->setStr(PathCombine(App::sys_user_dir->getStr(), "cache-reforged"));
         App::sys_thumbnails_dir->setStr(PathCombine(App::sys_user_dir->getStr(), "thumbnails"));
         App::sys_savegames_dir ->setStr(PathCombine(App::sys_user_dir->getStr(), "savegames"));
         App::sys_persistence_dir->setStr(PathCombine(App::sys_user_dir->getStr(), "persistence"));
