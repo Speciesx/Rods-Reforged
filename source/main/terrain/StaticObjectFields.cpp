@@ -451,6 +451,21 @@ void StaticObjectFields::Update(Vector3 const& camera_position, float view_dista
     }
 }
 
+void StaticObjectFields::ShowAll()
+{
+    for (auto& layer : m_layers)
+    {
+        for (size_t size = 0; size < NUM_FIELD_SIZES; size++)
+        {
+            for (auto& entry : layer.second[size])
+            {
+                this->SetInScene(entry.second, size == 0);
+                entry.second.is_far = false;
+            }
+        }
+    }
+}
+
 void StaticObjectFields::ReturnToScene(Member const& member)
 {
     member.entity->setVisible(true);

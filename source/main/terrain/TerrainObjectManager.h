@@ -146,6 +146,7 @@ public:
 
     /// Roads and objects, without vegetation. For cameras which should see nothing else.
     void QueueStaticObjects(Ogre::Camera* camera, Ogre::RenderQueue* queue);
+    void ShowAllStaticObjects(); //!< In full detail on the whole map, until the next `UpdateTerrainObjects()`
 
     struct TreeCrown
     {

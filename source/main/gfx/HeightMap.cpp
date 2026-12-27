@@ -39,7 +39,6 @@ HeightMap::HeightMap(std::string const& name, Ogre::SceneManager* scene_manager,
 
     m_camera = m_scene_manager->createCamera(name + "/Camera");
     m_camera->setProjectionType(Ogre::PT_ORTHOGRAPHIC);
-    m_camera->setUseRenderingDistance(false);
     ShowExactShapes(m_camera);
     m_camera_node = m_scene_manager->getRootSceneNode()->createChildSceneNode();
     m_camera_node->attachObject(m_camera);

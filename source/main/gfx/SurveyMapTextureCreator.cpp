@@ -379,7 +379,10 @@ void SurveyMapTextureCreator::preRenderTargetUpdate(const RenderTargetEvent &evt
     // Trees/grass (PagedGeometry) face the camera - seen from straight above they are stretched into long streaks.
     // See `createTreeSymbols()`
     if (App::GetGameContext()->GetTerrain()->getObjectManager())
+    {
         App::GetGameContext()->GetTerrain()->getObjectManager()->SetPagedGeometryAttached(false);
+        App::GetGameContext()->GetTerrain()->getObjectManager()->ShowAllStaticObjects(); // Not only what the player sees
+    }
 
     // Hydrax draws a projected grid built for the player's perspective camera, textured with the player's
     // refraction/reflection images - seen through the orthographic map camera that smears the player's view

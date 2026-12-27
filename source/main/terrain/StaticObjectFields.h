@@ -49,6 +49,7 @@ public:
     bool Add(TerrainEditorObject* object, Ogre::Entity* entity);
     void Build();                                                                       //!< Puts everything together that was added since the last call
     void Update(Ogre::Vector3 const& camera_position, float view_distance);             //!< Each frame, chooses what's in the scene
+    void ShowAll();                                                                     //!< In full detail, until the next `Update()`
     void Remove(TerrainEditorObject* object);                                           //!< Its entities are back in the scene
     void Find(Ogre::Ray const& ray, std::vector<std::pair<Ogre::Real, Ogre::MovableObject*>>& results) const;
     void Queue(Ogre::Camera* camera, Ogre::RenderQueue* queue, Ogre::VisibleObjectsBoundsInfo* bounds); //!< In full detail

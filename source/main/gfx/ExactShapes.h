@@ -28,10 +28,11 @@ namespace RoR {
 /// @addtogroup Gfx
 /// @{
 
-/// Meshes, materials and the terrain are shown with their highest level of detail, whatever the distance
+/// Everything is shown with its highest level of detail, whatever the distance. Also what is hidden from the player at this distance
 inline void ShowExactShapes(Ogre::Camera* camera)
 {
     camera->setLodBias(1.0e9f); // OGRE compares squared distances: this is enough for over 30,000 times as far
+    camera->setUseRenderingDistance(false);
 }
 
 /// @} // addtogroup Gfx

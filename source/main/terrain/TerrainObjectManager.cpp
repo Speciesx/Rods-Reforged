@@ -1841,6 +1841,14 @@ void TerrainObjectManager::QueueStaticObjects(Ogre::Camera* camera, Ogre::Render
     }
 }
 
+void TerrainObjectManager::ShowAllStaticObjects()
+{
+    if (m_static_objects != nullptr)
+    {
+        m_static_objects->ShowAll();
+    }
+}
+
 Ogre::SceneNode* TerrainObjectManager::getGroupingSceneNode()
 {
     // This has no effect on rendering, it just helps users to diagnose the scene graph.
