@@ -2404,7 +2404,7 @@ void RoR::GfxActor::UpdateCParticles()
 
         for (unsigned short j = 0; j < cparticle.psys->getNumEmitters(); j++)
         {
-            cparticle.psys->getEmitter(j)->setEnabled(m_simbuf.simbuf_cparticles_active);
+            GfxScene::SetEmitterEnabled(cparticle.psys->getEmitter(j), m_simbuf.simbuf_cparticles_active);
             cparticle.psys->getEmitter(j)->setDirection(dir);
         }
     }
@@ -2426,7 +2426,7 @@ void RoR::GfxActor::UpdateExhausts()
         exhaust.smokeNode->setPosition(pos);
 
         const bool active = m_simbuf.simbuf_smoke_enabled && m_simbuf.simbuf_engine_smoke != -1.f;
-        exhaust.smoker->getEmitter(0)->setEnabled(active);
+        GfxScene::SetEmitterEnabled(exhaust.smoker->getEmitter(0), active);
         if (active) // `setTimeToLive()` assert()s that argument is not negative.
         {
             exhaust.smoker->getEmitter(0)->setDirection(dir);

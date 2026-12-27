@@ -218,26 +218,26 @@ void Turboprop::updateVisuals(RoR::GfxActor* gfx_actor)
         emit->setParticleVelocity(propwash - propwash / 10, propwash + propwash / 10);
         if (m_detached)
         {
-            emit->setEnabled(false); // torn off: no exhaust, no smoke
+            GfxScene::SetEmitterEnabled(emit, false); // torn off: no exhaust, no smoke
         }
         else if (!failed)
         {
             if (ignition)
             {
-                emit->setEnabled(true);
+                GfxScene::SetEmitterEnabled(emit, true);
                 emit->setColour(ColourValue(0.0, 0.0, 0.0, 0.03 + throtle * 0.05));
                 emit->setTimeToLive((0.03 + throtle * 0.05) / 0.1);
             }
             else
             {
-                emit->setEnabled(false);
+                GfxScene::SetEmitterEnabled(emit, false);
             }
         }
         else
         {
             emit->setDirection(Vector3(0, 1, 0));
             emit->setParticleVelocity(5, 9);
-            emit->setEnabled(true);
+            GfxScene::SetEmitterEnabled(emit, true);
             emit->setColour(ColourValue(0.0, 0.0, 0.0, 0.1));
             emit->setTimeToLive(0.1 / 0.1);
         }
@@ -250,7 +250,7 @@ void Turboprop::updateVisuals(RoR::GfxActor* gfx_actor)
         hazeNode->setPosition(node_buf[nodeback].AbsPosition);
         ParticleEmitter* emit = hazePS->getEmitter(0);
         const bool running = !m_detached && !failed && ignition;
-        emit->setEnabled(running);
+        GfxScene::SetEmitterEnabled(emit, running);
         if (running)
         {
             Vector3 dir = node_buf[nodeback].AbsPosition - node_buf[noderef].AbsPosition;

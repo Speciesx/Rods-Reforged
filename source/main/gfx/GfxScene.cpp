@@ -711,7 +711,7 @@ void GfxScene::DrawNetLabel(Ogre::Vector3 scene_pos, float cam_dist, std::string
 #endif // USE_SOCKETW
 }
 
-void GfxScene::AdjustParticleSystemTimeFactor(Ogre::ParticleSystem* psys, GfxActor* gfx_actor /* = nullptr */)
+float GfxScene::GetEffectTimeFactor(GfxActor* gfx_actor /* = nullptr */) const
 {
     float speed_factor = 0.f;
     if (App::sim_state->getEnum<SimState>() == SimState::RUNNING && !App::GetGameContext()->GetActorManager()->IsSimulationPaused())
@@ -724,7 +724,20 @@ void GfxScene::AdjustParticleSystemTimeFactor(Ogre::ParticleSystem* psys, GfxAct
         speed_factor = 0.f;
     }
 
-    psys->setSpeedFactor(speed_factor);
+    return speed_factor;
+}
+
+void GfxScene::AdjustParticleSystemTimeFactor(Ogre::ParticleSystem* psys, GfxActor* gfx_actor /* = nullptr */)
+{
+    psys->setSpeedFactor(this->GetEffectTimeFactor(gfx_actor));
+}
+
+void GfxScene::SetEmitterEnabled(Ogre::ParticleEmitter* emitter, bool enabled)
+{
+    if (emitter->getEnabled() != enabled)
+    {
+        emitter->setEnabled(enabled);
+    }
 }
 
 void GfxScene::AddFreeBeamGfx(FreeBeamGfxRequest* rq)

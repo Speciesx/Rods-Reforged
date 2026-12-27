@@ -60,7 +60,10 @@ public:
     Ogre::ParticleSystem* CreateHeatHazeParticle(std::string const& name, std::string const& templ); //!< nullptr if heat haze is off
     Ogre::AxisAlignedBox GetHeatHazeBounds() const;
     DustPool*      GetDustPool(const char* name);
+    float          GetEffectTimeFactor(GfxActor* gfx_actor = nullptr) const; //!< How fast effects run: the simulation speed, 0 while paused
     void           AdjustParticleSystemTimeFactor(Ogre::ParticleSystem* psys, GfxActor* gfx_actor = nullptr);
+    /// To be used each frame. OGRE's `setEnabled()` always emits a particle in the next frame, the emission rate wouldn't matter.
+    static void    SetEmitterEnabled(Ogre::ParticleEmitter* emitter, bool enabled);
     void           SetParticlesVisible(bool visible);
     /// @}
 

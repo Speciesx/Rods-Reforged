@@ -279,7 +279,7 @@ void DustPool::update()
             vel += 0.0001;
         ndir = ndir / vel;
 
-        emit->setEnabled(true);
+        GfxScene::SetEmitterEnabled(emit, true);
 
         if (types[i] != DUST_RIPPLE)
         {
@@ -347,7 +347,7 @@ void DustPool::update()
                 const float height = positions[i].y - surface;
                 if (height <= 0.f)
                 {
-                    emit->setEnabled(false); // drip point is under water: no drops
+                    GfxScene::SetEmitterEnabled(emit, false); // drip point is under water: no drops
                 }
                 else
                 {
@@ -411,7 +411,7 @@ void DustPool::update()
     }
     for (int i = allocated; i < size; i++)
     {
-        emitters[i]->setEnabled(false);
+        GfxScene::SetEmitterEnabled(emitters[i], false);
     }
     allocated = 0;
 }

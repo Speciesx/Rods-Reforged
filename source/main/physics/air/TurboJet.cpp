@@ -203,26 +203,26 @@ void TurbojetVisual::UpdateVisuals(RoR::GfxActor* gfx_actor)
         emit->setParticleVelocity(ae_buf.simbuf_tj_exhaust_velo);
         if (ae_buf.simbuf_ae_detached)
         {
-            emit->setEnabled(false); // torn off: no exhaust, no smoke
+            GfxScene::SetEmitterEnabled(emit, false); // torn off: no exhaust, no smoke
         }
         else if (!ae_buf.simbuf_ae_failed)
         {
             if (ae_buf.simbuf_ae_ignition)
             {
-                emit->setEnabled(true);
+                GfxScene::SetEmitterEnabled(emit, true);
                 emit->setColour(ColourValue(0.0, 0.0, 0.0, 0.02 + ae_buf.simbuf_ae_throttle * 0.03));
                 emit->setTimeToLive((0.02 + ae_buf.simbuf_ae_throttle * 0.03) / 0.1);
             }
             else
             {
-                emit->setEnabled(false);
+                GfxScene::SetEmitterEnabled(emit, false);
             }
         }
         else
         {
             emit->setDirection(Vector3(0, 1, 0));
             emit->setParticleVelocity(7.0);
-            emit->setEnabled(true);
+            GfxScene::SetEmitterEnabled(emit, true);
             emit->setColour(ColourValue(0.0, 0.0, 0.0, 0.1));
             emit->setTimeToLive(0.1 / 0.1);
         }
@@ -235,7 +235,7 @@ void TurbojetVisual::UpdateVisuals(RoR::GfxActor* gfx_actor)
         m_haze_scenenode->setPosition(node_buf[m_node_back].AbsPosition);
         ParticleEmitter* emit = m_haze_particle->getEmitter(0);
         const bool running = !ae_buf.simbuf_ae_detached && !ae_buf.simbuf_ae_failed && ae_buf.simbuf_ae_ignition;
-        emit->setEnabled(running);
+        GfxScene::SetEmitterEnabled(emit, running);
         if (running)
         {
             const float throttle = ae_buf.simbuf_ae_throttle;
