@@ -51,6 +51,7 @@
 #include "WriteTextToTexture.h"
 #include "RailTrack.h"
 #include "RTSSManager.h"
+#include "SkyXManager.h"
 #include "WetSurface.h"
 
 // PagedGeometry
@@ -661,6 +662,8 @@ void TerrainObjectManager::destroyObject(const String& instancename)
             [&object](ParticleEffectObject const& p) { return p.node->getParent() == object->static_object_node; }), m_particle_effect_objects.end());
         m_animated_objects.erase(std::remove_if(m_animated_objects.begin(), m_animated_objects.end(),
             [&object](AnimatedObject const& a) { return a.node == object->static_object_node; }), m_animated_objects.end());
+        m_night_lights.erase(std::remove_if(m_night_lights.begin(), m_night_lights.end(),
+            [&object](NightLight const& l) { return l.node->getParent() == object->static_object_node; }), m_night_lights.end());
         object->static_object_node->destroyAllChildrenAndObjects(); // The mesh; lights and particles are on child nodes
         App::GetGfxScene()->GetSceneManager()->destroySceneNode(object->static_object_node);
         object->static_object_node = nullptr; // Scripts and the editor may still hold the object
@@ -1239,6 +1242,10 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         lflare->setDefaultDimensions(fsize, fsize);
 
         sn->attachObject(lflare);
+        if (odef->is_lit_at_night_only)
+        {
+            this->AddNightLight(sn);
+        }
     }
 
     for (ODefPointLight& plight : odef->point_lights)
@@ -1264,6 +1271,10 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
         lflare->setDefaultDimensions(fsize, fsize);
 
         sn->attachObject(lflare);
+        if (odef->is_lit_at_night_only)
+        {
+            this->AddNightLight(sn);
+        }
     }
 
     return true;
@@ -1278,6 +1289,33 @@ bool TerrainObjectManager::LoadTerrainScript(const Ogre::String& filename)
     m_angelscript_grouping_node = nullptr;
     
     return result != SCRIPTUNITID_INVALID;
+}
+
+void TerrainObjectManager::AddNightLight(Ogre::SceneNode* node)
+{
+    // At dusk, not all of them are switched on at the same moment
+    const float FIRST_ON = 0.15f;
+    const float LAST_ON = 0.35f;
+
+    NightLight light;
+    light.node = node;
+    light.darkness = Ogre::Math::RangeRandom(FIRST_ON, LAST_ON);
+    m_night_lights.push_back(light);
+}
+
+void TerrainObjectManager::UpdateNightLights()
+{
+    SkyXManager* sky = terrainManager->getSkyXManager();
+    if (sky == nullptr)
+    {
+        return; // No time of day: they stay on
+    }
+
+    const float darkness = sky->GetDarkness();
+    for (NightLight const& light : m_night_lights)
+    {
+        light.node->setVisible(darkness > light.darkness); // OGRE leaves out invisible lights before it looks for those in view
+    }
 }
 
 void TerrainObjectManager::UpdateAnimatedObjects(float dt)
@@ -1637,6 +1675,7 @@ bool TerrainObjectManager::UpdateTerrainObjects(float dt)
     m_procedural_manager->updateFarRoads(App::GetCameraManager()->GetCamera()->getDerivedPosition());
     this->UpdateAnimatedObjects(dt);
     this->UpdateParticleEffectObjects();
+    this->UpdateNightLights();
 
     return true;
 }

@@ -88,6 +88,7 @@ public:
 	/// Stores the scene fog as the terrain set it up (mode, range, density), for "Reset to map values".
 	/// Call after the terrain configured the fog.
 	void CommitFogDefaults();
+	float GetDarkness(); //!< At this time of day: 0 as long as the sun is up, 1 at night
 	static float GetNightWeight(float point); //!< 0 by day, 1 at night; point = (sun height + 1) / 2
 	float GetNightScale(float point) const;   //!< Night brightness slider, applied at night only
 

@@ -534,7 +534,12 @@ Ogre::Vector3 SkyXManager::GetWaterColor()
 float SkyXManager::GetWaterBrightness()
 {
 	const float waterNight = std::min(1.f, std::max(0.06f, 0.15f * mNightBrightness));
-	return 1.f + (waterNight - 1.f) * GetNightWeight((getMainLightDirection().y + 1.0f) / 2.0f);
+	return 1.f + (waterNight - 1.f) * this->GetDarkness();
+}
+
+float SkyXManager::GetDarkness()
+{
+	return GetNightWeight((getMainLightDirection().y + 1.0f) / 2.0f);
 }
 
 float SkyXManager::GetNightWeight(float point)

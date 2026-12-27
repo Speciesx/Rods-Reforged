@@ -52,6 +52,7 @@ To create and edit vehicles, see the new vehicle editor **[NodeBeamEditor](https
 * Physically based ground, lit by the sky
 * Lighting per pixel, also for trees and grass, with up to 32 lights per surface
 * Vehicle lights with a realistic reach
+* Street lights which are only on at night (keyword `lights_at_night` in the `.odef` file)
 * Reworked shadows: stable cascades, quality presets, soft edges; leaves cast shadows, and trees and grass receive them
 * Heat haze behind jet and turboprop engines is back
 * Survey map without streaks, showing the Hydrax water

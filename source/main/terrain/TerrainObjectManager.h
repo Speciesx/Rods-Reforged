@@ -170,6 +170,12 @@ protected:
         Ogre::SceneNode* node = nullptr;
     };
 
+    struct NightLight //!< Of an object with the keyword 'lights_at_night'
+    {
+        Ogre::SceneNode* node = nullptr; //!< With the light and its glow
+        float            darkness = 0.f; //!< See `SkyXManager::GetDarkness()`; it's switched on when it gets darker than this
+    };
+
     // ODef processing functions
 
     void           AddObjectCollisions(TerrainEditorObjectPtr const& object, ODefDocument* odef);
@@ -180,11 +186,13 @@ protected:
 
     void           UpdateAnimatedObjects(float dt);
     void           UpdateParticleEffectObjects();
+    void           UpdateNightLights();
     void           UpdateRailTracks(float dt); //!< Roads get or lose level crossings after rails were placed, moved or removed
     void           UpdateRoads(float dt); //!< Clears them after they were changed
 
     // Helpers
 
+    void           AddNightLight(Ogre::SceneNode* node);
     TerrainEditorObjectID_t FindEditorObjectByInstanceName(std::string const& instance_name); //!< Returns offset to `m_editor_objects` or -1 if not found.
 
     // Variables
@@ -197,6 +205,7 @@ protected:
     bool                                  m_has_predefined_actors = false;
     std::vector<AnimatedObject>           m_animated_objects;
     std::vector<ParticleEffectObject>     m_particle_effect_objects;
+    std::vector<NightLight>               m_night_lights;
     std::vector<MeshObject*>              m_mesh_objects;
     SurveyMapEntityVec                    m_map_entities;
     Terrain*                  terrainManager = nullptr;

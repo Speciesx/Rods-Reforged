@@ -213,6 +213,10 @@ bool ODefParser::ProcessCurrentLine()
             LOG("[RoR|ODef] Warning: invalid 'pointlight' line.");
         }
     }
+    else if (line_str == "lights_at_night")
+    {
+        m_def->is_lit_at_night_only = true;
+    }
 
     // Collision boxes or meshes
     else if ((line_str == "beginbox") || (line_str == "beginmesh"))

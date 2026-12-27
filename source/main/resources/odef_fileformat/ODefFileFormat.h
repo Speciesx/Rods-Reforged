@@ -137,6 +137,7 @@ struct ODefDocument
     std::list<ODefTexPrint>       texture_prints;    //!< Section 'drawTextOnMeshTexture'
     std::list<ODefSpotlight>      spotlights;
     std::list<ODefPointLight>     point_lights;
+    bool                          is_lit_at_night_only = false; //!< Keyword 'lights_at_night'; for spotlights and point lights
     std::string                   mat_name;          //!< Section 'setMeshMaterial'
     std::string                   mat_name_generate; //!< Section 'generateMaterialShaders'
 };
