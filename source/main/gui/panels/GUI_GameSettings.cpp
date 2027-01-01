@@ -496,6 +496,7 @@ void GameSettings::DrawGraphicsSettings()
         m_combo_items_water_mode.c_str());
 
     DrawGIntSlider(App::gfx_fps_limit,       _LC("GameSettings", "FPS limit"), 0, 240);
+    DrawGIntSlider(App::gfx_menu_fps_limit,  _LC("GameSettings", "FPS limit in the main menu"), 0, 240);
 
     DrawGIntCheck(App::gfx_particles_mode,   _LC("GameSettings", "Enable particle gfx"));
     DrawGCheckbox(App::gfx_heathaze,         _LC("GameSettings", "Heat haze behind jet/turboprop engines (applies on next terrain load)"));

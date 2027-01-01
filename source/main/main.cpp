@@ -69,6 +69,7 @@
 #include <fstream>
 #include <OgreRTShaderSystem.h>
 #include <OgreGpuProgramManager.h>
+#include <SDL3/SDL_timer.h>
 
 #ifdef USE_CURL
 #include <curl/curl.h>
@@ -2316,14 +2317,19 @@ int main(int argc, char *argv[])
             OgreProfileEnd("RoR message queue");
 
             // Check FPS limit
-            if (App::gfx_fps_limit->getInt() > 0)
+            int fps_limit = App::gfx_fps_limit->getInt();
+            if (App::app_state->getEnum<AppState>() == AppState::MAIN_MENU && App::gfx_menu_fps_limit->getInt() > 0)
+            {
+                fps_limit = (fps_limit > 0) ? std::min(fps_limit, App::gfx_menu_fps_limit->getInt()) : App::gfx_menu_fps_limit->getInt();
+            }
+            if (fps_limit > 0)
             {
                 OgreProfile("RoR FPS limiter");
-                const float min_frame_time = 1.0f / Ogre::Math::Clamp(App::gfx_fps_limit->getInt(), 5, 240);
-                float dt = std::chrono::duration<float>(std::chrono::high_resolution_clock::now() - start_time).count();
-                while (dt < min_frame_time)
+                const std::chrono::duration<double> min_frame_time(1.0 / Ogre::Math::Clamp(fps_limit, 5, 240));
+                const std::chrono::duration<double> remaining = min_frame_time - (std::chrono::high_resolution_clock::now() - start_time);
+                if (remaining.count() > 0.0)
                 {
-                    dt = std::chrono::duration<float>(std::chrono::high_resolution_clock::now() - start_time).count();
+                    SDL_DelayPrecise(static_cast<Uint64>(remaining.count() * 1.0e9)); // The processor rests meanwhile
                 }
             } // Check FPS limit block
 
