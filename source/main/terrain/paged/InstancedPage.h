@@ -55,6 +55,8 @@ public:
 
     static bool IsSupported(); //!< By the render system
     static bool CanBeInstanced(Ogre::Entity* entity); //!< Not if its materials have own shaders
+    static bool HasLeaves(Ogre::Material const& material);
+    static bool HasLeaves(Ogre::Entity* entity); //!< If not, it's a rock or dead wood
 
     explicit InstancedTrees(PagedGeometry* paged_geometry); //!< For its first detail level
     ~InstancedTrees();

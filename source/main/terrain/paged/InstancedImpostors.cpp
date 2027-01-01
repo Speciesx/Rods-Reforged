@@ -20,7 +20,9 @@
 
 #include "Application.h"
 #include "ImpostorPage.h"
+#include "InstancedPage.h"
 #include "PagedD3D11.h"
+#include "PagedShadows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -142,7 +144,12 @@ static MaterialPtr CreateMaterial(ImpostorTexture const& picture, Entity* entity
     pass->getVertexProgramParameters()->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
     pass->getVertexProgramParameters()->setNamedAutoConstant("camPos", GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
 
-    if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, "ALPHA_TEST,IMPOSTOR,LIGHTING,LEAVES,PAGED_MAX_LIGHTS=1,"))
+    String fragment_defines = "ALPHA_TEST,IMPOSTOR,LIGHTING,LEAVES,PAGED_MAX_LIGHTS=1,";
+    if (!PagedShadows::Defines().empty() && InstancedTrees::HasLeaves(entity))
+    {
+        fragment_defines += "CROWN,"; // The trees nearby throw shadows on themselves and each other
+    }
+    if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, fragment_defines))
     {
         OGRE_EXCEPT(Exception::ERR_INTERNAL_ERROR, "Default_fp.glsl (IMPOSTOR) does not compile, see the log");
     }

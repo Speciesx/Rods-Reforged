@@ -73,6 +73,9 @@ SAMPLER2D(bumpMap, 3);
 #include "PagedShadows.glsl"
 #endif
 
+// Where there are no shadow maps any more: how much sun gets through to the average leaf of a tree among others
+#define CROWN_LIGHT 0.6
+
 // How often the texture is halved for this pixel
 float getMipLevel(vec2 texel)
 {
@@ -202,7 +205,12 @@ MAIN_DECLARATION
     if (needsShadow)
     {
         sunFactor = pagedShadow(oPosition.xyz, oPosition.w);
+#ifdef CROWN
+        sunFactor = max(sunFactor - (1.0 - CROWN_LIGHT) * smoothstep(0.8, 1.0, oPosition.w / shadowSplits.w), 0.0); // See SGX_FadeOutShadow()
+#endif
     }
+#elif defined(CROWN)
+    sunFactor = CROWN_LIGHT;
 #endif
 #ifdef IMPOSTOR
     // Leaves of all directions in one pixel get a quarter of the light, each on average

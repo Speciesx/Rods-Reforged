@@ -344,15 +344,22 @@ static void SetFragmentProgram(Pass* pass, String const& defines)
     }
 }
 
-static bool HasLeaves(Material const& material)
+bool InstancedTrees::HasLeaves(Material const& material)
 {
     return material.getTechnique(0)->getPass(0)->getAlphaRejectFunction() != CMPF_ALWAYS_PASS;
+}
+
+bool InstancedTrees::HasLeaves(Entity* entity)
+{
+    const Entity::SubEntityList& subentities = entity->getSubEntities();
+    return std::any_of(subentities.begin(), subentities.end(),
+        [](SubEntity* subentity) { return HasLeaves(*subentity->getMaterial()); });
 }
 
 /// @param is_flexible What has no leaves is a rock or dead wood: the wind doesn't move it
 static String GetWindDefines(Material const& material, bool is_flexible)
 {
-    return !is_flexible ? "" : HasLeaves(material) ? "WIND,LEAVES," : "WIND,";
+    return !is_flexible ? "" : InstancedTrees::HasLeaves(material) ? "WIND,LEAVES," : "WIND,";
 }
 
 /// Texture and alpha test, nothing else
@@ -409,7 +416,8 @@ static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours
     if (is_lit)
     {
         vertex_defines += "LIGHTING,";
-        fragment_defines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines() + (HasLeaves(material) ? "LEAVES," : "")
+        fragment_defines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines() + (InstancedTrees::HasLeaves(material) ? "LEAVES," : "")
+            + (is_flexible ? "CROWN," : "")
             + ((normal_map != nullptr) ? "NORMALMAP," : "");
     }
     if (has_vertex_colours)
@@ -438,7 +446,7 @@ static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours
                     SetupNormalMap(pass, *normal_map);
                 }
                 PagedLighting::SetParameters(pass);
-                if (HasLeaves(material))
+                if (InstancedTrees::HasLeaves(material))
                 {
                     pass->getFragmentProgramParameters()->setNamedAutoConstant("camPos", GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
                 }
@@ -513,8 +521,7 @@ InstancedTrees::Kind* InstancedTrees::GetKind(Entity* entity)
     kind->centre = entity->getMesh()->getBounds().getCenter();
     kind->radius = entity->getMesh()->getBounds().getHalfSize().length();
     const std::vector<SubEntity*>& subentities = entity->getSubEntities();
-    const bool is_flexible = std::any_of(subentities.begin(), subentities.end(),
-        [](SubEntity* subentity) { return HasLeaves(*subentity->getMaterial()); });
+    const bool is_flexible = HasLeaves(entity);
     kind->levels.push_back(this->CreateLevel(entity, is_flexible, /*has_normal_maps:*/true, /*has_simple_leaves:*/false));
     for (size_t i = 0; i < entity->getNumManualLodLevels(); i++)
     {
