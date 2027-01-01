@@ -1377,13 +1377,53 @@ bool TerrainObjectManager::GetEditorObjectFlagRotYXZ(TerrainEditorObjectPtr cons
 }
 
 
+Ogre::Quaternion TerrainObjectManager::CalcVehicleOrientation(TerrainEditorObjectPtr const& object)
+{
+    return TObjParser::CalcRotation(object->rotation, App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjectFlagRotYXZ(object));
+}
+
+std::vector<RailTrack> TerrainObjectManager::CollectRailTracks() const
+{
+    std::vector<RailTrack> tracks;
+    for (TerrainEditorObjectPtr const& object : m_editor_objects)
+    {
+        if (object->special_object_type != TObjSpecialObject::NONE || GetRailPieces().count(object->name) == 0)
+            continue;
+
+        for (RailTrack const& track : MakeRailTracks(object->name, object->position, CalcObjectOrientation(object->rotation, /*mode_standard:*/true))) { tracks.push_back(track); }
+    }
+    for (int i = 0; i < m_procedural_manager->getNumObjects(); i++)
+    {
+        if (ProceduralManager::IsRailway(m_procedural_manager->getObject(i))) { tracks.push_back(ProceduralManager::GetRailTrack(m_procedural_manager->getObject(i))); }
+    }
+    return tracks;
+}
+
+TerrainObjectManager::ActorPlace TerrainObjectManager::GetActorPlace(TerrainEditorObjectPtr const& object)
+{
+    ActorPlace place;
+    place.position = object->position;
+    place.orientation = CalcVehicleOrientation(object);
+    const bool is_movable = object->special_object_type == TObjSpecialObject::TRUCK || object->special_object_type == TObjSpecialObject::LOAD;
+    if (!is_movable || IsSwitch(object->name))
+        return place;
+
+    TrackPlace track;
+    const Vector3 x_axis = place.orientation * Vector3::UNIT_X;
+    if (FindTrackUnder(this->CollectRailTracks(), place.position, x_axis, track))
+    {
+        place.is_on_track = true;
+        place.position = track.position;
+        place.orientation = CalcObjectOrientation(GetTrackRotation(track.direction.dotProduct(x_axis) < 0.f ? -track.direction : track.direction), /*mode_standard:*/true);
+    }
+    return place;
+}
+
 void TerrainObjectManager::SpawnSinglePredefinedActor(TerrainEditorObjectPtr const& object)
 {
     // For terrain editor to work, all preloaded actors must be spawned.
     // Most will spawn with terrain, however, some may be excluded for reasons.
     // -----------------------------------------------------------------------
-
-    const bool rot_yxz = GetEditorObjectFlagRotYXZ(object);
 
     // Check if already spawned.
     if (object->actor_instance_id == ACTORINSTANCEID_INVALID)
@@ -1404,10 +1444,12 @@ void TerrainObjectManager::SpawnSinglePredefinedActor(TerrainEditorObjectPtr con
 
     ActorSpawnRequest* rq = new ActorSpawnRequest;
     rq->asr_instance_id = object->actor_instance_id;
-    rq->asr_position = object->position;
+    const ActorPlace place = this->GetActorPlace(object);
+    rq->asr_position = place.position;
     rq->asr_filename = object->name;
     rq->asr_cache_entry = App::GetCacheSystem()->FindEntryInBundle(terrainManager->getCacheEntry()->resource_bundle_path, object->name); // Maps may use the same names
-    rq->asr_rotation = TObjParser::CalcRotation(object->rotation, rot_yxz);
+    rq->asr_rotation = place.orientation;
+    rq->asr_on_track = place.is_on_track;
     rq->asr_origin = ActorSpawnRequest::Origin::TERRN_DEF;
     rq->asr_free_position = (object->special_object_type == TObjSpecialObject::TRUCK2);
     rq->asr_terrn_machine = (object->special_object_type == TObjSpecialObject::MACHINE);

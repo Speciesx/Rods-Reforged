@@ -135,3 +135,129 @@ std::vector<RailTrack> RoR::MakeRailTracks(std::string const& odef_name, Vector3
     for (size_t i = 1; i < ends.size(); i++) { tracks.push_back({ ends[0].position, ends[i].position }); }
     return tracks;
 }
+
+// ------------------------------------
+// Places on tracks
+
+static Ogre::Vector2 Flat(Vector3 const& v) { return Ogre::Vector2(v.x, v.z); }
+
+namespace {
+
+struct TrackLine
+{
+    Vector3 start, end;
+
+    Vector3 GetDirection() const { return (end - start).normalisedCopy(); }
+    Vector3 GetNearest(Ogre::Vector2 const& point) const //!< Seen from above
+    {
+        const Ogre::Vector2 path = Flat(end) - Flat(start);
+        const float part = Ogre::Math::Clamp((point - Flat(start)).dotProduct(path) / std::max(path.squaredLength(), 0.0001f), 0.f, 1.f);
+        return start + (end - start) * part;
+    }
+};
+
+} // namespace
+
+static std::vector<TrackLine> GetTrackLines(std::vector<RailTrack> const& tracks)
+{
+    std::vector<TrackLine> lines;
+    for (RailTrack const& track : tracks)
+    {
+        for (size_t i = 1; i < track.size(); i++)
+        {
+            if (track[i].squaredDistance(track[i - 1]) > 0.0001f) { lines.push_back({ track[i - 1], track[i] }); }
+        }
+    }
+    return lines;
+}
+
+bool RoR::FindStraightTrack(std::vector<RailTrack> const& tracks, std::function<Vector3(float height)> const& get_target, float range, TrackPlace& result)
+{
+    static const float SEARCH_RANGE = 60.f;    // For a straight part
+    static const float SEARCH_STEP = 2.f;
+    static const float STRAIGHT_LENGTH = 15.f; // To both sides, a locomotive needs that much
+    static const float TOLERANCE = 0.08f;
+
+    std::vector<TrackLine> lines = GetTrackLines(tracks);
+    float nearest = range;
+    Vector3 position, direction;
+    bool is_found = false;
+    for (TrackLine const& line : lines)
+    {
+        const Ogre::Vector2 target = Flat(get_target((line.start.y + line.end.y) * 0.5f));
+        const Vector3 place = line.GetNearest(target);
+        const float distance = Flat(place).distance(target);
+        if (distance < nearest)
+        {
+            nearest = distance;
+            position = place;
+            direction = line.GetDirection();
+            is_found = true;
+        }
+    }
+    if (!is_found)
+        return false;
+
+    const Vector3 wanted = position;
+    lines.erase(std::remove_if(lines.begin(), lines.end(), [&wanted](TrackLine const& line)
+        { return Flat(line.GetNearest(Flat(wanted))).distance(Flat(wanted)) > SEARCH_RANGE + STRAIGHT_LENGTH; }), lines.end());
+    auto is_straight = [&lines](Vector3 const& place, Vector3 const& along)
+    {
+        for (float offset : { -1.f, -0.5f, 0.5f, 1.f })
+        {
+            const Vector3 point = place + along * (offset * STRAIGHT_LENGTH);
+            if (std::none_of(lines.begin(), lines.end(), [&point](TrackLine const& line) { return line.GetNearest(Flat(point)).distance(point) < TOLERANCE; }))
+                return false;
+        }
+        return true;
+    };
+    if (!is_straight(position, direction))
+    {
+        float shortest = SEARCH_RANGE;
+        for (TrackLine const& line : lines)
+        {
+            const Vector3 along = line.GetDirection();
+            const int steps = static_cast<int>(line.end.distance(line.start) / SEARCH_STEP) + 1;
+            for (int step = 0; step <= steps; step++)
+            {
+                const Vector3 place = line.start + (line.end - line.start) * (static_cast<float>(step) / steps);
+                const float distance = place.distance(wanted);
+                if (distance < shortest && is_straight(place, along))
+                {
+                    shortest = distance;
+                    position = place;
+                    direction = along;
+                }
+            }
+        }
+    }
+    result = { position, direction };
+    return true;
+}
+
+bool RoR::FindTrackUnder(std::vector<RailTrack> const& tracks, Vector3 const& position, Vector3 const& direction, TrackPlace& result)
+{
+    static const float TOLERANCE = 0.1f;
+    static const float MIN_COSINE = 0.9994f; // 2 degrees
+
+    float nearest = TOLERANCE;
+    bool is_found = false;
+    for (TrackLine const& line : GetTrackLines(tracks))
+    {
+        const Vector3 place = line.GetNearest(Flat(position));
+        const float distance = place.distance(position);
+        if (distance < nearest && std::abs(line.GetDirection().dotProduct(direction)) > MIN_COSINE)
+        {
+            nearest = distance;
+            result = { place, line.GetDirection() };
+            is_found = true;
+        }
+    }
+    return is_found;
+}
+
+Vector3 RoR::GetTrackRotation(Vector3 const& direction)
+{
+    return Vector3(0.f, Ogre::Math::RadiansToDegrees(std::atan2(-direction.z, direction.x)),
+        Ogre::Math::RadiansToDegrees(std::asin(Ogre::Math::Clamp(direction.y, -1.f, 1.f))));
+}

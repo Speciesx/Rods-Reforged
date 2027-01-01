@@ -852,6 +852,7 @@ struct ActorSpawnRequest
     BitMask_t           asr_net_peeropts = BitMask_t(0); //!< `RoRnet::PeerOptions` to be applied after spawn.
     int                 net_source_id = 0;
     int                 net_stream_id = 0;
+    bool                asr_on_track = false;        //!< `asr_position` is on the top of the rails and the X axis of `asr_rotation` runs along them, see `Actor::placeOnTrack()`
     bool                asr_free_position = false;   //!< Disables the automatic spawn position adjustment
     bool                asr_enter = true;
     bool                asr_terrn_machine = false;   //!< This is a fixed machinery
@@ -883,6 +884,7 @@ struct ActorModifyRequest
     CacheEntryPtr       amr_addonpart; //!< Primary method of specifying cache entry.
     std::string         amr_addonpart_fname; //!< Fallback method in case CacheEntry doesn't exist anymore - that means mod was uninstalled in the meantime. Used by REMOVE_ADDONPART_AND_RELOAD.
     Ogre::Vector3       amr_softrespawn_position; //!< Position to use with `SOFT_RESPAWN`.
+    bool                amr_softrespawn_on_track = false; //!< Same as `ActorSpawnRequest::asr_on_track`, for `SOFT_RESPAWN`.
     Ogre::Quaternion    amr_softrespawn_rotation; //!< Rotation to use with `SOFT_RESPAWN`; use `TObjParser::CalcRotation()` to calculate quaternion from XYZ like in TOBJ file.
 };
 

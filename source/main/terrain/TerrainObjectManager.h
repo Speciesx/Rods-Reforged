@@ -113,6 +113,16 @@ public:
     void           SetPagedGeometryAttached(bool attached); //!< Survey map: render the terrain without trees/grass
     void           SpawnSinglePredefinedActor(TerrainEditorObjectPtr const& object);
     bool           GetEditorObjectFlagRotYXZ(TerrainEditorObjectPtr const& object);
+    static Ogre::Quaternion CalcVehicleOrientation(TerrainEditorObjectPtr const& object); //!< Of a preloaded actor
+    /// For spawning a preloaded actor
+    struct ActorPlace
+    {
+        Ogre::Vector3    position;
+        Ogre::Quaternion orientation;
+        bool             is_on_track = false; //!< On rails, its wheels have to be exactly there
+    };
+    ActorPlace     GetActorPlace(TerrainEditorObjectPtr const& object);
+    std::vector<RailTrack> CollectRailTracks() const; //!< All tracks on the terrain: rail pieces and railways
     void           LoadPredefinedActors();
     bool           HasPredefinedActors() { return m_has_predefined_actors; };
     bool           UpdateTerrainObjects(float dt);

@@ -261,6 +261,10 @@ void TerrainEditor::TrackTransform()
 
     m_tracked_position = this->FetchSelectedObject()->position;
     m_tracked_rotation = this->FetchSelectedObject()->rotation;
+    const TObjSpecialObject type = this->FetchSelectedObject()->special_object_type;
+    m_is_on_rails = (type == TObjSpecialObject::TRUCK || type == TObjSpecialObject::LOAD)
+        && (Ogre::StringUtil::endsWith(this->FetchSelectedObject()->name, ".train")
+            || App::GetGameContext()->GetTerrain()->getObjectManager()->GetActorPlace(this->FetchSelectedObject()).is_on_track);
 }
 
 void TerrainEditor::OnObjectRemoved(TerrainEditorObjectID_t id)
@@ -1392,11 +1396,16 @@ void TerrainEditor::PlaceTrees(bool is_final)
 void TerrainEditor::DockSelection(Ogre::Vector3 const& start_rotation, bool is_wanted)
 {
     const TerrainEditorObjectPtr object = this->IsTreeSelected() ? TERRAINEDITOROBJECTPTR_NULL : this->FetchSelectedObject();
-    if (object == TERRAINEDITOROBJECTPTR_NULL || object->special_object_type != TObjSpecialObject::NONE)
+    if (object == TERRAINEDITOROBJECTPTR_NULL)
+        return;
+
+    const bool is_vehicle = object->special_object_type != TObjSpecialObject::NONE;
+    if (is_vehicle && !m_is_on_rails)
         return;
 
     if (object->rotation != start_rotation) { object->setRotation(start_rotation); }
-    if (is_wanted) { m_placer->DockSurface(object); }
+    if (is_wanted && is_vehicle) { m_placer->SnapVehicle(object); }
+    if (is_wanted && !is_vehicle) { m_placer->DockSurface(object); }
 }
 
 void TerrainEditor::ClearSelectedObject()
@@ -1732,13 +1741,13 @@ void TerrainEditorObjectRefreshActorVisual(TerrainEditorObjectPtr obj)
     ROR_ASSERT(actor != ActorManager::ACTORPTR_NULL);
     if (actor != ActorManager::ACTORPTR_NULL)
     {
-        const bool rot_yxz = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjectFlagRotYXZ(obj);
-
+        const TerrainObjectManager::ActorPlace place = App::GetGameContext()->GetTerrain()->getObjectManager()->GetActorPlace(obj);
         ActorModifyRequest* req = new ActorModifyRequest();
         req->amr_type = ActorModifyRequest::Type::SOFT_RESPAWN;
         req->amr_actor = actor->ar_instance_id;
-        req->amr_softrespawn_position = obj->position;
-        req->amr_softrespawn_rotation = TObjParser::CalcRotation(obj->rotation, rot_yxz);
+        req->amr_softrespawn_position = place.position;
+        req->amr_softrespawn_rotation = place.orientation;
+        req->amr_softrespawn_on_track = place.is_on_track;
         App::GetGameContext()->PushMessage(Message(MSG_SIM_MODIFY_ACTOR_REQUESTED, (void*)req));
         req = nullptr;
     }

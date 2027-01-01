@@ -284,6 +284,7 @@ private:
     TerrainEditorObjectID_t m_selected_object_id = TERRAINEDITOROBJECTID_INVALID;
     Ogre::Vector3       m_tracked_position = Ogre::Vector3::ZERO; //!< Of the selected object, as the undo history knows it
     Ogre::Vector3       m_tracked_rotation = Ogre::Vector3::ZERO;
+    bool                m_is_on_rails = false; //!< The selected object is a locomotive or wagon, it snaps to tracks when it's moved
     int                 m_selected_tree_id = -1;    //!< Painted tree; never together with an object
     std::unique_ptr<TObjTreeInstance> m_tracked_tree; //!< Same as `m_tracked_position`, for the tree
     std::unique_ptr<TerrainSelection> m_group;      //!< Empty, or more than a single object or a tree; never together with those

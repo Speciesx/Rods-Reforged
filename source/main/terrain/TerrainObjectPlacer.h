@@ -49,6 +49,7 @@ public:
     float       yaw = 0.f;          //!< Degrees
     std::string vehicle_name;       //!< File name, as in the .tobj file
     TObjSpecialObject vehicle_type = TObjSpecialObject::TRUCK;
+    bool        snap_to_tracks = false; //!< For locomotives and wagons
     std::string rail_name = "rail1t10mstrt";
     int         rail_end = 0;       //!< Which end of the new piece attaches
     bool        keep_on_ground = true; //!< Else new objects stay at the height of the previous one
@@ -66,9 +67,13 @@ public:
         if (rails && m_is_rail_snapped) { rail_end += (direction > 0) ? 1 : 2; rail_end %= 3; } // The track decides about the direction
         else { this->Rotate(direction > 0 ? 15.f : -15.f); }
     }
-    void Rotate(float degrees); //!< Beside a road or an object: by a quarter turn
+    void Rotate(float degrees); //!< Beside a road or an object: by a quarter turn, on a track: turns around
     void RotateFinely(float degrees); //!< Also away from the edge it stands along, until it's moved off there
     bool IsObjectSnapped() const { return m_snapped_to != SnapTarget::NONE; }
+    bool IsVehicleOnTrack() const { return vehicles && m_is_vehicle_on_track; } //!< The wheel turns it around
+    Ogre::Vector3 const& GetVehiclePosition() const { return m_vehicle_position; } //!< Where a click sets it
+    Ogre::Vector3 const& GetVehicleRotation() const { return m_vehicle_rotation; }
+    bool SnapVehicle(TerrainEditorObjectPtr const& vehicle) const; //!< Onto the next track, if that is close. For those which are being moved
     bool IsSurfaceDocked() const { return m_snapped_to == SnapTarget::SURFACE; } //!< The wheel attaches it with another side
     /// Edge to edge with the next paved area or road piece, if that is close. For objects which are being moved
     bool DockSurface(TerrainEditorObjectPtr const& object);
@@ -125,7 +130,7 @@ private:
     void PlaceUndoable(Placement placement); //!< A turnout gets its switch
     void DeleteAlone(TerrainEditorObjectID_t id);
     Placement SnapRail(Ogre::Vector3 const& cursor) const;
-    bool SnapToTrack(Ogre::Vector3 const& cursor, Placement& placement) const; //!< Train spawners: trains appear on the rails
+    bool SnapToTrack(TerrainEditorInput const& input, Placement& placement) const; //!< Trains and their spawners
     enum class SnapTarget { NONE, ROAD, OBJECT, SURFACE };
     struct Neighbour;
     /// Of the road or object it stands at
@@ -167,6 +172,9 @@ private:
     bool                     m_has_level = false;
     bool                     m_is_rail_in_hand = true;
     bool                     m_is_rail_snapped = false;
+    bool                     m_is_vehicle_on_track = false;
+    Ogre::Vector3            m_vehicle_position = Ogre::Vector3::ZERO;
+    Ogre::Vector3            m_vehicle_rotation = Ogre::Vector3::ZERO;
     bool                     m_is_track_begun = false; //!< The next piece goes on from it
 };
 

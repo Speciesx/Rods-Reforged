@@ -1548,7 +1548,33 @@ Ogre::Vector3 Actor::placeAtSpawnPosition(Ogre::Vector3 const& spawnpos, float m
     return vehicle_position;
 }
 
-void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot)
+void Actor::placeOnTrack(Ogre::Vector3 const& spawnpos, Ogre::Quaternion const& spawnrot)
+{
+    // The box around the rotated nodes isn't centered on the track unless that runs along the X or Z axis, but trains are made around their own X axis
+    const Vector3 x_axis = spawnrot * Vector3::UNIT_X;
+    float front = std::numeric_limits<float>::max(), back = std::numeric_limits<float>::lowest();
+    for (int i = 0; i < ar_num_nodes; i++)
+    {
+        const float position = (ar_nodes[i].AbsPosition - spawnpos).dotProduct(x_axis);
+        front = std::min(front, position);
+        back = std::max(back, position);
+    }
+    const Vector3 along = x_axis * ((front + back) * 0.5f);
+    const Vector3 place = ar_nodes[0].AbsPosition - along;
+
+    // On a slope the lowest wheel is below the middle
+    const Vector3 up = spawnrot * Vector3::UNIT_Y;
+    const Vector3 center = spawnpos + Vector3(along.x, 0.f, along.z);
+    float height = std::numeric_limits<float>::max(); // Above the track
+    for (int i = 0; i < ar_num_nodes; i++)
+    {
+        if (!ar_nodes[i].nd_no_ground_contact) { height = std::min(height, (ar_nodes[i].AbsPosition - center).dotProduct(up)); }
+    }
+    const bool has_wheels = height < std::numeric_limits<float>::max();
+    this->resetPosition(place.x, place.z, true, has_wheels ? this->getMinHeight() - height / up.y : spawnpos.y);
+}
+
+void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot, bool on_track)
 {
     // Perform a hard reset (detach any linked actors etc...)
     this->SyncReset(/*reset_position:*/ false);
@@ -1570,7 +1596,14 @@ void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot)
         ar_nodes[i].AbsPosition = spawnpos + spawnrot * (ar_nodes[i].AbsPosition - spawnpos);
         ar_nodes[i].RelPosition = ar_nodes[i].AbsPosition - ar_origin;
     };
-    this->placeAtSpawnPosition(spawnpos, m_preloaded_with_terrain ? 0.f : spawnpos.y);
+    if (on_track && !m_has_fixed_nodes)
+    {
+        this->placeOnTrack(spawnpos, spawnrot);
+    }
+    else
+    {
+        this->placeAtSpawnPosition(spawnpos, m_preloaded_with_terrain ? 0.f : spawnpos.y);
+    }
     m_spawn_rotation = this->getRotation();
 
     this->UpdateBoundingBoxes();

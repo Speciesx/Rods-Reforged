@@ -1195,6 +1195,7 @@ void TerrainEditorPanel::DrawVehicleBrowser()
                         m_vehicle = entry;
                         placer.vehicle_name = selected ? std::string() : GetTobjName(entry); // Again: put it away
                         const bool afloat = entry->driveable == BOAT && App::GetGameContext()->GetTerrain()->HasWater();
+                        placer.snap_to_tracks = entry->fext == "train";
                         placer.vehicle_type = afloat ? TObjSpecialObject::BOAT : TObjSpecialObject::TRUCK;
                     }
                     ImGui::PopID();
@@ -1215,7 +1216,23 @@ void TerrainEditorPanel::DrawVehicleWindow()
         std::string(_LC("TerrainEditor", "Place")), placer.vehicle_name);
     if (this->BeginToolWindow(title.c_str(), 1.f, 19.f, /*from_right:*/true))
     {
-        DrawPlacementRotation(placer);
+        if (!placer.IsVehicleOnTrack())
+        {
+            DrawPlacementRotation(placer);
+        }
+        else if (ImGui::Button(_LC("TerrainEditor", "Turn around"), ImVec2(-1.f, 0.f)))
+        {
+            placer.Rotate(180.f); // Just turns it around
+        }
+        ImGui::Checkbox(_LC("TerrainEditor", "Snap to tracks (trains)"), &placer.snap_to_tracks);
+        if (placer.IsVehicleOnTrack())
+        {
+            ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Stands on the track"));
+        }
+        else if (placer.snap_to_tracks)
+        {
+            ImGui::TextWrapped("%s", _LC("TerrainEditor", "Hold it over a track"));
+        }
         ImGui::TextWrapped("%s", _LC("TerrainEditor", "The vehicle spawns here whenever the map is loaded (single player only)."));
     }
     this->EndWindow();
@@ -1229,13 +1246,18 @@ void TerrainEditorPanel::DrawVehicleOutline()
         return;
 
     // Size of a usual truck; the real one isn't known before spawning
-    const float half_length = 4.f, half_width = 1.3f;
-    const Ogre::Quaternion rotation(Ogre::Degree(editor->GetPlacer().yaw), Ogre::Vector3::UNIT_Y);
+    TerrainObjectPlacer const& placer = editor->GetPlacer();
+    const bool is_on_track = placer.IsVehicleOnTrack();
+    const float half_length = is_on_track ? 10.f : 4.f, half_width = is_on_track ? 1.5f : 1.3f;
+    if (is_on_track) { center = placer.GetVehiclePosition(); }
+    const Ogre::Quaternion rotation = is_on_track ? TerrainObjectManager::CalcObjectOrientation(placer.GetVehicleRotation(), /*mode_standard:*/true)
+        : Ogre::Quaternion(Ogre::Degree(placer.yaw), Ogre::Vector3::UNIT_Y);
     Ogre::TerrainGroup* terrain_group = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
     auto on_ground = [&](float forward, float side)
     {
         Ogre::Vector3 point = center + rotation * Ogre::Vector3(-forward, 0.f, side); // Vehicles face -X
-        point.y = std::max(center.y, terrain_group->getHeightAtWorldPosition(point.x, 0.f, point.z)) + 0.2f;
+        if (!is_on_track) { point.y = std::max(center.y, terrain_group->getHeightAtWorldPosition(point.x, 0.f, point.z)); }
+        point.y += 0.2f;
         return point;
     };
     ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainVehicle");
@@ -2076,7 +2098,7 @@ void TerrainEditorPanel::DrawSelectionSettings()
     TerrainEditor* editor = GetEditor();
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Draw a rectangle to select several things, Shift adds or takes away"));
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
-    ImGui::Checkbox(_LC("TerrainEditor", "Dock paved areas to each other"), &m_is_dock_wanted);
+    ImGui::Checkbox(_LC("TerrainEditor", "Dock paved areas to each other, trains to tracks"), &m_is_dock_wanted);
     if (editor->HasSelection())
     {
         ImGui::TextWrapped("%s: %s", _LC("TerrainEditor", "Selected"), editor->GetSelectionName().c_str());
@@ -2572,7 +2594,7 @@ void TerrainEditorPanel::DrawHintBar()
         break;
     case TerrainEditorMode::VEHICLES:
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
-        Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
+        Hint(_LC("TerrainEditor", "Wheel"), GetEditor()->GetPlacer().IsVehicleOnTrack() ? _LC("TerrainEditor", "turn around") : _LC("TerrainEditor", "rotate"));
         Hint("Alt + wheel", _LC("TerrainEditor", "rotate finely"));
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "put away"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));

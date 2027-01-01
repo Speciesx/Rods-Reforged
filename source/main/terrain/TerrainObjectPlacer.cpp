@@ -306,105 +306,41 @@ static bool IsTrainSpawner(std::string const& name)
     return has_event("spawnzone") && (has_event("shoptrain") || lowercase.find("train") != std::string::npos);
 }
 
-bool TerrainObjectPlacer::SnapToTrack(Vector3 const& cursor, Placement& placement) const
+bool TerrainObjectPlacer::SnapToTrack(TerrainEditorInput const& input, Placement& placement) const
 {
-    static const float RANGE = 12.f;           // From the mouse to the track
-    static const float SEARCH_RANGE = 60.f;    // For a straight part
-    static const float SEARCH_STEP = 2.f;
-    static const float STRAIGHT_LENGTH = 15.f; // To both sides, a locomotive needs that much
-    static const float TOLERANCE = 0.08f;
+    static const float RANGE = 12.f; // From the mouse to the track
 
-    auto flat = [](Vector3 const& v) { return Ogre::Vector2(v.x, v.z); };
-    struct Line { Vector3 start, end; };
-    std::vector<Line> lines;
-    auto add_track = [&](RailTrack const& track)
+    // The cursor is on the ground, which may be far behind a bridge or an embankment
+    auto get_target = [&input](float height)
     {
-        for (size_t i = 1; i < track.size(); i++)
-        {
-            if (track[i].squaredDistance(track[i - 1]) > 0.0001f) { lines.push_back({ track[i - 1], track[i] }); }
-        }
+        const std::pair<bool, Ogre::Real> hit = input.ray.intersects(Ogre::Plane(Vector3::UNIT_Y, Vector3(0.f, height, 0.f)));
+        return (height > input.cursor.y && hit.first) ? input.ray.getPoint(hit.second) : input.cursor;
     };
-    TerrainPtr terrain = App::GetGameContext()->GetTerrain();
-    for (TerrainEditorObjectPtr const& object : terrain->getObjectManager()->GetEditorObjects())
-    {
-        if (!IsRail(object->name))
-            continue;
-        for (RailTrack const& track : MakeRailTracks(object->name, object->position, TerrainObjectManager::CalcObjectOrientation(object->rotation, /*mode_standard:*/true)))
-        {
-            add_track(track);
-        }
-    }
-    ProceduralManagerPtr manager = terrain->getProceduralManager();
-    for (int i = 0; i < manager->getNumObjects(); i++)
-    {
-        if (ProceduralManager::IsRailway(manager->getObject(i))) { add_track(ProceduralManager::GetRailTrack(manager->getObject(i))); }
-    }
-
-    auto get_nearest = [&flat](Line const& line, Ogre::Vector2 const& point)
-    {
-        const Ogre::Vector2 path = flat(line.end) - flat(line.start);
-        const float part = Ogre::Math::Clamp((point - flat(line.start)).dotProduct(path) / std::max(path.squaredLength(), 0.0001f), 0.f, 1.f);
-        return line.start + (line.end - line.start) * part;
-    };
-    const Ogre::Vector2 mouse = flat(cursor);
-    float nearest = RANGE;
-    Vector3 position, direction;
-    bool is_found = false;
-    for (Line const& line : lines)
-    {
-        const Vector3 place = get_nearest(line, mouse);
-        const float distance = flat(place).distance(mouse);
-        if (distance < nearest)
-        {
-            nearest = distance;
-            position = place;
-            direction = (line.end - line.start).normalisedCopy();
-            is_found = true;
-        }
-    }
-    if (!is_found)
+    TrackPlace place;
+    if (!FindStraightTrack(App::GetGameContext()->GetTerrain()->getObjectManager()->CollectRailTracks(), get_target, RANGE, place))
         return false;
 
-    lines.erase(std::remove_if(lines.begin(), lines.end(), [&](Line const& line)
-        { return flat(get_nearest(line, mouse)).distance(mouse) > SEARCH_RANGE + STRAIGHT_LENGTH + RANGE; }), lines.end());
-    auto is_straight = [&](Vector3 const& place, Vector3 const& along)
-    {
-        for (float offset : { -1.f, -0.5f, 0.5f, 1.f })
-        {
-            const Vector3 wanted = place + along * (offset * STRAIGHT_LENGTH);
-            if (std::none_of(lines.begin(), lines.end(), [&](Line const& line) { return get_nearest(line, flat(wanted)).distance(wanted) < TOLERANCE; }))
-                return false;
-        }
-        return true;
-    };
-    if (!is_straight(position, direction))
-    {
-        float shortest = SEARCH_RANGE;
-        const Vector3 wanted = position;
-        for (Line const& line : lines)
-        {
-            const Vector3 along = (line.end - line.start).normalisedCopy();
-            const int steps = static_cast<int>(line.end.distance(line.start) / SEARCH_STEP) + 1;
-            for (int step = 0; step <= steps; step++)
-            {
-                const Vector3 place = line.start + (line.end - line.start) * (static_cast<float>(step) / steps);
-                const float distance = place.distance(wanted);
-                if (distance < shortest && is_straight(place, along))
-                {
-                    shortest = distance;
-                    position = place;
-                    direction = along;
-                }
-            }
-        }
-    }
-
-    // The building stands on the side of the mouse
-    if ((cursor - position).dotProduct(direction.crossProduct(Vector3::UNIT_Y)) < 0.f) { direction = -direction; }
-    placement.position = position;
-    placement.rotation = Vector3(0.f, Ogre::Math::RadiansToDegrees(std::atan2(-direction.z, direction.x)),
-        Ogre::Math::RadiansToDegrees(std::asin(Ogre::Math::Clamp(direction.y, -1.f, 1.f))));
+    const Vector3 x_axis(Ogre::Math::Cos(Ogre::Degree(yaw)), 0.f, -Ogre::Math::Sin(Ogre::Degree(yaw)));
+    const bool is_turned = vehicles ? (place.direction.dotProduct(x_axis) < 0.f)
+        : ((get_target(place.position.y) - place.position).dotProduct(place.direction.crossProduct(Vector3::UNIT_Y)) < 0.f); // The building stands on the side of the mouse
+    placement.position = place.position;
+    placement.rotation = GetTrackRotation(is_turned ? -place.direction : place.direction);
     placement.is_snapped = true;
+    return true;
+}
+
+bool TerrainObjectPlacer::SnapVehicle(TerrainEditorObjectPtr const& vehicle) const
+{
+    static const float RANGE = 4.f; // It has to come off again, too
+
+    TrackPlace place;
+    const Vector3 position = vehicle->position;
+    if (!FindStraightTrack(App::GetGameContext()->GetTerrain()->getObjectManager()->CollectRailTracks(), [position](float) { return position; }, RANGE, place))
+        return false;
+
+    const Vector3 x_axis = TerrainObjectManager::CalcVehicleOrientation(vehicle) * Vector3::UNIT_X;
+    vehicle->setPosition(place.position);
+    vehicle->setRotation(GetTrackRotation(place.direction.dotProduct(x_axis) < 0.f ? -place.direction : place.direction));
     return true;
 }
 
@@ -981,6 +917,11 @@ bool TerrainObjectPlacer::SnapToRoad(Vector3 const& cursor, Placement& placement
 
 void TerrainObjectPlacer::Rotate(float degrees)
 {
+    if (this->IsVehicleOnTrack())
+    {
+        yaw = std::fmod(yaw + 180.f, 360.f);
+        return;
+    }
     if (m_snapped_to == SnapTarget::SURFACE)
     {
         m_dock_sides[object_name] += (degrees > 0.f) ? 1 : -1;
@@ -998,6 +939,9 @@ void TerrainObjectPlacer::Rotate(float degrees)
 
 void TerrainObjectPlacer::RotateFinely(float degrees)
 {
+    if (this->IsVehicleOnTrack())
+        return; // The track decides about the direction
+
     if (m_snapped_to == SnapTarget::NONE)
     {
         this->Rotate(degrees);
@@ -1021,6 +965,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         (vehicles ? vehicle_name : object_name).clear();
     }
     m_is_rail_snapped = false;
+    m_is_vehicle_on_track = false;
     m_snapped_to = SnapTarget::NONE;
     if (input.cursor_valid && input.shift)
     {
@@ -1057,6 +1002,9 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         placement.special_type = vehicle_type;
         placement.position = input.cursor;
         placement.rotation = Vector3(0.f, yaw, 0.f);
+        m_is_vehicle_on_track = snap_to_tracks && vehicle_type != TObjSpecialObject::BOAT && this->SnapToTrack(input, placement);
+        m_vehicle_position = placement.position;
+        m_vehicle_rotation = placement.rotation;
     }
     else
     {
@@ -1085,7 +1033,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     if (!rails && !vehicles)
     {
         placement.clears_vegetation = clear_vegetation;
-        const bool is_on_track = IsTrainSpawner(name) && this->SnapToTrack(input.cursor, placement);
+        const bool is_on_track = IsTrainSpawner(name) && this->SnapToTrack(input, placement);
         if (!is_on_track && !IsRail(name)) { m_snapped_to = this->SnapObject(input.cursor, placement); }
         if (m_snapped_to == SnapTarget::NONE || m_turned_object != name) { m_snapped_turn = 0.f; }
         if (m_snapped_to != SnapTarget::NONE) { placement.rotation.y += m_snapped_turn; }

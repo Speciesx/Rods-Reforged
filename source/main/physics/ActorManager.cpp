@@ -117,7 +117,6 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
     actor->ar_initial_node_masses.resize(actor->ar_num_nodes);
 
     actor->UpdateBoundingBoxes(); // (records the unrotated dimensions for 'veh_aab_size')
-    const float center_along = actor->ar_bounding_box.getCenter().x - rq.asr_position.x; // From the origin of the definition file
 
     // Apply spawn position & spawn rotation
     for (int i = 0; i < actor->ar_num_nodes; i++)
@@ -143,27 +142,12 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
         miny = rq.asr_spawnbox->relo.y + rq.asr_spawnbox->center.y;
     }
     Ogre::Vector3 vehicle_position;
-    const bool is_on_track = rq.asr_spawnbox != nullptr && Ogre::StringUtil::endsWith(rq.asr_filename, ".train");
+    const bool is_on_track = !actor->m_has_fixed_nodes
+        && (rq.asr_on_track || (rq.asr_spawnbox != nullptr && Ogre::StringUtil::endsWith(rq.asr_filename, ".train")));
     if (is_on_track)
     {
-        // The flanges only have a few centimeters. The box around the rotated nodes isn't centered on the track unless that runs along
-        // the X or Z axis, but trains are made around their own X axis
-        const Vector3 along = rq.asr_rotation * Vector3(center_along, 0.f, 0.f);
-        vehicle_position = actor->ar_nodes[0].AbsPosition - along;
-
-        // On a slope the lowest wheel is below the middle of the spawner
-        const Vector3 up = rq.asr_rotation * Vector3::UNIT_Y;
-        const Vector3 center = rq.asr_position + Vector3(along.x, 0.f, along.z);
-        float height = std::numeric_limits<float>::max(); // Above the track
-        for (int i = 0; i < actor->ar_num_nodes; i++)
-        {
-            if (!actor->ar_nodes[i].nd_no_ground_contact) { height = std::min(height, (actor->ar_nodes[i].AbsPosition - center).dotProduct(up)); }
-        }
-        if (height < std::numeric_limits<float>::max())
-        {
-            miny += actor->getMinHeight() - rq.asr_position.y - height / up.y;
-        }
-        actor->resetPosition(vehicle_position.x, vehicle_position.z, true, miny);
+        const float track_height = (rq.asr_spawnbox != nullptr) ? miny : rq.asr_position.y;
+        actor->placeOnTrack(Vector3(rq.asr_position.x, track_height, rq.asr_position.z), rq.asr_rotation);
     }
     else
     {

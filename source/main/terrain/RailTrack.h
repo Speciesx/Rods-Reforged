@@ -24,6 +24,7 @@
 #include <OgreQuaternion.h>
 #include <OgreVector.h>
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -68,6 +69,24 @@ const char* const TURNOUT_RIGHT = "rail1tPnt190r634dR";
 /// The moving rails and the lever of a turnout, at the same place; empty for other pieces. On foot beside it, the first two command keys set it
 std::string GetSwitchName(std::string const& odef_name);
 bool IsSwitch(std::string const& vehicle_name);
+
+/// Where something stands on a track
+struct TrackPlace
+{
+    Ogre::Vector3 position;
+    Ogre::Vector3 direction; //!< Along the track, one way or the other
+};
+
+/// For something rigid like a train: the nearest place where the track is straight for some meters to both sides; the nearest one at all if there is none around
+/// @param get_target Where to search, for tracks at this height
+/// @param range From the target to the track, seen from above
+bool FindStraightTrack(std::vector<RailTrack> const& tracks, std::function<Ogre::Vector3(float height)> const& get_target, float range, TrackPlace& place);
+
+/// What stands at the position, turned in the direction, is on rails; not just beside or across them
+bool FindTrackUnder(std::vector<RailTrack> const& tracks, Ogre::Vector3 const& position, Ogre::Vector3 const& direction, TrackPlace& place);
+
+/// For `TerrainEditorObject::rotation`; the X axis points along the direction
+Ogre::Vector3 GetTrackRotation(Ogre::Vector3 const& direction);
 
 /// @} // addtogroup Terrain
 
