@@ -257,6 +257,27 @@ CacheEntryPtr CacheSystem::FindEntryByFilename(LoaderType type, bool partial, co
     return (partial) ? partial_match : nullptr;
 }
 
+CacheEntryPtr CacheSystem::FindEntryInBundle(std::string const& bundle_path, std::string const& filename)
+{
+    std::string wanted = filename;
+    StringUtil::toLowerCase(wanted);
+    for (CacheEntryPtr const& entry : m_entries)
+    {
+        if (entry->resource_bundle_path != bundle_path || entry->fext == "terrn2" || entry->fext == "dashboard" || entry->fext == "skin")
+            continue;
+
+        std::string fname = entry->fname;
+        std::string fname_without_uid = entry->fname_without_uid;
+        StringUtil::toLowerCase(fname);
+        StringUtil::toLowerCase(fname_without_uid);
+        if (fname == wanted || fname_without_uid == wanted)
+        {
+            return entry;
+        }
+    }
+    return nullptr;
+}
+
 CacheValidity CacheSystem::EvaluateCacheValidity()
 {
     this->GenerateHashFromFilenames();

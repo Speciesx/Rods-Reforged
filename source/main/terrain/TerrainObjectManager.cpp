@@ -94,6 +94,13 @@ TerrainObjectManager::~TerrainObjectManager()
 {
     this->SetViewDistance(1.f); // The camera stays
     m_static_objects.reset();
+#ifdef USE_OPENAL
+    for (auto& pair : m_object_sounds)
+    {
+        pair.second->kill();
+        App::GetSoundScriptManager()->removeInstance(pair.second);
+    }
+#endif // USE_OPENAL
     m_procedural_manager->clearFarRoads(); // Scripts may hold the manager for longer than the scene exists
 
     for (MeshObject* mo : m_mesh_objects)
@@ -1010,7 +1017,8 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
     {
         for (std::string& snd_name : odef->sounds)
         {
-            SoundScriptInstancePtr sound = App::GetSoundScriptManager()->createInstance(snd_name, SoundScriptInstance::ACTOR_ID_TERRAIN_OBJECT);
+            SoundScriptInstancePtr sound = App::GetSoundScriptManager()->createInstance(snd_name, SoundScriptInstance::ACTOR_ID_TERRAIN_OBJECT,
+                SL_DEFAULT, -1, terrainManager->getTerrainFileResourceGroup());
             if (sound == nullptr)
             {
                 LOG("[ODEF] sound '" + snd_name + "' in odef file '" + odefname + "' could not be created, the object stays silent");
@@ -1398,6 +1406,7 @@ void TerrainObjectManager::SpawnSinglePredefinedActor(TerrainEditorObjectPtr con
     rq->asr_instance_id = object->actor_instance_id;
     rq->asr_position = object->position;
     rq->asr_filename = object->name;
+    rq->asr_cache_entry = App::GetCacheSystem()->FindEntryInBundle(terrainManager->getCacheEntry()->resource_bundle_path, object->name); // Maps may use the same names
     rq->asr_rotation = TObjParser::CalcRotation(object->rotation, rot_yxz);
     rq->asr_origin = ActorSpawnRequest::Origin::TERRN_DEF;
     rq->asr_free_position = (object->special_object_type == TObjSpecialObject::TRUCK2);

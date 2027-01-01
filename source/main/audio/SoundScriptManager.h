@@ -308,7 +308,9 @@ public:
     void parseScript(Ogre::DataStreamPtr& stream, const Ogre::String& groupName);
     Ogre::Real getLoadingOrder(void) const;
 
-    SoundScriptInstancePtr createInstance(Ogre::String templatename, int actor_id, int soundLinkType=SL_DEFAULT, int soundLinkItemId=-1);
+    /// @param resource_group Of the mod which wants the sound: its own soundscript counts, if others have the same name.
+    SoundScriptInstancePtr createInstance(Ogre::String templatename, int actor_id, int soundLinkType=SL_DEFAULT, int soundLinkItemId=-1,
+        Ogre::String const& resource_group = "");
     void removeInstance(const SoundScriptInstancePtr& ssi);
     std::vector<SoundScriptInstancePtr>& getAllInstances() { return instances; }
     SoundScriptTemplatePtr& getTemplate(Ogre::String name) { return templates[name]; }
@@ -345,6 +347,7 @@ public:
 private:
 
     SoundScriptTemplatePtr createTemplate(Ogre::String name, Ogre::String groupname, Ogre::String filename);
+    SoundScriptTemplatePtr findTemplate(Ogre::String const& name, Ogre::String const& groupname);
     void skipToNextCloseBrace(Ogre::DataStreamPtr& chunk);
     void skipToNextOpenBrace(Ogre::DataStreamPtr& chunk);
 
@@ -356,7 +359,8 @@ private:
     int instance_counter;
     Ogre::StringVector script_patterns;
 
-    std::map <Ogre::String, SoundScriptTemplatePtr> templates;
+    std::map <Ogre::String, SoundScriptTemplatePtr> templates; //!< By name; the first one, if several mods have it
+    std::map <std::pair<Ogre::String, Ogre::String>, SoundScriptTemplatePtr> templates_by_group; //!< By name and resource group
     std::vector<SoundScriptInstancePtr> instances;
 
     // instances lookup tables - using `std::array<>` because it does bounds checking under VisualStudio/Debug.

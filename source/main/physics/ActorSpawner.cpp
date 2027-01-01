@@ -1230,7 +1230,7 @@ void ActorSpawner::ProcessSoundSource2(RigDef::SoundSource2 & def)
     }
     AddSoundSource(
             m_actor,
-            App::GetSoundScriptManager()->createInstance(def.sound_script_name, m_actor->ar_instance_id), 
+            App::GetSoundScriptManager()->createInstance(def.sound_script_name, m_actor->ar_instance_id, SL_DEFAULT, -1, m_actor->getTruckFileResourceGroup()),
             node,
             def.mode
         );
@@ -1240,7 +1240,7 @@ void ActorSpawner::ProcessSoundSource2(RigDef::SoundSource2 & def)
 void ActorSpawner::AddSoundSourceInstance(ActorPtr const& vehicle, Ogre::String const & sound_script_name, int node_index, int type)
 {
 #ifdef USE_OPENAL
-    AddSoundSource(vehicle, App::GetSoundScriptManager()->createInstance(sound_script_name, vehicle->ar_instance_id), (NodeNum_t)node_index);
+    AddSoundSource(vehicle, App::GetSoundScriptManager()->createInstance(sound_script_name, vehicle->ar_instance_id, SL_DEFAULT, -1, vehicle->getTruckFileResourceGroup()), (NodeNum_t)node_index);
 #endif // USE_OPENAL
 }
 
@@ -1267,7 +1267,7 @@ void ActorSpawner::ProcessSoundSource(RigDef::SoundSource & def)
 #ifdef USE_OPENAL
     AddSoundSource(
             m_actor,
-            App::GetSoundScriptManager()->createInstance(def.sound_script_name, m_actor->ar_instance_id), 
+            App::GetSoundScriptManager()->createInstance(def.sound_script_name, m_actor->ar_instance_id, SL_DEFAULT, -1, m_actor->getTruckFileResourceGroup()),
             GetNodeIndexOrThrow(def.node),
             -2
         );

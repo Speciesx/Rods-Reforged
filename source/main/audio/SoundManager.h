@@ -281,8 +281,6 @@ private:
     // audio sources
     int      m_audio_sources_in_use_count = 0;
     SoundPtr audio_sources[MAX_AUDIO_BUFFERS] = { nullptr };
-    // helper for calculating the most audible sources
-    std::pair<int, float> audio_sources_most_audible[MAX_AUDIO_BUFFERS];
 
     // audio buffers: Array of AL buffers and filenames
     int          audio_buffers_in_use_count = 0;

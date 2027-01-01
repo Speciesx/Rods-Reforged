@@ -972,52 +972,17 @@ void SoundManager::DeleteAlEffect(const ALuint efx_effect_id) const
     }
 }
 
-bool compareByAudibility(std::pair<int, float> a, std::pair<int, float> b)
-{
-    return a.second > b.second;
-}
-
-// called when the camera moves
+/// Moving sounds call `recomputeSource()` themselves. What stands still has to be heard, too, once the listener gets near enough.
 void SoundManager::recomputeAllSources()
 {
-    // Creates this issue: https://github.com/RigsOfRods/rigs-of-rods/issues/1054
-#if 0
-	if (!audio_device) return;
-
-	for (int i=0; i < m_audio_sources_in_use_count; i++)
-	{
-		audio_sources[i]->computeAudibility(m_listener_position);
-		audio_sources_most_audible[i].first = i;
-		audio_sources_most_audible[i].second = audio_sources[i]->audibility;
-	}
-	// sort first 'num_hardware_sources' sources by audibility
-	// see: https://en.wikipedia.org/wiki/Selection_algorithm
-	if ((m_audio_sources_in_use_count - 1) > hardware_sources_num)
-	{
-		std::nth_element(audio_sources_most_audible, audio_sources_most_audible+hardware_sources_num, audio_sources_most_audible + m_audio_sources_in_use_count - 1, compareByAudibility);
-	}
-	// retire out of range sources first
-	for (int i=0; i < m_audio_sources_in_use_count; i++)
-	{
-		if (audio_sources[audio_sources_most_audible[i].first]->hardware_index != -1 && (i >= hardware_sources_num || audio_sources_most_audible[i].second == 0))
-			retire(audio_sources_most_audible[i].first);
-	}
-	// assign new sources
-	for (int i=0; i < std::min(m_audio_sources_in_use_count, hardware_sources_num); i++)
-	{
-		if (audio_sources[audio_sources_most_audible[i].first]->hardware_index == -1 && audio_sources_most_audible[i].second > 0)
-		{
-			for (int j=0; j < hardware_sources_num; j++)
-			{
-				if (hardware_sources_map[j] == -1)
-				{
-					assign(audio_sources_most_audible[i].first, j);
-					break;
-				}
-			}
-		}
-	}
-#endif
+    for (int i = 0; i < m_audio_sources_in_use_count; i++)
+    {
+        // Something that isn't repeated is over if it couldn't be heard when it was played
+        if (audio_sources[i]->should_play && audio_sources[i]->loop)
+        {
+            this->recomputeSource(i, Sound::REASON_POSN, 0.f, nullptr);
+        }
+    }
 }
 
 void SoundManager::UpdateSourceFilters(const int hardware_index) const
@@ -1604,12 +1569,26 @@ SoundPtr SoundManager::createSound(String filename, Ogre::String resource_group_
         return NULL;
     }
 
+    if (m_audio_sources_in_use_count >= static_cast<int>(MAX_AUDIO_BUFFERS))
+    {
+        LOG("SoundManager: Reached the limit of " + TOSTRING(MAX_AUDIO_BUFFERS) + " sounds");
+        return NULL;
+    }
+
+    // Mods have files with the same name. The sounds of the game, which they may use, are in another group.
+    if (resource_group_name != "" && (!ResourceGroupManager::getSingleton().resourceGroupExists(resource_group_name)
+        || !ResourceGroupManager::getSingleton().resourceExists(resource_group_name, filename)))
+    {
+        resource_group_name = "";
+    }
+    const String buffer_name = resource_group_name + "/" + filename;
+
     ALuint buffer = 0;
 
     // is the file already loaded?
     for (int i = 0; i < audio_buffers_in_use_count; i++)
     {
-        if (filename == audio_buffer_file_name[i])
+        if (buffer_name == audio_buffer_file_name[i])
         {
             buffer = audio_buffers[i];
             break;
@@ -1628,7 +1607,7 @@ SoundPtr SoundManager::createSound(String filename, Ogre::String resource_group_
             return NULL;
         }
         buffer = audio_buffers[audio_buffers_in_use_count];
-        audio_buffer_file_name[audio_buffers_in_use_count] = filename;
+        audio_buffer_file_name[audio_buffers_in_use_count] = buffer_name;
         audio_buffers_in_use_count++;
     }
 

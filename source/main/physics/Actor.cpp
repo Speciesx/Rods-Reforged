@@ -3741,11 +3741,15 @@ void Actor::updateSoundSources()
     {
         // TODO: Investigate segfaults after terrain reloads ~ ulteq 11/2018
         ar_soundsources[i].ssi->setPosition(ar_nodes[ar_soundsources[i].nodenum].AbsPosition);
-        ar_soundsources[i].ssi->setVelocity(ar_nodes[ar_soundsources[i].nodenum].Velocity);
+        ar_soundsources[i].ssi->setVelocity((ar_state != ActorState::LOCAL_SLEEPING) ? ar_nodes[ar_soundsources[i].nodenum].Velocity : Vector3::ZERO);
         if (ar_soundsources[i].ssi->getTemplate()->isInterior())
         {
             ar_soundsources[i].ssi->setMuffled(!is_listener_in_cabin);
         }
+    }
+    if (ar_state == ActorState::LOCAL_SLEEPING)
+    {
+        return;
     }
     //also this, so it is updated always, and for any vehicle
     SOUND_MODULATE(ar_instance_id, SS_MOD_AIRSPEED, ar_nodes[0].Velocity.length() * 1.9438);

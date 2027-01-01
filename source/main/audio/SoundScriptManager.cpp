@@ -341,10 +341,7 @@ void SoundScriptManager::update(float dt)
         // From the same moment as the camera
         for (const ActorPtr& actor : App::GetGameContext()->GetActorManager()->GetActors())
         {
-            if (actor->ar_state != ActorState::LOCAL_SLEEPING)
-            {
-                actor->updateSoundSources();
-            }
+            actor->updateSoundSources();
         }
 
         sound_manager->Update(dt);
@@ -371,29 +368,39 @@ Real SoundScriptManager::getLoadingOrder(void) const
 
 SoundScriptTemplatePtr SoundScriptManager::createTemplate(String name, String groupname, String filename)
 {
-    // first, search if there is a template name collision
-    if (templates.find(name) != templates.end())
+    // Several mods may use the same name. Each one gets its own sound, but the sounds of the game can't be replaced.
+    const auto found = templates.find(name);
+    if (templates_by_group.count(std::make_pair(name, groupname)) != 0 || (found != templates.end() && found->second->base_template))
     {
         LOG("SoundScriptManager::createTemplate(): SoundScript with name [" + name + "] already exists, skipping...");
         return nullptr;
     }
 
     SoundScriptTemplatePtr ssi = new SoundScriptTemplate(name, groupname, filename, loading_base);
-    templates[name] = ssi;
+    templates_by_group[std::make_pair(name, groupname)] = ssi;
+    templates.insert(std::make_pair(name, ssi)); // The first one is for all who don't have their own
     return ssi;
 }
 
-SoundScriptInstancePtr SoundScriptManager::createInstance(Ogre::String templatename, int actor_id, int soundLinkType, int soundLinkItemId)
+SoundScriptTemplatePtr SoundScriptManager::findTemplate(String const& name, String const& groupname)
+{
+    const auto own = templates_by_group.find(std::make_pair(name, groupname));
+    if (own != templates_by_group.end())
+    {
+        return own->second;
+    }
+    const auto found = templates.find(name);
+    return (found != templates.end()) ? found->second : nullptr;
+}
+
+SoundScriptInstancePtr SoundScriptManager::createInstance(Ogre::String templatename, int actor_id, int soundLinkType, int soundLinkItemId, Ogre::String const& resource_group)
 {
     //first, search template
-    SoundScriptTemplatePtr templ = NULL;
-
-    if (templates.find(templatename) == templates.end())
+    SoundScriptTemplatePtr templ = this->findTemplate(templatename, resource_group);
+    if (templ == nullptr)
     {
         return NULL; // found no template with this name
     }
-
-    templ = templates[templatename];
 
     if (templ->trigger_source == SS_TRIG_NONE)
     {
@@ -1144,17 +1151,17 @@ SoundScriptInstance::SoundScriptInstance(int actor_id, SoundScriptTemplatePtr te
     const bool has_position = templ->trigger_source != SS_TRIG_MAIN_MENU; // Music
     if (templ->has_start_sound)
     {
-        start_sound = sound_manager->createSound(templ->start_sound_name, "", has_position);
+        start_sound = sound_manager->createSound(templ->start_sound_name, templ->group_name, has_position);
     }
 
     if (templ->has_stop_sound)
     {
-        stop_sound = sound_manager->createSound(templ->stop_sound_name, "", has_position);
+        stop_sound = sound_manager->createSound(templ->stop_sound_name, templ->group_name, has_position);
     }
 
     for (int i = 0; i < templ->free_sound; i++)
     {
-        sounds[i] = sound_manager->createSound(templ->sound_names[i], "", has_position);
+        sounds[i] = sound_manager->createSound(templ->sound_names[i], templ->group_name, has_position);
     }
 
     setPitch(0.0f);

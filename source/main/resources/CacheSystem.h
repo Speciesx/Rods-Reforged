@@ -298,6 +298,7 @@ public:
     /// @name Lookups
     /// @{
     CacheEntryPtr         FindEntryByFilename(RoR::LoaderType type, bool partial, const std::string& _filename_maybe_bundlequalified); //!< Returns NULL if none found; "Bundle-qualified" format also specifies the ZIP/directory in modcache, i.e. "mybundle.zip:myactor.truck"
+    CacheEntryPtr         FindEntryInBundle(std::string const& bundle_path, std::string const& filename); //!< Of a vehicle or load. Returns NULL if none found
     std::string           GetQualifiedFilename(CacheEntryPtr const& entry); //!< The file name; "bundle-qualified" if several mods have the same file, so `FindEntryByFilename()` finds this one
     CacheEntryPtr         GetEntryByNumber(int modid);
     CacheEntryPtr         FetchSkinByName(std::string const & skin_name);
