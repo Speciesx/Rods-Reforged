@@ -31,7 +31,7 @@ namespace SkyX
 		: mSkyX(s)
 		, mVClouds(0)
 		, mHeight(Ogre::Vector2(-1, -1))
-		, mWindSpeed(800.0f)
+		, mWindSpeed(10.0f)
 		, mAutoupdate(true)
 		, mCreated(false)
 		, mCurrentTimeSinceLastFrame(0)

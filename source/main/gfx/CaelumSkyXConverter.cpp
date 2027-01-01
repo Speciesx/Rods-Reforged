@@ -609,10 +609,10 @@ void RoR::ApplyCaelumSkyDefToSkyX(CaelumSkyDef const& def, SkyXManager* skyx_mgr
 
         if (def.has_cloud_speed && def.cloud_speed.squaredLength() > 0.f)
         {
-            // Caelum's default layer speed is (0.000005, -0.000009) UV units/s, which roughly matches SkyX' default wind of 80.
+            // Caelum's default layer speed is (0.000005, -0.000009) UV units/s, which roughly matches SkyX' default wind of 10.
             const float CAELUM_DEFAULT_SPEED = 1.03e-5f;
-            const float SKYX_DEFAULT_WIND = 80.f;
-            const float wind = Ogre::Math::Clamp(def.cloud_speed.length() / CAELUM_DEFAULT_SPEED * SKYX_DEFAULT_WIND, 5.f, 400.f);
+            const float SKYX_DEFAULT_WIND = 10.f;
+            const float wind = Ogre::Math::Clamp(def.cloud_speed.length() / CAELUM_DEFAULT_SPEED * SKYX_DEFAULT_WIND, 1.f, 300.f);
             vclouds_mgr->setWindSpeed(wind);
             vclouds->setWindDirection(Ogre::Math::ATan2(def.cloud_speed.y, def.cloud_speed.x));
         }

@@ -40,7 +40,7 @@ SkyXVersion=0.4.0
 #Volumetric clouds
 <bool>volClouds=true 
 <vector2>vHeight=825x3500
-<float>WindSpeed=80.0
+<float>WindSpeed=10.0
 <bool>AutoUpdate=false
 <degree>WindDirection=0
 <vector3>AmbientColor=0.63x0.63x0.7
