@@ -26,7 +26,6 @@
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
 #include "TerrainObjectPlacer.h"
-#include "TerrainPainter.h"
 #include "TerrainTreePainter.h"
 
 #include <algorithm>
@@ -119,21 +118,21 @@ std::vector<TerrainGrassPainter::GrassType>& TerrainGrassPainter::GetTypes()
     if (!m_types.empty())
         return m_types;
 
-    auto add_game_grass = [this](std::string const& name, std::string const& label, float width, float height, float tufts, int range, float sway, std::vector<std::string> const& grounds)
+    auto add_game_grass = [this](std::string const& name, std::string const& label, float width, float height, float tufts, int range, float sway)
     {
         const std::string material = "reforged_grass_" + name;
-        m_types.push_back({ label, material + "_preview.png", MakeGrass(material, Forests::GRASSTECH_TUFTS, width, height, tufts, range, sway), grounds });
+        m_types.push_back({ label, material + "_preview.png", MakeGrass(material, Forests::GRASSTECH_TUFTS, width, height, tufts, range, sway) });
     };
-    add_game_grass("lawn",    _LC("TerrainEditor", "Lawn"),         0.48f, 0.10f, 8.00f,  45, 0.005f, { "grass", "moss", "dirt", "forest" });
-    add_game_grass("meadow",  _LC("TerrainEditor", "Meadow"),       0.75f, 0.70f, 4.50f, 100, 0.05f,  { "grass", "moss", "dirt", "forest", "drygrass" });
-    add_game_grass("flowers", _LC("TerrainEditor", "Flowers"),      0.75f, 0.57f, 4.50f, 100, 0.04f,  { "grass", "moss", "dirt" });
-    add_game_grass("steppe",  _LC("TerrainEditor", "Steppe grass"), 0.84f, 0.73f, 3.00f, 100, 0.06f,  { "drygrass", "clay", "dirt", "sand", "gravel", "scree" });
-    add_game_grass("reed",    _LC("TerrainEditor", "Reed"),         2.08f, 2.61f, 0.60f, 200, 0.12f, { "grass", "moss", "drygrass", "dirt", "sand", "wetsand", "mud", "clay", "pebbles", "gravel" });
-    add_game_grass("wheat",   _LC("TerrainEditor", "Wheat"),        1.17f, 1.10f, 2.00f, 150, 0.06f,  { "field", "dirt" });
-    add_game_grass("marram",  _LC("TerrainEditor", "Marram grass"), 0.88f, 0.95f, 1.80f, 120, 0.07f,  { "sand", "wetsand", "pebbles", "drygrass" });
-    add_game_grass("sedge",   _LC("TerrainEditor", "Sedge"),        0.83f, 0.70f, 3.00f, 100, 0.04f,  { "mud", "moss", "wetsand", "grass", "clay" });
-    add_game_grass("pampas",  _LC("TerrainEditor", "Pampas grass"), 1.79f, 1.90f, 0.25f, 220, 0.10f, { "dirt", "gravel", "clay", "sand", "drygrass", "grass" });
-    add_game_grass("frost",   _LC("TerrainEditor", "Frosty grass"), 0.65f, 0.48f, 4.00f, 100, 0.02f,  { "snow", "ice", "dirt", "gravel", "rock" });
+    add_game_grass("lawn",    _LC("TerrainEditor", "Lawn"),         0.48f, 0.10f, 8.00f,  45, 0.005f);
+    add_game_grass("meadow",  _LC("TerrainEditor", "Meadow"),       0.75f, 0.70f, 4.50f, 100, 0.05f);
+    add_game_grass("flowers", _LC("TerrainEditor", "Flowers"),      0.75f, 0.57f, 4.50f, 100, 0.04f);
+    add_game_grass("steppe",  _LC("TerrainEditor", "Steppe grass"), 0.84f, 0.73f, 3.00f, 100, 0.06f);
+    add_game_grass("reed",    _LC("TerrainEditor", "Reed"),         2.08f, 2.61f, 0.60f, 200, 0.12f);
+    add_game_grass("wheat",   _LC("TerrainEditor", "Wheat"),        1.17f, 1.10f, 2.00f, 150, 0.06f);
+    add_game_grass("marram",  _LC("TerrainEditor", "Marram grass"), 0.88f, 0.95f, 1.80f, 120, 0.07f);
+    add_game_grass("sedge",   _LC("TerrainEditor", "Sedge"),        0.83f, 0.70f, 3.00f, 100, 0.04f);
+    add_game_grass("pampas",  _LC("TerrainEditor", "Pampas grass"), 1.79f, 1.90f, 0.25f, 220, 0.10f);
+    add_game_grass("frost",   _LC("TerrainEditor", "Frosty grass"), 0.65f, 0.48f, 4.00f, 100, 0.02f);
 
     for (std::string const& filename : TerrainObjectPlacer::GetOwnFiles(TerrainObjectPlacer::GRASS_FOLDER, "*"))
     {
@@ -159,7 +158,7 @@ std::vector<TerrainGrassPainter::GrassType>& TerrainGrassPainter::GetTypes()
             continue;
         }
         const float height = 0.6f, width = height * Ogre::Math::Clamp(aspect, 0.25f, 8.f);
-        m_types.push_back({ filename.substr(0, filename.rfind('.')), filename, MakeGrass(filename, Forests::GRASSTECH_CROSSQUADS, width, height, Ogre::Math::Clamp(1.8f / width, 0.3f, 3.f), 120, 0.05f), {} });
+        m_types.push_back({ filename.substr(0, filename.rfind('.')), filename, MakeGrass(filename, Forests::GRASSTECH_CROSSQUADS, width, height, Ogre::Math::Clamp(1.8f / width, 0.3f, 3.f), 120, 0.05f) });
     }
 
     std::vector<TObjGrass> outdated;
@@ -169,7 +168,7 @@ std::vector<TerrainGrassPainter::GrassType>& TerrainGrassPainter::GetTypes()
         auto found = std::find_if(m_types.begin(), m_types.end(), [&field](GrassType const& type) { return type.def.material_name == field.first; });
         if (found == m_types.end())
         {
-            m_types.push_back({ field.first, TerrainGrass::IsPicture(field.first) ? field.first : "", def, {} });
+            m_types.push_back({ field.first, TerrainGrass::IsPicture(field.first) ? field.first : "", def });
         }
         else
         {
@@ -294,27 +293,9 @@ void TerrainGrassPainter::BeginStroke(bool is_mowing)
             continue;
 
         GetGrass().Fetch(GetScaled(type));
-        m_kinds.push_back({ type.def.material_name, 0.f, TerrainGrass::IsShorePlant(type.def.material_name), type.grounds });
+        m_kinds.push_back({ type.def.material_name, 0.f, TerrainGrass::IsShorePlant(type.def.material_name) });
     }
     for (Kind& kind : m_kinds) { kind.goal = 255.f * density / m_kinds.size(); }
-
-    m_kinds_by_layer.clear();
-    for (std::string const& texture : m_ground_painter.GetLayerNames())
-    {
-        std::string ground = texture.substr(0, texture.rfind('.'));
-        for (const char* prefix : { "pbr_", "ground_" })
-        {
-            if (ground.rfind(prefix, 0) == 0) { ground.erase(0, strlen(prefix)); }
-        }
-        const bool is_known = std::any_of(GetGameGrounds().begin(), GetGameGrounds().end(), [&ground](GameGround const& g) { return g.name == ground; });
-        uint32_t kinds = 0;
-        for (size_t i = 0; i < m_kinds.size(); i++)
-        {
-            std::vector<std::string> const& liked = m_kinds[i].grounds;
-            if (!only_suitable || !is_known || liked.empty() || std::find(liked.begin(), liked.end(), ground) != liked.end()) { kinds |= 1u << i; }
-        }
-        m_kinds_by_layer.push_back(kinds);
-    }
 }
 
 Ogre::Rect TerrainGrassPainter::GetTileRect(int tile_x, int tile_y) const
@@ -358,18 +339,13 @@ TerrainGrassPainter::Tile& TerrainGrassPainter::FetchTile(int tile_x, int tile_y
 /// Which kinds can stand there
 uint32_t TerrainGrassPainter::GetGrowable(Tile const& tile, float x, float z) const
 {
-    static const float MARGIN = 0.3f;            // Around objects, meters
-    static const float SHORE_DISTANCE = 3.f;     // How far a shore plant may be from the water
-    static const float MAX_SHORE_HEIGHT = 0.8f;  // ... and how much above it
+    static const float MARGIN = 0.3f; // Around objects, meters
 
     uint32_t growable = (m_kinds.size() == MAX_KINDS) ? ~0u : (1u << m_kinds.size()) - 1u;
-    const int layer = m_ground_painter.GetLayerAt(x, z);
-    if (layer >= 0 && layer < static_cast<int>(m_kinds_by_layer.size())) { growable &= m_kinds_by_layer[layer]; }
-
     TerrainPtr terrain = App::GetGameContext()->GetTerrain();
     const float dx = terrain->getHeightAt(x + 1.f, z) - terrain->getHeightAt(x - 1.f, z);
     const float dz = terrain->getHeightAt(x, z + 1.f) - terrain->getHeightAt(x, z - 1.f);
-    if (growable == 0u || dx * dx + dz * dz > 4.f) // Steeper than 45 degrees
+    if (dx * dx + dz * dz > 4.f) // Steeper than 45 degrees
         return 0u;
 
     uint32_t shore_plants = 0u;
@@ -380,21 +356,7 @@ uint32_t TerrainGrassPainter::GetGrowable(Tile const& tile, float x, float z) co
     const float depth = terrain->GetWaterDepthAt(x, z);
     if (depth > TerrainGrass::MAX_SHORE_DEPTH)
         return 0u;
-    if (depth > 0.f)
-        growable &= shore_plants;
-    else if (only_suitable && (growable & shore_plants) != 0u)
-    {
-        const float height = terrain->getHeightAt(x, z);
-        bool is_shore = false;
-        for (int i = 0; i < 8 && !is_shore; i++)
-        {
-            const float angle = Ogre::Math::TWO_PI * i / 8.f;
-            const float near_x = x + std::cos(angle) * SHORE_DISTANCE, near_z = z + std::sin(angle) * SHORE_DISTANCE;
-            const float near_depth = terrain->GetWaterDepthAt(near_x, near_z);
-            is_shore = near_depth > 0.f && height < terrain->getHeightAt(near_x, near_z) + near_depth + MAX_SHORE_HEIGHT;
-        }
-        if (!is_shore) { growable &= ~shore_plants; }
-    }
+    if (depth > 0.f) { growable &= shore_plants; }
     return tile.objects.Covers(x, z, MARGIN) ? 0u : growable;
 }
 

@@ -26,6 +26,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace RoR {
 
@@ -115,6 +116,7 @@ public:
 /// * Tools for terrain shape, textures, objects, vehicles, rails, trees, grass and roads, see `TerrainTool` and `GUI::TerrainEditorPanel`
 /// * Enter/Exit from/to simulation by Ctrl+Y (see EV_COMMON_TOGGLE_TERRAIN_EDITOR)
 /// * Select object, vehicle, tree, road or river by left mouse button, or an object by Enter key (closest to avatar)
+/// * Select several objects and vehicles with a rectangle or Shift
 /// * Rotate/move selected object with keys
 /// * Select/edit also preloaded actors - this resets the actor (added 2024 by Petr Ohlidal)
 /// Saving updates the project files in place; a zipped terrain is saved as a project (a copy of it).
@@ -141,23 +143,34 @@ public:
     static bool IsTogglePressed(); //!< EV_COMMON_TOGGLE_TERRAIN_EDITOR, told apart from Ctrl+Z on all keyboard layouts
     /// Turns the selection about a world axis: `world_delta` is applied to the orientation it had at `start_rotation`.
     void RotateSelection(Ogre::Quaternion const& world_delta, Ogre::Vector3 const& start_rotation);
-    void MoveSelection(Ogre::Vector3 const& position); //!< The player character follows an object, like with the keys
+    void MoveSelection(Ogre::Vector3 const& position);
     /// For `MoveSelection()` with the mouse: paved areas and road pieces dock to each other, and turn back when they come off
     void DockSelection(Ogre::Vector3 const& start_rotation, bool is_wanted);
     void ClearSelectedObject();
     void SetSelectedObjectByID(TerrainEditorObjectID_t id);
     TerrainEditorObjectID_t GetSelectedObjectID() const;
     const TerrainEditorObjectPtr& FetchSelectedObject();
-    void RequestSelect(Ogre::Vector2 const& mouse) { m_select_position = mouse; m_is_select_requested = true; } //!< What is under the mouse, in pixels
+    /// What is under the mouse, in pixels
+    /// @param is_added To what is already selected, or taken away from it
+    void RequestSelect(Ogre::Vector2 const& mouse, bool is_added) { this->RequestSelectRectangle(mouse, mouse, is_added); }
+    void RequestSelectRectangle(Ogre::Vector2 const& min, Ogre::Vector2 const& max, bool is_added)
+    {
+        m_select_min = min;
+        m_select_max = max;
+        m_is_select_added = is_added;
+        m_is_select_requested = true;
+    }
 
-    /// @name Selection: an object, a vehicle or a painted tree
+    /// @name Selection: an object, a vehicle, a painted tree or several objects and vehicles
     /// @{
+    bool IsSelecting() const; //!< A click selects: with the tool for that, or the one for objects if none is in hand
     bool HasSelection() const;
+    bool IsGroupSelected() const { return !m_group.empty(); } //!< They turn only about the Y axis, around their middle
     bool IsTreeSelected() const; //!< Trees stand on the ground and turn only about the Y axis
     std::string GetSelectionName();
     Ogre::Vector3 GetSelectionPosition();
     Ogre::Vector3 GetSelectionRotation(); //!< Degrees
-    TerrainEditorBox GetSelectionBox();
+    std::vector<TerrainEditorBox> GetSelectionBoxes();
     void DeleteSelection(); //!< Undoable
     /// @}
 
@@ -207,9 +220,14 @@ private:
     void Deactivate();         //!< The current tool
     void UpdateToolMode(float dt);
     void UpdateHistoryKeys();
-    void CommitTransform();    //!< Makes an undo step if the selected object was moved or rotated since the last one
-    void UpdateHighlight();    //!< Makes the selected static object glow
-    void TrackTransform();     //!< Takes the current place of the selected object as the starting point
+    void CommitTransform();    //!< Makes an undo step if the selection was moved or rotated since the last one
+    void CommitObject(TerrainEditorObjectPtr const& object, Ogre::Vector3 const& old_position, Ogre::Vector3 const& old_rotation);
+    void UpdateHighlight();    //!< Makes the selected static objects glow
+    void HighlightObject(TerrainEditorObjectPtr const& object);
+    void TrackTransform();     //!< Takes the current place of the selection as the starting point
+    void HandleSelectRequest();
+    void SelectObjects(std::vector<TerrainEditorObjectPtr> const& objects); //!< None, one or several
+    std::vector<TerrainEditorObjectPtr> GetSelectedObjects(); //!< Without a tree
     void HandleRequests();
     void SelectTree(int id);
     bool SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename);
@@ -234,7 +252,9 @@ private:
 
     TerrainEditorMode   m_mode = TerrainEditorMode::SHAPE;
     bool                m_is_select_requested = false;
-    Ogre::Vector2       m_select_position = Ogre::Vector2::ZERO;
+    bool                m_is_select_added = false;
+    Ogre::Vector2       m_select_min = Ogre::Vector2::ZERO; //!< Same as the other corner: a click
+    Ogre::Vector2       m_select_max = Ogre::Vector2::ZERO;
     bool                m_is_undo_requested = false;
     bool                m_is_redo_requested = false;
     bool                m_is_revert_requested = false;
@@ -250,7 +270,7 @@ private:
     bool                m_is_stroke_held = false;
     bool                m_is_cursor_valid = false;
     Ogre::Vector3       m_cursor = Ogre::Vector3::ZERO;
-    bool                m_object_tracking = true;
+    bool                m_object_tracking = false;  //!< The player character goes along with the selected object, and the other way round
     int                 m_rotation_axis = 1;        //!< 0=X, 1=Y, 2=Z
     std::string         m_last_object_name;
 
@@ -260,6 +280,16 @@ private:
     Ogre::Vector3       m_tracked_rotation = Ogre::Vector3::ZERO;
     int                 m_selected_tree_id = -1;    //!< Painted tree; never together with an object
     std::unique_ptr<TObjTreeInstance> m_tracked_tree; //!< Same as `m_tracked_position`, for the tree
+    struct GroupMember
+    {
+        TerrainEditorObjectPtr object;
+        Ogre::Vector3          tracked_position;
+        Ogre::Vector3          tracked_rotation;
+    };
+    std::vector<GroupMember> m_group;               //!< Two or more; never together with a single object or a tree
+    Ogre::Vector3       m_group_middle = Ogre::Vector3::ZERO;         //!< Now
+    Ogre::Vector3       m_tracked_group_middle = Ogre::Vector3::ZERO;
+    int                 m_num_highlights = 0;
 };
 
 /// @} // addtogroup Terrain

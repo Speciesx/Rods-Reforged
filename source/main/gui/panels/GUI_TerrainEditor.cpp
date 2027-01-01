@@ -259,15 +259,11 @@ void TerrainEditorPanel::Draw()
     this->DrawHintBar();
     this->DrawCursorOutline();
     this->DrawVehicleOutline();
-    this->DrawSelectionBox();
+    this->DrawSelectionBoxes();
     this->DrawRoadHandles();
     this->DrawRiverHandles();
     this->DrawRotationGizmo();
-    if (editor->GetMode() == TerrainEditorMode::SELECT && m_gizmo_axis == -1 && !this->IsDialogOpen() // No handle took the click
-        && !ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseClicked(0))
-    {
-        editor->RequestSelect(Ogre::Vector2(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y));
-    }
+    this->UpdateSelecting();
     switch (m_dialog)
     {
     case Dialog::SAVE:
@@ -278,6 +274,46 @@ void TerrainEditorPanel::Draw()
     }
     m_map_selector.Draw();
     ImGui::PopStyleColor();
+}
+
+void TerrainEditorPanel::UpdateSelecting()
+{
+    static const float MIN_SIZE = 6.f; // Pixels
+
+    TerrainEditor* editor = GetEditor();
+    if (!editor->IsSelecting() || m_gizmo_axis != -1 || this->IsDialogOpen()) // A handle took the click
+    {
+        m_is_rectangle_begun = false;
+        return;
+    }
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    if (!ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseClicked(0))
+    {
+        m_is_rectangle_begun = true;
+        m_rectangle_start = Ogre::Vector2(mouse.x, mouse.y);
+    }
+    if (!m_is_rectangle_begun)
+        return;
+
+    const ImVec2 min(std::min(mouse.x, m_rectangle_start.x), std::min(mouse.y, m_rectangle_start.y));
+    const ImVec2 max(std::max(mouse.x, m_rectangle_start.x), std::max(mouse.y, m_rectangle_start.y));
+    const bool is_click = max.x - min.x < MIN_SIZE && max.y - min.y < MIN_SIZE;
+    if (!ImGui::IsMouseDown(0))
+    {
+        m_is_rectangle_begun = false;
+        if (is_click)
+            editor->RequestSelect(m_rectangle_start, ImGui::GetIO().KeyShift);
+        else
+            editor->RequestSelectRectangle(Ogre::Vector2(min.x, min.y), Ogre::Vector2(max.x, max.y), ImGui::GetIO().KeyShift);
+    }
+    else if (!is_click)
+    {
+        ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainSelectionRectangle");
+        ImVec4 fill = COLOR_SELECTION;
+        fill.w = 0.15f;
+        drawlist->AddRectFilled(min, max, ImGui::GetColorU32(fill));
+        drawlist->AddRect(min, max, ImGui::GetColorU32(COLOR_SELECTION), 0.f, ImDrawCornerFlags_All, 1.5f);
+    }
 }
 
 /// Windows are placed like in the concept, the user may move them
@@ -394,7 +430,8 @@ void TerrainEditorPanel::DrawShapeWindow()
             brush.shape = TerrainBrushShape::NOISE;
 
         ImGui::TextDisabled("%s", _LC("TerrainEditor", "Target height (flatten): from the first click"));
-        ImGui::Checkbox(_LC("TerrainEditor", "Move objects with the ground"), &sculptor.move_objects);
+        bool stays = !sculptor.move_objects;
+        if (ImGui::Checkbox(_LC("TerrainEditor", "Objects stay, don't move with the ground"), &stays)) { sculptor.move_objects = !stays; }
     }
     this->EndWindow();
 }
@@ -956,9 +993,16 @@ void TerrainEditorPanel::DrawObjectBrowser()
 void TerrainEditorPanel::DrawPlacementWindow()
 {
     TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
-    const std::string title = fmt::format("{}: {}###terrain_placement",
-        std::string(_LC("TerrainEditor", "Place")), placer.object_name);
-    if (this->BeginToolWindow(title.c_str(), 1.f, 19.f, /*from_right:*/true))
+    const bool is_selecting = GetEditor()->IsSelecting();
+    const std::string title = is_selecting ? fmt::format("{}###terrain_placement", std::string(_LC("TerrainEditor", "Select objects")))
+        : fmt::format("{}: {}###terrain_placement", std::string(_LC("TerrainEditor", "Place")), placer.object_name);
+    const bool is_open = this->BeginToolWindow(title.c_str(), 1.f, 19.f, /*from_right:*/true);
+    if (is_open && is_selecting)
+    {
+        ImGui::TextWrapped("%s", _LC("TerrainEditor", "To place an object, pick it in the list. Without one, a click selects what is already there"));
+        this->DrawSelectionSettings();
+    }
+    else if (is_open)
     {
         ImGui::Text("%s: %.0f", _LC("TerrainEditor", "Rotation"), placer.yaw);
         const ImVec2 third(ColumnWidth(3), 0.f);
@@ -1137,16 +1181,11 @@ void TerrainEditorPanel::DrawVehicleOutline()
     DrawWorldLine(drawlist, corners[1], tip, color, 3.f);
 }
 
-void TerrainEditorPanel::DrawSelectionBox()
+static void DrawBox(ImDrawList* drawlist, TerrainEditorBox const& bounds)
 {
-    TerrainEditor* editor = GetEditor();
-    if (editor->GetMode() != TerrainEditorMode::SELECT || !editor->HasSelection())
-        return;
-    const TerrainEditorBox bounds = editor->GetSelectionBox();
     if (!bounds.box.isFinite())
         return;
 
-    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainSelection");
     const Ogre::Vector3 min = bounds.box.getMinimum(), max = bounds.box.getMaximum();
     auto corner = [&](int i)
     {
@@ -1162,6 +1201,15 @@ void TerrainEditorPanel::DrawSelectionBox()
             }
         }
     }
+}
+
+void TerrainEditorPanel::DrawSelectionBoxes()
+{
+    if (!GetEditor()->IsSelecting() || !GetEditor()->HasSelection())
+        return;
+
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainSelection");
+    for (TerrainEditorBox const& bounds : GetEditor()->GetSelectionBoxes()) { DrawBox(drawlist, bounds); }
 }
 
 /// Outline and centre line
@@ -1740,6 +1788,20 @@ void TerrainEditorPanel::DrawRailWindow()
     this->EndWindow();
 }
 
+/// @param types Of trees or grass
+template <typename T> static void DrawSpeciesHeader(std::vector<T>& types)
+{
+    const auto count = std::count_if(types.begin(), types.end(), [](T const& type) { return type.selected; });
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("%s: %d", _LC("TerrainEditor", "Selected species"), static_cast<int>(count));
+    const char* label = _LC("TerrainEditor", "Deselect all");
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(label).x - ImGui::GetStyle().FramePadding.x * 2.f);
+    if (ImGui::Button(label))
+    {
+        for (T& type : types) { type.selected = false; }
+    }
+}
+
 void TerrainEditorPanel::DrawTreeWindow()
 {
     TerrainTreePainter& painter = GetEditor()->GetTreePainter();
@@ -1757,8 +1819,16 @@ void TerrainEditorPanel::DrawTreeWindow()
         {
             ImGui::TextWrapped("%s", _LC("TerrainEditor", "Vegetation is switched off in the settings, trees are invisible."));
         }
-        ImGui::TextUnformatted(_LC("TerrainEditor", "Species (several possible)"));
         std::vector<TerrainTreePainter::TreeType>& types = painter.GetTreeTypes();
+        DrawSpeciesHeader(types);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(_LC("TerrainEditor", "Search"));
+        ImGui::SameLine();
+        ImGui::PushItemWidth(-1.f);
+        ImGui::InputText("##tree_search", m_tree_search, sizeof(m_tree_search));
+        ImGui::PopItemWidth();
+        std::string search = m_tree_search;
+        Ogre::StringUtil::toLowerCase(search);
         const float row_height = em * 5.4f + ImGui::GetStyle().ItemSpacing.y; // See `Card()`
         ImGui::BeginChild("##species", ImVec2(0.f, row_height * 3.f + ImGui::GetTextLineHeightWithSpacing()));
         const float width = ColumnWidth(3);
@@ -1767,7 +1837,9 @@ void TerrainEditorPanel::DrawTreeWindow()
             int column = 0;
             for (TerrainTreePainter::TreeType& type : types)
             {
-                if (type.is_bush != bushes)
+                std::string search_text = type.name + " " + type.mesh;
+                Ogre::StringUtil::toLowerCase(search_text);
+                if (type.is_bush != bushes || search_text.find(search) == std::string::npos)
                     continue;
 
                 if (column == 0)
@@ -1818,8 +1890,8 @@ void TerrainEditorPanel::DrawGrassWindow()
         {
             ImGui::TextWrapped("%s", _LC("TerrainEditor", "Vegetation is switched off in the settings, grass is invisible."));
         }
-        ImGui::TextUnformatted(_LC("TerrainEditor", "Species (several possible)"));
         std::vector<TerrainGrassPainter::GrassType>& types = painter.GetTypes();
+        DrawSpeciesHeader(types);
         const float row_height = em * 4.6f + ImGui::GetStyle().ItemSpacing.y; // See `Card()`
         ImGui::BeginChild("##grass", ImVec2(0.f, row_height * 4.f));
         const float width = ColumnWidth(3);
@@ -1865,14 +1937,11 @@ void TerrainEditorPanel::DrawGrassWindow()
         else
         {
             ImGui::Checkbox(_LC("TerrainEditor", "Not under buildings and objects"), &painter.avoid_objects);
-            ImGui::Checkbox(_LC("TerrainEditor", "Only on suitable ground"), &painter.only_suitable);
         }
         if (painter.HasNothingGrown())
         {
             ImGui::PushStyleColor(ImGuiCol_Text, COLOR_UNSAVED);
-            ImGui::TextWrapped("%s", painter.only_suitable
-                ? _LC("TerrainEditor", "Nothing grew there: this species needs another ground. Reed grows only near water.")
-                : _LC("TerrainEditor", "Nothing grew there: the place is too steep, under water or built over."));
+            ImGui::TextWrapped("%s", _LC("TerrainEditor", "Nothing grew there: the place is too steep, under water or built over."));
             ImGui::PopStyleColor();
         }
         ImGui::TextColored(COLOR_GOOD, "%s", _LC("TerrainEditor", "Roads and railways always stay free"));
@@ -1888,6 +1957,14 @@ void TerrainEditorPanel::DrawSelectWindow()
     ImGui::SetNextWindowSizeConstraints(ImVec2(em * 19.f, 0.f), ImVec2(em * 19.f, ImGui::GetIO().DisplaySize.y));
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Left mouse: select an object, vehicle, tree, road or river"));
+    this->DrawSelectionSettings();
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawSelectionSettings()
+{
+    TerrainEditor* editor = GetEditor();
+    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Draw a rectangle to select several objects, Shift adds or takes away"));
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
     ImGui::Checkbox(_LC("TerrainEditor", "Dock paved areas to each other"), &m_is_dock_wanted);
     if (editor->HasSelection())
@@ -1897,8 +1974,12 @@ void TerrainEditorPanel::DrawSelectWindow()
         {
             editor->DeleteSelection();
         }
+        ImGui::SameLine();
+        if (ImGui::Button(_LC("TerrainEditor", "Deselect all")))
+        {
+            editor->ClearSelectedObject();
+        }
     }
-    this->EndWindow();
 }
 
 void TerrainEditorPanel::DrawMapWindow()
@@ -2329,7 +2410,7 @@ void TerrainEditorPanel::DrawHintBar()
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings);
 
     const std::string lmb = _LC("TerrainEditor", "Left mouse");
-    switch (GetEditor()->GetMode())
+    switch (GetEditor()->IsSelecting() ? TerrainEditorMode::SELECT : GetEditor()->GetMode())
     {
     case TerrainEditorMode::SHAPE:
         Hint(lmb.c_str(), _LC("TerrainEditor", "apply"), true);
@@ -2432,6 +2513,8 @@ void TerrainEditorPanel::DrawHintBar()
         break;
     default:
         Hint(lmb.c_str(), _LC("TerrainEditor", "select"), true);
+        Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "select several"));
+        Hint("Shift", _LC("TerrainEditor", "add"));
         Hint(_LC("TerrainEditor", "Drag arrow"), _LC("TerrainEditor", "move"));
         Hint(_LC("TerrainEditor", "Drag ring"), _LC("TerrainEditor", "rotate"));
         Hint("Del", _LC("TerrainEditor", "delete"));
@@ -2453,15 +2536,15 @@ void TerrainEditorPanel::DrawHintBar()
 void TerrainEditorPanel::DrawRotationGizmo()
 {
     TerrainEditor* editor = GetEditor();
-    if (editor->GetMode() != TerrainEditorMode::SELECT || !editor->HasSelection())
+    if (!editor->IsSelecting() || !editor->HasSelection())
     {
         m_gizmo_axis = -1;
         m_gizmo_move = 0;
         return;
     }
-    // A tree stands on the ground: it turns only about Y and moves along the others
-    const bool is_tree = editor->IsTreeSelected();
-    auto can_rotate = [is_tree](int axis) { return !is_tree || axis == 1; };
+    // A tree stands on the ground: it turns only about Y and moves along the others. Several objects also stay upright
+    const bool is_tree = editor->IsTreeSelected(), is_upright = is_tree || editor->IsGroupSelected();
+    auto can_rotate = [is_upright](int axis) { return !is_upright || axis == 1; };
     auto can_move = [is_tree](int axis) { return !is_tree || axis != 1; };
 
     Ogre::Camera* camera = App::GetCameraManager()->GetCamera();
@@ -2703,7 +2786,7 @@ void TerrainEditorPanel::DrawCursorOutline()
 {
     TerrainEditor* editor = GetEditor();
     Ogre::Vector3 center;
-    if (editor->GetMode() == TerrainEditorMode::SELECT || !editor->GetCursor(center))
+    if (editor->IsSelecting() || !editor->GetCursor(center))
         return;
 
     const TerrainEditorMode mode = editor->GetMode();

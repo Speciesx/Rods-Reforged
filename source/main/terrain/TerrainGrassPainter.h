@@ -32,8 +32,6 @@
 
 namespace RoR {
 
-class TerrainPainter;
-
 /// @addtogroup Terrain
 /// @{
 
@@ -45,7 +43,6 @@ public:
         std::string              label;
         std::string              preview;          //!< Image file
         TObjGrass                def;              //!< As it naturally is
-        std::vector<std::string> grounds;          //!< Where it likes to grow, names as in `GameGround`; empty = everywhere
         float                    height = 1.f;     //!< Factor
         float                    wind = 1.f;       //!< Factor
         bool                     selected = false;
@@ -54,13 +51,12 @@ public:
     static constexpr float FACTOR_MIN = 0.5f, FACTOR_MAX = 2.f; //!< Of the height
     static constexpr float WIND_MAX = 3.f;
 
-    TerrainGrassPainter(TerrainEditHistory& history, TerrainBrush& brush, TerrainPainter& painter): TerrainTool(history, brush), m_ground_painter(painter) {}
+    TerrainGrassPainter(TerrainEditHistory& history, TerrainBrush& brush): TerrainTool(history, brush) {}
 
     float density = 0.6f;           //!< 0 - 1, shared by the selected kinds
     bool  erase = false;            //!< Also Shift
     bool  only_selected = false;    //!< When mowing
     bool  avoid_objects = true;
-    bool  only_suitable = true;     //!< On grounds it likes
 
     void Update(TerrainEditorInput const& input, float dt) override;
     void EndStroke() override;
@@ -89,7 +85,6 @@ private:
         std::string material;
         float       goal = 0.f;       //!< Density value where the brush is at its strongest
         bool        is_shore_plant = false;
-        std::vector<std::string> grounds;
     };
     struct Edit
     {
@@ -110,11 +105,9 @@ private:
     void Write(std::vector<Edit> const& edits, std::vector<uint8_t> Edit::* values);
     void SetDefinitions(std::vector<TObjGrass> const& definitions);
 
-    TerrainPainter&                    m_ground_painter;
     std::vector<GrassType>             m_types;
     std::vector<std::string>           m_old_selection;     //!< Materials, until the types are listed again
     std::vector<Kind>                  m_kinds;             //!< Of the stroke
-    std::vector<uint32_t>              m_kinds_by_layer;    //!< Bits: which of them grow on a ground texture of the map
     std::map<std::pair<int, int>, Tile> m_tiles;
     RoadFootprint::Area                m_changed_area = {}; //!< Not shown yet
     bool                               m_has_changed_area = false;

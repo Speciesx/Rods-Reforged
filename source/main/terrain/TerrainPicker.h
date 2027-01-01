@@ -27,6 +27,8 @@
 
 #include <Ogre.h>
 
+#include <vector>
+
 namespace RoR {
 
 /// @addtogroup Terrain
@@ -58,7 +60,11 @@ TerrainEditorBox GetObjectBox(TerrainEditorObjectPtr const& object);
 TerrainEditorBox GetTreeBox(TerrainObjectManager::PaintedTree const& tree);
 
 /// The nearest visible thing under the mouse; `mouse` in pixels. The meshes are tested, not just their boxes.
-TerrainPick Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const& screen_size);
+/// @param only_objects No vehicles, trees and roads
+TerrainPick Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const& screen_size, bool only_objects);
+
+/// Objects (and vehicles) whose middle is in the rectangle and not behind a hill; in pixels
+std::vector<TerrainEditorObjectPtr> PickInRectangle(Ogre::Vector2 const& min, Ogre::Vector2 const& max, Ogre::Vector2 const& screen_size, bool only_objects);
 
 } // namespace TerrainPicker
 

@@ -78,6 +78,8 @@ private:
     void DrawTreeWindow();
     void DrawGrassWindow();
     void DrawSelectWindow();
+    void DrawSelectionSettings();
+    void UpdateSelecting();      //!< Clicks, and the rectangle to select several objects
     void DrawMapWindow();
     bool BeginDialog(const char* title, float width_em); //!< False if closed
     void DrawSaveDialog();
@@ -87,7 +89,7 @@ private:
     void DrawCursorOutline();
     void DrawVehicleOutline();   //!< Where the next vehicle will stand, and which way it will face
     void DrawRoadHandles();      //!< Circles to pick, the selected piece and the next one
-    void DrawSelectionBox();     //!< Around the selected object or vehicle
+    void DrawSelectionBoxes();   //!< Around the selected objects or vehicles
     void DrawRotationGizmo(); //!< Three rings around the selected object: drag one to turn the object about that axis
 
     bool BeginToolWindow(const char* title, float x_em, float width_em, bool from_right);
@@ -138,6 +140,9 @@ private:
     Ogre::Vector3           m_gizmo_start_position = Ogre::Vector3::ZERO;
     bool                    m_is_dock_wanted = true;    //!< Moved paved areas and road pieces, to each other
     float                   m_gizmo_start_param = 0.f;  //!< Position along the axis where the drag took hold
+    bool                    m_is_rectangle_begun = false; //!< A click until the mouse moves
+    Ogre::Vector2           m_rectangle_start = Ogre::Vector2::ZERO;
+    char                    m_tree_search[100] = {};
     bool                    m_is_hovered = false;
 
     enum class Dialog { NONE, SAVE, SAVE_AS, WATER, EXPORT };

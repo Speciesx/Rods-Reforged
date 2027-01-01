@@ -104,7 +104,9 @@ TerrainEditorBox TerrainPicker::GetTreeBox(TerrainObjectManager::PaintedTree con
     return result;
 }
 
-static std::vector<Candidate> CollectCandidates()
+static bool IsVehicle(TerrainEditorObjectPtr const& object) { return object->special_object_type != TObjSpecialObject::NONE; }
+
+static std::vector<Candidate> CollectCandidates(bool only_objects)
 {
     std::vector<Candidate> candidates;
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
@@ -112,7 +114,7 @@ static std::vector<Candidate> CollectCandidates()
     TerrainEditorObjectPtrVec const& list = objects->GetEditorObjects();
     for (int i = 0; i < static_cast<int>(list.size()); i++)
     {
-        if (IsSwitch(list[i]->name))
+        if (IsSwitch(list[i]->name) || (only_objects && IsVehicle(list[i])))
             continue; // The turnout itself is meant
 
         const TerrainEditorBox bounds = TerrainPicker::GetObjectBox(list[i]);
@@ -138,6 +140,8 @@ static std::vector<Candidate> CollectCandidates()
         }
         candidates.push_back(candidate);
     }
+    if (only_objects)
+        return candidates;
 
     for (auto const& tree : objects->GetPaintedTrees())
     {
@@ -218,9 +222,39 @@ static TriangleList ReadTriangles(Ogre::MeshPtr const& mesh)
     return triangles;
 }
 
-TerrainPick TerrainPicker::Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const& screen_size)
+std::vector<TerrainEditorObjectPtr> TerrainPicker::PickInRectangle(Ogre::Vector2 const& min, Ogre::Vector2 const& max, Ogre::Vector2 const& screen_size, bool only_objects)
 {
-    const std::vector<Candidate> candidates = CollectCandidates();
+    std::vector<TerrainEditorObjectPtr> found;
+    Ogre::Camera* camera = App::GetCameraManager()->GetCamera();
+    const Ogre::Matrix4 view_projection = camera->getProjectionMatrix() * camera->getViewMatrix();
+    const Vector3 eye = camera->getDerivedPosition();
+    Ogre::TerrainGroup* ground = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
+    for (TerrainEditorObjectPtr const& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
+    {
+        if (IsSwitch(object->name) || (only_objects && IsVehicle(object)))
+            continue;
+
+        const TerrainEditorBox bounds = GetObjectBox(object);
+        const Vector3 middle = bounds.transform * bounds.box.getCenter();
+        const Ogre::Vector4 clip = view_projection * Ogre::Vector4(middle.x, middle.y, middle.z, 1.f);
+        if (clip.w <= 0.1f)
+            continue; // Behind the camera
+        const float x = (clip.x / clip.w + 1.f) * 0.5f * screen_size.x, y = (1.f - clip.y / clip.w) * 0.5f * screen_size.y;
+        if (x < min.x || x > max.x || y < min.y || y > max.y)
+            continue;
+
+        // The top counts: the middle of flat objects may be below the ground
+        const Vector3 top = middle + Vector3(0.f, bounds.box.getHalfSize().length() * 0.5f, 0.f);
+        const Vector3 path = top - eye;
+        const Ogre::TerrainGroup::RayResult hill = ground->rayIntersects(Ogre::Ray(eye, path.normalisedCopy()));
+        if (!hill.hit || eye.distance(hill.position) >= path.length() - GROUND_TOLERANCE) { found.push_back(object); }
+    }
+    return found;
+}
+
+TerrainPick TerrainPicker::Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const& screen_size, bool only_objects)
+{
+    const std::vector<Candidate> candidates = CollectCandidates(only_objects);
     std::map<Ogre::Mesh*, TriangleList> triangle_cache; // Trees share a few meshes
 
     // Exactly under the mouse first, then around it
