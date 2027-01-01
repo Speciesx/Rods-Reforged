@@ -30,6 +30,10 @@
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
 
+#include <fmt/format.h>
+
+#include <map>
+
 using namespace Ogre;
 using namespace RoR;
 
@@ -59,10 +63,14 @@ SurveyMapTextureCreator::~SurveyMapTextureCreator()
         if (node)
             App::GetGfxScene()->GetSceneManager()->destroySceneNode(node);
     }
-    for (Ogre::MaterialPtr const& material : { mWaterPlaneMat, mRiverMaterial, mTreeMaterials[0], mTreeMaterials[1] })
+    for (Ogre::MaterialPtr const& material : { mWaterPlaneMat, mRiverMaterial })
     {
         if (material)
             Ogre::MaterialManager::getSingleton().remove(material);
+    }
+    for (Ogre::MaterialPtr const& material : mTreeMaterials)
+    {
+        Ogre::MaterialManager::getSingleton().remove(material);
     }
     if (mMapLight)
     {
@@ -267,41 +275,49 @@ void SurveyMapTextureCreator::createTreeSymbols()
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     if (!objects)
         return;
-    const std::vector<TerrainObjectManager::TreeCrown> crowns = objects->GetTreeCrowns();
-    if (crowns.empty())
+    std::map<Ogre::Entity*, std::vector<TerrainObjectManager::TreeCrown>> kinds;
+    for (TerrainObjectManager::TreeCrown const& crown : objects->GetTreeCrowns())
+    {
+        kinds[crown.entity].push_back(crown);
+    }
+    if (kinds.empty())
         return;
-
-    mTreeMaterials[0] = CreateFlatMaterial("MapRttTreeEdge-" + TOSTRING(counter), Ogre::ColourValue(0.09f, 0.16f, 0.06f));
-    mTreeMaterials[1] = CreateFlatMaterial("MapRttTreeMiddle-" + TOSTRING(counter), Ogre::ColourValue(0.16f, 0.27f, 0.10f));
 
     Ogre::SceneManager* scm = App::GetGfxScene()->GetSceneManager();
     mTrees = scm->createManualObject("MapRttTrees-" + TOSTRING(counter));
-    for (int part = 0; part < 2; part++)
+    for (auto const& kind : kinds)
     {
-        const float size = (part == 0) ? 1.f : 0.6f;
-        const float shift = (part == 0) ? 0.f : -0.2f; // Towards the light of the map
-        const float lift = (part == 0) ? 0.f : 0.2f;
-        mTrees->estimateVertexCount(crowns.size() * NUM_CORNERS);
-        mTrees->estimateIndexCount(crowns.size() * (NUM_CORNERS - 2) * 3);
-        mTrees->begin(mTreeMaterials[part]->getName(), Ogre::RenderOperation::OT_TRIANGLE_LIST, mTreeMaterials[part]->getGroup());
-        Ogre::uint32 first = 0;
-        for (TerrainObjectManager::TreeCrown const& crown : crowns)
+        const std::vector<TerrainObjectManager::TreeCrown>& crowns = kind.second;
+        const Ogre::ColourValue colour = TerrainObjectManager::GetTreeColour(kind.first);
+        for (int part = 0; part < 2; part++)
         {
-            const float y = std::min(crown.top.y, mTerrainHeight - 5.f) + lift; // Below the camera
-            for (int i = 0; i < NUM_CORNERS; i++)
+            const float size = (part == 0) ? 1.f : 0.6f;
+            const float shift = (part == 0) ? 0.f : -0.2f; // Towards the light of the map
+            const float lift = (part == 0) ? 0.f : 0.2f;
+            Ogre::MaterialPtr material = CreateFlatMaterial(fmt::format("MapRttTree-{}-{}", counter, mTreeMaterials.size()), colour * ((part == 0) ? 0.55f : 0.95f));
+            mTreeMaterials.push_back(material);
+            mTrees->estimateVertexCount(crowns.size() * NUM_CORNERS);
+            mTrees->estimateIndexCount(crowns.size() * (NUM_CORNERS - 2) * 3);
+            mTrees->begin(material->getName(), Ogre::RenderOperation::OT_TRIANGLE_LIST, material->getGroup());
+            Ogre::uint32 first = 0;
+            for (TerrainObjectManager::TreeCrown const& crown : crowns)
             {
-                const float angle = Ogre::Math::TWO_PI * i / NUM_CORNERS;
-                mTrees->position(crown.top.x + crown.radius * (std::cos(angle) * size + shift), y,
-                    crown.top.z + crown.radius * (-std::sin(angle) * size + shift));
-                mTrees->normal(Ogre::Vector3::UNIT_Y);
+                const float y = std::min(crown.top.y, mTerrainHeight - 5.f) + lift; // Below the camera
+                for (int i = 0; i < NUM_CORNERS; i++)
+                {
+                    const float angle = Ogre::Math::TWO_PI * i / NUM_CORNERS;
+                    mTrees->position(crown.top.x + crown.radius * (std::cos(angle) * size + shift), y,
+                        crown.top.z + crown.radius * (-std::sin(angle) * size + shift));
+                    mTrees->normal(Ogre::Vector3::UNIT_Y);
+                }
+                for (int i = 2; i < NUM_CORNERS; i++)
+                {
+                    mTrees->triangle(first, first + i - 1, first + i);
+                }
+                first += NUM_CORNERS;
             }
-            for (int i = 2; i < NUM_CORNERS; i++)
-            {
-                mTrees->triangle(first, first + i - 1, first + i);
-            }
-            first += NUM_CORNERS;
+            mTrees->end();
         }
-        mTrees->end();
     }
     mTrees->setCastShadows(false);
     mTrees->setVisible(false); // only while the map is rendered

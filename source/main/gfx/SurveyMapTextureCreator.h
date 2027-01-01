@@ -66,7 +66,7 @@ protected:
 
     // The vegetation is only loaded around the player. On the map, each tree is a disc instead.
     Ogre::ManualObject* mTrees = nullptr;
-    Ogre::MaterialPtr mTreeMaterials[2]; //!< Edge and middle
+    std::vector<Ogre::MaterialPtr> mTreeMaterials; //!< Edge and middle of each kind of tree
 
     std::vector<Ogre::MovableObject*> mHiddenObjects; //!< While the map is rendered: vehicles, characters, particles...
 

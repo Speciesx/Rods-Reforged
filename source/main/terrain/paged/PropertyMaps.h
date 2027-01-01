@@ -19,6 +19,11 @@ Permission is granted to anyone to use this software for any purpose, including 
 namespace Forests
 {
 
+   /// Throws an exception if the format can't be read.
+   /// @param hasAlpha Only of what isn't transparent
+   Ogre::ColourValue GetMeanColour(const Ogre::Image& image, bool hasAlpha);
+
+
    /** \brief Specifies which color channel(s) to extract from an image */
    enum MapChannel
    {

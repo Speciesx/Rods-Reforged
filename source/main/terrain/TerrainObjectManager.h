@@ -152,7 +152,9 @@ public:
     {
         Ogre::Vector3 top;
         float         radius;
+        Ogre::Entity* entity; //!< All trees of a kind have the same
     };
+    static Ogre::ColourValue GetTreeColour(Ogre::Entity* entity); //!< Of its leaves, or of most of it if it has none
     std::vector<TreeCrown> GetTreeCrowns(); //!< Of all trees, for the survey map
 
 protected:

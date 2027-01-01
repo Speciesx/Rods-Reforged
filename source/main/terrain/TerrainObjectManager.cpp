@@ -1993,10 +1993,39 @@ std::vector<TerrainObjectManager::TreeCrown> TerrainObjectManager::GetTreeCrowns
         {
             Ogre::AxisAlignedBox const& box = tree.entity->getMesh()->getBounds();
             const Vector3 half_size = box.getHalfSize() * tree.scale;
-            crowns.push_back({ tree.position + Vector3::UNIT_Y * box.getMaximum().y * tree.scale, 0.5f * (half_size.x + half_size.z) });
+            crowns.push_back({ tree.position + Vector3::UNIT_Y * box.getMaximum().y * tree.scale, 0.5f * (half_size.x + half_size.z), tree.entity });
         }
     }
     return crowns;
+}
+
+Ogre::ColourValue TerrainObjectManager::GetTreeColour(Ogre::Entity* entity)
+{
+    Ogre::ColourValue colour(0.2f, 0.3f, 0.12f); // If there is no texture
+    std::pair<bool, size_t> best(false, 0);
+    for (Ogre::SubEntity* subentity : entity->getSubEntities())
+    {
+        Ogre::MaterialPtr const& material = subentity->getMaterial();
+        if (material == nullptr || material->getNumTechniques() == 0 || material->getTechnique(0)->getNumPasses() == 0)
+            continue;
+        Ogre::Pass const* pass = material->getTechnique(0)->getPass(0);
+        const std::pair<bool, size_t> rank(pass->getAlphaRejectFunction() != Ogre::CMPF_ALWAYS_PASS, subentity->getSubMesh()->indexData->indexCount);
+        if (rank <= best || pass->getNumTextureUnitStates() == 0)
+            continue;
+
+        try
+        {
+            Ogre::Image image;
+            image.load(pass->getTextureUnitState(0)->getTextureName(), material->getGroup());
+            colour = Forests::GetMeanColour(image, /*has_alpha:*/rank.first);
+            best = rank;
+        }
+        catch (Ogre::Exception const& e)
+        {
+            LOG(fmt::format("[RoR|SurveyMap] No colour for tree '{}': {}", entity->getMesh()->getName(), e.getDescription()));
+        }
+    }
+    return colour;
 }
 
 Ogre::Entity* TerrainObjectManager::FetchTreeEntity(std::string const& mesh)

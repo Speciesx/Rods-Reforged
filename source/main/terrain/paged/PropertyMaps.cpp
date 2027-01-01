@@ -119,6 +119,27 @@ static bool DecompressDxt(const Image& src, Image& dst)
 	return true;
 }
 
+ColourValue GetMeanColour(const Image& image, bool hasAlpha)
+{
+	Image raw;
+	if (PixelUtil::isCompressed(image.getFormat()) && !DecompressDxt(image, raw))
+		OGRE_EXCEPT(Exception::ERR_NOT_IMPLEMENTED, "unsupported compressed format " + PixelUtil::getFormatName(image.getFormat()), "GetMeanColour");
+	const Image& source = PixelUtil::isCompressed(image.getFormat()) ? raw : image;
+
+	const uint32 NUM_SAMPLES = 128; // In each direction
+	const uint32 stepX = std::max<uint32>(source.getWidth() / NUM_SAMPLES, 1), stepY = std::max<uint32>(source.getHeight() / NUM_SAMPLES, 1);
+	ColourValue sum(0.f, 0.f, 0.f, 0.f);
+	for (uint32 y = 0; y < source.getHeight(); y += stepY)
+	{
+		for (uint32 x = 0; x < source.getWidth(); x += stepX)
+		{
+			const ColourValue colour = source.getColourAt(x, y, 0);
+			sum += ColourValue(colour.r, colour.g, colour.b, 1.f) * (hasAlpha ? colour.a : 1.f);
+		}
+	}
+	return (sum.a > 0.f) ? ColourValue(sum.r / sum.a, sum.g / sum.a, sum.b / sum.a) : ColourValue::White;
+}
+
 /// Reads the pixels of a map texture into 'dst' (converting the format).
 /// Reads the image file instead of the GPU texture: GPU read-back (blitToMemory) is not reliable on
 /// all render systems (Direct3D11 returns zeros -> no grass / transparent grass).
