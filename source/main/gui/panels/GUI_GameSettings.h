@@ -43,6 +43,8 @@ public:
 
 private:
     void DrawRenderSystemSettings();
+    void DrawResolutionSetting();
+    void ShowRenderMustRestart();
     void DrawGeneralSettings();
     void DrawGameplaySettings();
     void DrawUiSettings();

@@ -371,35 +371,14 @@ bool AppContext::SetUpRendering()
     miscParams["FSAA"] = ropts["FSAA"].currentValue;
     miscParams["vsync"] = ropts["VSync"].currentValue;
     miscParams["gamma"] = ropts["sRGB Gamma Conversion"].currentValue;
-    // Validate rendering resolution
-    Ogre::uint32 width, height;
-    std::istringstream mode (ropts["Video Mode"].currentValue);
-    Ogre::String token;
-    mode >> width;
-    mode >> token; // 'x' as seperator between width and height
-    mode >> height;
-    
-    if(width < 800) width = 800;
-    if(height < 600) height = 600;
-
+    // The resolution is not among the options of OGRE: each render system there has another list, or none
+    Resolution resolution = Resolution::FromString(App::app_resolution->getStr());
+    if (resolution.width <= 0 && !autodetect_resolution)
+    {
+        resolution = Resolution::FromString(ropts["Video Mode"].currentValue); // From older versions
+    }
     if (autodetect_resolution)
     {
-        for (auto& p_mode_str: ropts["Video Mode"].possibleValues)
-        {
-            Ogre::uint32 p_width, p_height;
-            std::istringstream p_mode (p_mode_str);
-            p_mode >> p_width;
-            p_mode >> token; // 'x' as seperator between width and height
-            p_mode >> p_height;
-            if (p_width >= width && p_height >= height)
-            {
-                width = p_width;
-                height = p_height;
-                m_ogre_root->getRenderSystem()->setConfigOption("Video Mode", p_mode_str);
-            }
-        }
-
-        LOG(fmt::format("[RoR|Startup|Rendering] WARNING - invalid 'ogre.cfg', auto-detected resolution {}x{}", width, height));
         m_ogre_root->saveConfig();
     }
 
@@ -408,7 +387,13 @@ bool AppContext::SetUpRendering()
     const bool fullscreen = ropts["Full Screen"].currentValue == "Yes";
     try
     {
-        m_window = std::make_unique<AppWindow>(window_title, width, height, fullscreen, App::diag_allow_window_resize->getBool());
+        if (resolution.width <= 0)
+        {
+            resolution = AppWindow::GetDesktopResolution();
+            LOG(fmt::format("[RoR|Startup|Rendering] No resolution chosen yet, using the one of the desktop: {}", resolution.ToString()));
+        }
+        App::app_resolution->setStr(resolution.ToString());
+        m_window = std::make_unique<AppWindow>(window_title, resolution.width, resolution.height, fullscreen, App::diag_allow_window_resize->getBool());
     }
     catch (std::runtime_error& e)
     {

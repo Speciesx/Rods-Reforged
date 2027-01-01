@@ -301,7 +301,7 @@ int main(int argc, char *argv[])
         Ogre::OverlaySystem* overlay_system = new Ogre::OverlaySystem(); //Overlay init
 
         Ogre::ConfigOptionMap ropts = App::GetAppContext()->GetOgreRoot()->getRenderSystem()->getConfigOptions();
-        int resolution = Ogre::StringConverter::parseInt(Ogre::StringUtil::split(ropts["Video Mode"].currentValue, " x ")[0], 1024);
+        int resolution = Resolution::FromString(App::app_resolution->getStr()).width;
         int fsaa = 2 * (Ogre::StringConverter::parseInt(ropts["FSAA"].currentValue, 0) / 4);
         int res = std::pow(2, std::floor(std::log2(resolution)));
 

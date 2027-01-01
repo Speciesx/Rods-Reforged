@@ -179,7 +179,7 @@ void GameSettings::DrawRenderSystemSettings()
     const auto config_options = ogre_root->getRenderSystem()->getConfigOptions();
     std::set<std::string> filter = {"Allow NVPerfHUD", "Colour Depth", "Fixed Pipeline Enabled",
         "Floating-point mode", "Resource Creation Policy", "VSync Interval", "sRGB Gamma Conversion",
-        "Reversed Z-Buffer" /* gfx_reversed_z */};
+        "Reversed Z-Buffer" /* gfx_reversed_z */, "Video Mode" /* app_resolution */};
     for (auto opt : config_options)
     {
         auto co = opt.second;
@@ -207,21 +207,50 @@ void GameSettings::DrawRenderSystemSettings()
                 if (rs->validateConfigOptions().empty())
                 {
                     ogre_root->saveConfig();
-
-                    // Show the "Must restart game..." box, make the window bigger to accomodate it
-                    if (!m_render_must_restart)
-                    {
-                        m_render_must_restart = true;
-                        m_bump_height = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2;
-                    }
+                    this->ShowRenderMustRestart();
                 }
             }
         }
     }
 
+    this->DrawResolutionSetting();
+
     if (config_options.count("Reversed Z-Buffer") != 0)
     {
         DrawGCheckbox(App::gfx_reversed_z, _LC("GameSettings", "Exact depth at any distance, against flickering surfaces (Reversed Z)"));
+    }
+}
+
+void GameSettings::DrawResolutionSetting()
+{
+    const std::string current = App::app_resolution->getStr();
+    if (ImGui::BeginCombo(_LC("GameSettings", "Resolution"), current.c_str()))
+    {
+        for (Resolution const& resolution : App::GetAppContext()->GetWindow()->GetResolutions())
+        {
+            const std::string text = resolution.ToString();
+            const bool is_current = (text == current);
+            if (ImGui::Selectable(text.c_str(), is_current) && !is_current)
+            {
+                App::app_resolution->setStr(text);
+                this->ShowRenderMustRestart();
+            }
+            if (is_current)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+}
+
+void GameSettings::ShowRenderMustRestart()
+{
+    // Make the window bigger to accomodate the "Must restart game..." box
+    if (!m_render_must_restart)
+    {
+        m_render_must_restart = true;
+        m_bump_height = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2;
     }
 }
 

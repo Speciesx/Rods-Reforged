@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 struct SDL_Window;
 union SDL_Event;
@@ -46,6 +47,17 @@ protected:
     ~WindowListener() = default;
 };
 
+/// In pixels
+struct Resolution
+{
+    int width = 0;
+    int height = 0;
+
+    bool operator==(Resolution const& other) const { return width == other.width && height == other.height; }
+    std::string ToString() const; //!< "1920 x 1080"
+    static Resolution FromString(std::string const& text); //!< 0 x 0 if it isn't one. Ignores what follows, for example the colour depth.
+};
+
 /// All sizes are real pixels, also if Windows scales the desktop.
 class AppWindow
 {
@@ -56,6 +68,11 @@ public:
     ~AppWindow();
     AppWindow(AppWindow const&) = delete;
     AppWindow& operator=(AppWindow const&) = delete;
+
+    /// Of the main display. Also works before there is a window.
+    /// @throws std::runtime_error
+    static Resolution GetDesktopResolution();
+    std::vector<Resolution> GetResolutions() const; //!< Which the display of the window can show, largest first
 
     void        SetListener(WindowListener* listener) { m_listener = listener; }
     void        HandleEvent(SDL_Event const& event);
@@ -69,6 +86,7 @@ public:
     SDL_Window* GetSdlWindow() const { return m_window; }
 
 private:
+    static void InitVideo();
     void        FitToDesktop();
 
     SDL_Window*     m_window = nullptr;

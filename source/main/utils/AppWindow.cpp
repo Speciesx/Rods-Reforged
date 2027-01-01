@@ -26,14 +26,47 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <cmath>
+#include <sstream>
 #include <stdexcept>
 
 using namespace RoR;
 
-AppWindow::AppWindow(std::string const& title, int width, int height, bool is_fullscreen, bool is_resizable):
-    m_width(width),
-    m_height(height)
+namespace {
+
+const Resolution SMALLEST_RESOLUTION = { 800, 600 }; // The menus need that much
+
+Resolution ToPixels(SDL_DisplayMode const& mode)
 {
+    return { static_cast<int>(std::lround(mode.w * mode.pixel_density)), static_cast<int>(std::lround(mode.h * mode.pixel_density)) };
+}
+
+} // namespace
+
+std::string Resolution::ToString() const
+{
+    return fmt::format("{} x {}", width, height);
+}
+
+Resolution Resolution::FromString(std::string const& text)
+{
+    std::istringstream stream(text);
+    Resolution result;
+    char separator = 0;
+    if (stream >> result.width >> separator >> result.height && separator == 'x')
+    {
+        return result;
+    }
+    return Resolution();
+}
+
+void AppWindow::InitVideo()
+{
+    if (SDL_WasInit(SDL_INIT_VIDEO) != 0)
+    {
+        return;
+    }
+
     SDL_SetMainReady();
 #ifdef _WIN32
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "101"); // See 'ror.rc'
@@ -49,11 +82,43 @@ AppWindow::AppWindow(std::string const& title, int width, int height, bool is_fu
     const int version = SDL_GetVersion();
     LOG(fmt::format("[RoR|Window] SDL {}.{}.{}, video driver '{}'",
         SDL_VERSIONNUM_MAJOR(version), SDL_VERSIONNUM_MINOR(version), SDL_VERSIONNUM_MICRO(version), SDL_GetCurrentVideoDriver()));
+}
+
+Resolution AppWindow::GetDesktopResolution()
+{
+    AppWindow::InitVideo();
+    SDL_DisplayMode const* desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    return desktop != nullptr ? ToPixels(*desktop) : SMALLEST_RESOLUTION;
+}
+
+std::vector<Resolution> AppWindow::GetResolutions() const
+{
+    std::vector<Resolution> result;
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(m_window), &count); // Largest first
+    for (int i = 0; i < count; i++)
+    {
+        const Resolution resolution = ToPixels(*modes[i]);
+        if (resolution.width >= SMALLEST_RESOLUTION.width && resolution.height >= SMALLEST_RESOLUTION.height
+            && std::find(result.begin(), result.end(), resolution) == result.end()) // Comes again for each refresh rate
+        {
+            result.push_back(resolution);
+        }
+    }
+    SDL_free(modes);
+    return result;
+}
+
+AppWindow::AppWindow(std::string const& title, int width, int height, bool is_fullscreen, bool is_resizable):
+    m_width(std::max(width, SMALLEST_RESOLUTION.width)),
+    m_height(std::max(height, SMALLEST_RESOLUTION.height))
+{
+    AppWindow::InitVideo();
 
     // OGRE draws into it on its own, whichever render system
     SDL_WindowFlags flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (is_resizable) { flags |= SDL_WINDOW_RESIZABLE; }
-    m_window = SDL_CreateWindow(title.c_str(), width, height, flags);
+    m_window = SDL_CreateWindow(title.c_str(), m_width, m_height, flags);
     if (m_window == nullptr)
     {
         throw std::runtime_error(fmt::format("SDL_CreateWindow() failed: {}", SDL_GetError()));

@@ -647,6 +647,7 @@ extern CVar* app_async_physics;
 extern CVar* app_num_workers;
 extern CVar* app_screenshot_format;
 extern CVar* app_rendersys_override;
+extern CVar* app_resolution;              //!< Of the window, "1920 x 1080"
 extern CVar* app_extra_mod_path;
 extern CVar* app_force_cache_purge;
 extern CVar* app_force_cache_update;
