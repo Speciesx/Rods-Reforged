@@ -38,6 +38,9 @@ OGRE_UNIFORMS_BEGIN
     uniform mat4 shadowMatrix[PSSM_NUM_SPLITS];
     uniform vec4 shadowSplits;
     uniform vec4 invShadowMapSize;
+#ifdef GRASS
+    uniform float grassHeight;
+#endif
 #endif
 OGRE_UNIFORMS_END
 
@@ -204,7 +207,14 @@ MAIN_DECLARATION
 #endif
     if (needsShadow)
     {
+#ifdef GRASS
+        // Looked up above the grass, towards the sun: it lets much light through. With full shadows on each other, the
+        // blades nearby would be much darker than those which are too far away for it.
+        vec3 shadowPosition = oPosition.xyz + lightPosition[0].xyz * (grassHeight / max(lightPosition[0].y, 0.25));
+        sunFactor = pagedShadow(shadowPosition, oPosition.w);
+#else
         sunFactor = pagedShadow(oPosition.xyz, oPosition.w);
+#endif
 #ifdef CROWN
         sunFactor = max(sunFactor - (1.0 - CROWN_LIGHT) * smoothstep(0.8, 1.0, oPosition.w / shadowSplits.w), 0.0); // See SGX_FadeOutShadow()
 #endif

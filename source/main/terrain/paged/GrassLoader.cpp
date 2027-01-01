@@ -43,6 +43,8 @@ Permission is granted to anyone to use this software for any purpose, including 
 #include "PropertyMaps.h"
 #include "RandomTable.h"
 
+#include <fmt/format.h>
+
 #include <algorithm> //for copy
 #include <cmath>
 #include <limits> //for numeric_limits
@@ -163,19 +165,22 @@ void GrassLoader::frameUpdate()
 
 		layer->_updateShaders();
 
-		GpuProgramParametersSharedPtr params = layer->material->getTechnique(0)->getPass(0)->getVertexProgramParameters();
 		if (layer->animate){
 			//Increment animation frame
 			layer->waveCount += ellapsed * (layer->animSpeed * Math::PI);
 			if (layer->waveCount > Math::PI*2) layer->waveCount -= Math::PI*2;
 
-			//Set vertex shader parameters
-			params->setNamedConstant("time", layer->waveCount);
-			params->setNamedConstant("frequency", layer->animFreq);
-
-			Vector3 direction = windDir * layer->animMag;
-			params->setNamedConstant("direction", Vector4(direction.x, direction.y, direction.z, 0));
-
+			//Set vertex shader parameters. The shadows move with the grass.
+			const Vector3 direction = windDir * layer->animMag;
+			for (MaterialPtr const& material : { layer->material, layer->shadowMaterial })
+			{
+				if (!material)
+					continue;
+				GpuProgramParametersSharedPtr params = material->getTechnique(0)->getPass(0)->getVertexProgramParameters();
+				params->setNamedConstant("time", layer->waveCount);
+				params->setNamedConstant("frequency", layer->animFreq);
+				params->setNamedConstant("direction", Vector4(direction.x, direction.y, direction.z, 0));
+			}
 		}
 	}
 }
@@ -208,7 +213,11 @@ void GrassLoader::loadPage(PageInfo &page)
 			//Add the mesh to PagedGeometry
 			Entity *entity = geom->getCamera()->getSceneManager()->createEntity(getUniqueID(), mesh->getName());
 			entity->setRenderQueueGroup(renderQueue);
-			entity->setCastShadows(false);
+			entity->setCastShadows(grass.layer->shadowMaterial != nullptr);
+			if (grass.layer->shadowMaterial)
+			{
+				PagedShadows::LimitCaster(entity, grass.layer->shadowRange);
+			}
 			entity->setVisibilityFlags(RoR::DEPTHMAP_VEGETATION); // alpha cards must not end up as solid quads in the Hydrax depth map
 			addEntity(entity, page.centerPoint, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
 
@@ -1195,7 +1204,7 @@ void GrassLayer::_updateShaders()
 			const String vsName = tmpName.str();
 
 			//Generate a string ID that identifies the material combined with the vertex shader
-			const String matName = material->getName() + "_" + (lighting ? PagedShadows::GetSignature() : "") + vsName;
+			const String matName = material->getName() + "_" + (lighting ? PagedShadows::GetSignature() : "") + fmt::format("{:.2f}_", maxHeight) + vsName;
 
 			//Check if the desired material already exists (if not, create it)
 			MaterialPtr tmpMat = MaterialManager::getSingleton().getByName(matName);
@@ -1499,7 +1508,7 @@ void GrassLayer::_updateShaders()
 				String fragmentDefines = "ALPHA_TEST,";
 				if (lighting)
 				{
-					fragmentDefines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines();
+					fragmentDefines += "LIGHTING,GRASS," + PagedLighting::Defines() + PagedShadows::Defines();
 				}
 				if (!unifiedLanguage.empty() && !PagedD3D11::ApplyUnifiedFragmentProgram(pass, fragmentDefines))
 				{
@@ -1508,6 +1517,10 @@ void GrassLayer::_updateShaders()
 				if (lighting)
 				{
 					PagedShadows::SetupReceiver(pass);
+					if (pass->getFragmentProgramParameters()->_findNamedConstantDefinition("grassHeight") != nullptr)
+					{
+						pass->getFragmentProgramParameters()->setNamedConstant("grassHeight", static_cast<float>(maxHeight));
+					}
 				}
 
 				GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();
@@ -1538,12 +1551,72 @@ void GrassLayer::_updateShaders()
 			//Now the material (tmpMat) has either been found or just created (depending on whether or not it was already
 			//created). The appropriate vertex shader should be applied and the material is ready for use.
 
+			_updateShadowMaterial(*tmpMat, fadeRange);
+
 			//Apply the new material
 			material = tmpMat;
 		}
 	}
 }
 
+
+/// Same shape as the grass, but lower and lower towards the end of its range: the shadows don't end at a line
+void GrassLayer::_updateShadowMaterial(Material &grassMaterial, float fadeRange)
+{
+	shadowMaterial.reset();
+	shadowRange = lighting ? std::min(PagedShadows::GetSmallCasterRange(maxHeight), fadeRange) : 0.f;
+	if (shadowRange <= 0.f)
+		return;
+
+	const String name = fmt::format("{}|{:.2f}|{:.2f}/ShadowCaster", grassMaterial.getName(), shadowRange, maxHeight);
+	MaterialPtr caster = MaterialManager::getSingleton().getByName(name, grassMaterial.getGroup());
+	if (!caster)
+	{
+		const String defines = String(animate ? "ANIMATE," : "") + (renderTechnique == GRASSTECH_SPRITE ? "GRASSTECH_SPRITE," : "") + "FADETECH_GROW,SHADOW_CASTER,";
+		const HighLevelGpuProgramPtr vertexShader = PagedD3D11::GetUnifiedProgram("GrassShadowVS_" + defines, "Grass_vp.glsl", defines, GPT_VERTEX_PROGRAM);
+		if (!vertexShader)
+			return;
+
+		const Pass *source = grassMaterial.getTechnique(0)->getPass(0);
+		if (source->getNumTextureUnitStates() == 0)
+			return;
+
+		caster = MaterialManager::getSingleton().create(name, grassMaterial.getGroup());
+		caster->setReceiveShadows(false);
+		Pass *pass = caster->getTechnique(0)->getPass(0);
+		pass->setLightingEnabled(false);
+		if (source->getAlphaRejectFunction() != CMPF_ALWAYS_PASS)
+			pass->setAlphaRejectSettings(source->getAlphaRejectFunction(), source->getAlphaRejectValue());
+		else
+			pass->setAlphaRejectSettings(CMPF_GREATER_EQUAL, 128); //See-through grass
+		pass->setCullingMode(source->getCullingMode());
+		pass->setManualCullingMode(source->getManualCullingMode());
+		//No depth bias: grass has no shadows from itself, and it would push the shadows away from the blades
+		pass->addTextureUnitState(OGRE_NEW TextureUnitState(pass, *source->getTextureUnitState(0)));
+		pass->setVertexProgram(vertexShader->getName());
+		if (!PagedD3D11::ApplyUnifiedFragmentProgram(pass, "ALPHA_TEST,"))
+		{
+			MaterialManager::getSingleton().remove(caster);
+			return;
+		}
+
+		GpuProgramParametersSharedPtr params = pass->getVertexProgramParameters();
+		params->setIgnoreMissingParams(true);
+		params->setNamedAutoConstant("worldViewProj", GpuProgramParameters::ACT_WORLDVIEWPROJ_MATRIX);
+		params->setNamedAutoConstant("camPos", GpuProgramParameters::ACT_LOD_CAMERA_POSITION_OBJECT_SPACE); //The viewer, not the light
+		if (renderTechnique == GRASSTECH_SPRITE)
+			params->setNamedAutoConstant("lightPos", GpuProgramParameters::ACT_CAMERA_POSITION_OBJECT_SPACE);
+		params->setNamedConstant("fadeRange", shadowRange);
+		params->setNamedConstant("grassHeight", maxHeight * 1.05f);
+		caster->load();
+	}
+	shadowMaterial = caster;
+	for (Technique *technique : grassMaterial.getTechniques())
+	{
+		technique->setShadowCasterMaterial(shadowMaterial);
+	}
+	PagedShadows::SetupCaster(grassMaterial);
+}
 
 unsigned long GrassPage::GUID = 0;
 
@@ -1564,7 +1637,6 @@ void GrassPage::addEntity(Entity *entity, const Vector3 &position, const Quatern
 	node->setPosition(position);
 	nodeList.push_back(node);
 
-	entity->setCastShadows(false);
 	node->attachObject(entity);
 }
 

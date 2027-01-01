@@ -401,6 +401,18 @@ Ogre::Vector3 StableCSMShadowCameraSetup::SnapShadowDirection(const Ogre::Vector
     return Ogre::Vector3(std::cos(elevation) * std::cos(azimuth), std::sin(elevation), std::cos(elevation) * std::sin(azimuth));
 }
 
+float StableCSMShadowCameraSetup::GetCascadeStart(const Ogre::Camera* shadow_camera) const
+{
+    for (size_t i = 0; i < m_cascades.size(); i++)
+    {
+        if (m_cascades[i].shadow_camera == shadow_camera)
+        {
+            return this->getSplitPoints()[i];
+        }
+    }
+    return 0.f;
+}
+
 void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const Camera* cam, const Viewport* vp,
                                                  const Light* light, Camera* texCam, size_t iteration) const
 {
@@ -442,6 +454,7 @@ void StableCSMShadowCameraSetup::getShadowCamera(const SceneManager* sm, const C
         m_cascades.resize(iteration + 1);
     }
     Cascade& cascade = m_cascades[iteration];
+    cascade.shadow_camera = texCam;
     const unsigned long frame = Root::getSingleton().getNextFrameNumber();
     const bool isKept = isDistant && cascade.view == cam && cascade.radius == radius
         && frame - cascade.frame < TURNS && (frame + iteration) % TURNS != 0

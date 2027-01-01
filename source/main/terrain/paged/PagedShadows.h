@@ -38,6 +38,13 @@ Ogre::String GetSignature();
 /// Texture units and constants of a pass which has Default_fp.glsl with `Defines()`.
 void SetupReceiver(Ogre::Pass* pass);
 
+/// How far from the viewer something as low as grass is worth its shadow [m]. It gets lower and vanishes there.
+/// 0 if there are no shadows.
+float GetSmallCasterRange(float height);
+
+/// Draws it only into the shadow maps, and only on those pages, which are nearer than `range`.
+void LimitCaster(Ogre::MovableObject* object, float range);
+
 /// Same casters as all other materials, see `RTSSManager::SetupShadowCaster()`.
 void SetupCaster(Ogre::Material& material);
 

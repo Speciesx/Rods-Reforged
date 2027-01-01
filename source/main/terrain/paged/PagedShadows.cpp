@@ -106,6 +106,46 @@ void PagedShadows::SetupReceiver(Ogre::Pass* pass)
     params->setNamedAutoConstant("invShadowMapSize", GpuProgramParameters::ACT_INVERSE_TEXTURE_SIZE, 1);
 }
 
+float PagedShadows::GetSmallCasterRange(float height)
+{
+    RoR::RTSSManager* shadows = GetShadows();
+    if (shadows == nullptr)
+    {
+        return 0.f;
+    }
+    const float HEIGHTS = 60.f; // Farther away, the shadow is only a few pixels long
+    const float NEAREST = 25.f;
+    return std::min(std::max(HEIGHTS * height, NEAREST), static_cast<float>(shadows->pssmSetup->getSplitPoints().back()));
+}
+
+namespace {
+
+class CasterLimit: public Ogre::MovableObject::Listener
+{
+public:
+    bool objectRendering(const Ogre::MovableObject* object, const Ogre::Camera* camera) override
+    {
+        const Ogre::Camera* viewer = camera->getLodCamera();
+        if (viewer == camera) // Not a shadow map
+        {
+            return true;
+        }
+        const float range = Ogre::any_cast<float>(object->getUserObjectBindings().getUserAny());
+        RoR::RTSSManager* shadows = GetShadows();
+        return shadows != nullptr && shadows->pssmSetup->GetCascadeStart(camera) < range
+            && object->getWorldBoundingBox(true).distance(viewer->getDerivedPosition()) < range;
+    }
+};
+
+} // namespace
+
+void PagedShadows::LimitCaster(Ogre::MovableObject* object, float range)
+{
+    static CasterLimit limit;
+    object->getUserObjectBindings().setUserAny(Ogre::Any(range));
+    object->setListener(&limit);
+}
+
 void PagedShadows::SetupCaster(Ogre::Material& material)
 {
     if (GetShadows() != nullptr)

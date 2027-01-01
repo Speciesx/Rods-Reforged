@@ -16,6 +16,9 @@ uniform float grassHeight;
 uniform mat4 worldViewProj;
 uniform vec4 camPos; // vec4: D3D11 would pack the next float into .w, which OGRE overwrites
 uniform float fadeRange;
+#if defined(GRASSTECH_SPRITE) && defined(SHADOW_CASTER)
+uniform vec4 lightPos;
+#endif
 OGRE_UNIFORMS_END
 
 MAIN_PARAMETERS
@@ -55,8 +58,13 @@ MAIN_DECLARATION
 #endif
 
 #ifdef GRASSTECH_SPRITE
+#ifdef SHADOW_CASTER
+    //Face the light: seen from the side, they would have no shadow
+    vec3 dirVec = position.xyz - lightPos.xyz;
+#else
     //Face the camera
     vec3 dirVec = position.xyz - camPos.xyz;
+#endif
     vec3 p = normalize(cross(vec3(0.0,1.0,0.0), dirVec));
     position += vec4(p.x * normal.x, normal.y, p.z * normal.x, 0.0);
 #endif

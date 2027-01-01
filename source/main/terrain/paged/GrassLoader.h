@@ -536,6 +536,7 @@ private:
 
 	//Updates the vertex shader used by this layer based on the animate enable status
 	void _updateShaders();
+	void _updateShadowMaterial(Ogre::Material &grassMaterial, float fadeRange);
 
 	//Used by GrassLoader::loadPage() - populates an array with a uniform distribution of grass
 	//Returns the final number of grasses, which will always be <= grassCount
@@ -557,6 +558,8 @@ private:
 
 	//Grass material/shape properties
 	Ogre::MaterialPtr material;
+	Ogre::MaterialPtr shadowMaterial; //!< Draws the grass into the shadow maps; null if it throws no shadows
+	float shadowRange = 0.f; //!< From the viewer
    Ogre::Real density;
 	Ogre::Real minWidth, maxWidth;
 	Ogre::Real minHeight, maxHeight;

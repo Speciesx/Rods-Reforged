@@ -47,6 +47,9 @@ public:
     void getShadowCamera(const Ogre::SceneManager* sm, const Ogre::Camera* cam, const Ogre::Viewport* vp,
                          const Ogre::Light* light, Ogre::Camera* texCam, size_t iteration) const override;
 
+    /// Distance from the viewer where the slice of this shadow camera starts
+    float GetCascadeStart(const Ogre::Camera* shadow_camera) const;
+
     /// The light direction on a fine angular grid, so the shadow maps don't shimmer while the sun moves
     static Ogre::Vector3 SnapShadowDirection(const Ogre::Vector3& light_dir);
 
@@ -61,6 +64,7 @@ private:
     struct Cascade //!< As it was drawn
     {
         const Ogre::Camera* view = nullptr;
+        const Ogre::Camera* shadow_camera = nullptr;
         unsigned long       frame = 0;
         Ogre::Real          radius = 0.f;
         Ogre::Vector3       center = Ogre::Vector3::ZERO;
@@ -105,7 +109,7 @@ public:
 
     static const char* const ALPHA_CASTER_SUFFIX; //!< Names of casters with alpha test end with it
 
-    Ogre::PSSMShadowCameraSetup* pssmSetup = nullptr;
+    StableCSMShadowCameraSetup* pssmSetup = nullptr;
     Ogre::String shadow_filter = "pcf4"; //!< PCF filter of the shadow quality preset, for all receivers incl. terrain
 
 private:
