@@ -2429,6 +2429,14 @@ void RoR::GfxActor::UpdateExhausts()
         GfxScene::SetEmitterEnabled(exhaust.smoker->getEmitter(0), active);
         if (active) // `setTimeToLive()` assert()s that argument is not negative.
         {
+            // There must be room for all which live at the same time under full load, or nothing comes out until the first ones are gone
+            const float LONGEST_TIME_TO_LIVE = (0.02f + 0.06f) / 0.04f;
+            const size_t quota = static_cast<size_t>(std::ceil(exhaust.smoker->getEmitter(0)->getEmissionRate() * LONGEST_TIME_TO_LIVE));
+            if (exhaust.smoker->getParticleQuota() < quota)
+            {
+                exhaust.smoker->setParticleQuota(quota);
+            }
+
             exhaust.smoker->getEmitter(0)->setDirection(dir);
             exhaust.smoker->getEmitter(0)->setColour(Ogre::ColourValue(0.0, 0.0, 0.0, 0.02 + m_simbuf.simbuf_engine_smoke * 0.06));
             exhaust.smoker->getEmitter(0)->setTimeToLive((0.02 + m_simbuf.simbuf_engine_smoke * 0.06) / 0.04);
