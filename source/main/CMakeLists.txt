@@ -252,6 +252,7 @@ set(SOURCE_FILES
         terrain/RiverShape.{h,cpp}
         terrain/ShoreLine.{h,cpp}
         terrain/RoadFootprint.{h,cpp}
+        terrain/RoadLanes.{h,cpp}
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}
         terrain/TerrainHeightBlocks.{h,cpp}

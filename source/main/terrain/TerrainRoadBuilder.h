@@ -73,6 +73,8 @@ public:
 
         RoadType type = RoadType::ROAD_FLAT;
         bool     pillars = true;          //!< Bridges and monorails
+        int      lanes = 2;               //!< Or 4
+        float    lane_transition = ProceduralObject::DEFAULT_LANE_TRANSITION; //!< Where roads with two and four lanes meet
         float    width = 10.f;
         float    border_width = 1.4f;
         float    border_height = 0.2f;
@@ -132,6 +134,8 @@ public:
     void DeleteRoad();
     void DeleteEndPoint(); //!< Where the road is being built
     void DeleteSelectedPiece(); //!< In the middle this leaves two roads. Where a turnout was, the track is closed again
+    void SetLanes(int lanes); //!< Of the settings, with the usual width
+    bool HasLaneTransition() const; //!< Has the current road two lanes and four?
     void ApplySettings(); //!< What was changed since the last time is applied to all points of the current road
     void SelectPieceAt(ProceduralObjectPtr road, Ogre::Vector3 const& position); //!< It must fit the mode
     bool HasSharpBends() const; //!< The current road was made with the old smoothing or without any
@@ -209,6 +213,7 @@ private:
         int                          smoothing = 0;
         bool                         collision = true;
         float                        ramp_slope = 0.f;
+        float                        lane_transition = ProceduralObject::DEFAULT_LANE_TRANSITION;
         unsigned int                 fork_markings = FORK_ALL_MARKINGS;
         std::array<ProceduralRamp, 2> ramps;
     };

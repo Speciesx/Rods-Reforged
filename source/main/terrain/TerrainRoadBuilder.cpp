@@ -24,6 +24,7 @@
 #include "GameContext.h"
 #include "LevelCrossing.h"
 #include "ProceduralRoad.h"
+#include "RoadLanes.h"
 #include "RailPath.h"
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
@@ -44,7 +45,7 @@ static const float END_PICK_PIXELS = 14.f;
 static const float POINT_PICK_PIXELS = 10.f;
 static const float DRAG_PIXELS = 5.f;     //!< Less is just a click
 static const float HANDLE_RANGE = 800.f;  //!< Of the other roads
-static const int   MAX_BLOCKS = 850;      //!< See `ProceduralRoad::MAX_VERTEX`, with bridges and pillars
+static const int   MAX_BLOCKS = 850;      //!< See `ProceduralRoad::MAX_VERTEX`, with bridges and pillars; of roads with two lanes
 static const float ROAD_HEIGHT = 0.2f;  //!< Surface above the ground
 static const float BED_DEPTH = 0.25f;    //!< Of the ground under it; deeper than the border, so that this isn't half covered
 static const float RAMP_END_DEPTH = 0.05f; //!< Of the surface, in the ground
@@ -105,12 +106,21 @@ struct TerrainRoadBuilder::FittedGroundCommand: public TerrainEditCommand
     FittedGround  before, after; //!< Only what differs
 };
 
+/// Those with four lanes need twice as much
+static int CountBlocks(ProceduralObjectPtr const& road)
+{
+    int count = 0;
+    for (ProceduralBlock const& block : ProceduralManager::ComputeBlocks(road)) { count += (block.lane_line > 0.f) ? 2 : 1; }
+    return count;
+}
+
 TerrainRoadBuilder::RoadState TerrainRoadBuilder::CopyState(ProceduralObjectPtr const& road)
 {
     RoadState state;
     state.smoothing = road->smoothing_num_splits;
     state.collision = road->collision_enabled;
     state.ramp_slope = road->ramp_slope;
+    state.lane_transition = road->lane_transition;
     state.fork_markings = road->fork_markings;
     state.ramps = road->ramps;
     for (ProceduralPointPtr const& point : road->points)
@@ -125,6 +135,7 @@ void TerrainRoadBuilder::SetState(ProceduralObjectPtr road, RoadState const& sta
     road->smoothing_num_splits = state.smoothing;
     road->collision_enabled = state.collision;
     road->ramp_slope = state.ramp_slope;
+    road->lane_transition = state.lane_transition;
     road->fork_markings = state.fork_markings;
     road->ramps = state.ramps;
     road->points.clear();
@@ -1136,7 +1147,7 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
         m_preview.snaps = true;
         m_preview.slope = GetSlopes(ring)[m_builds_at_front ? 1 : last];
         m_preview.is_too_steep = this->IsTooSteep(ring, GetSteepestSlope(m_road));
-        m_preview.is_possible = !m_preview.is_too_steep && ProceduralManager::ComputeBlocks(ring).size() < MAX_BLOCKS;
+        m_preview.is_possible = !m_preview.is_too_steep && CountBlocks(ring) < MAX_BLOCKS;
         return;
     }
 
@@ -1185,7 +1196,7 @@ void TerrainRoadBuilder::UpdatePreview(TerrainEditorInput const& input)
     m_preview.slope = GetSlopes(road)[m_snap_target.road ? changed.last : (m_builds_at_front ? 1 : changed.last)];
     m_preview.is_too_steep = this->IsTooSteep(road, old_slope);
     m_preview.is_possible = CountTightCurves(road) <= old_tight_curves && !m_preview.is_too_steep
-        && ProceduralManager::ComputeBlocks(m_road).size() < MAX_BLOCKS;
+        && CountBlocks(m_road) < MAX_BLOCKS;
     if (m_junction_target.main)
     {
         m_preview.snaps = true;
@@ -1226,6 +1237,7 @@ ProceduralObjectPtr TerrainRoadBuilder::MakeNewRoad() const
     ProceduralObjectPtr road(new ProceduralObject());
     road->collision_enabled = settings.collision;
     road->ramp_slope = settings.GetRampSlope();
+    road->lane_transition = settings.lane_transition;
     road->fork_markings = settings.fork_markings;
     return road;
 }
@@ -1569,6 +1581,8 @@ void TerrainRoadBuilder::SelectRoad(ProceduralObjectPtr road, int point)
     if (settings.auto_bridges) { settings.bridge_height = source->bridge_height; }
     settings.collision = road->collision_enabled;
     settings.fork_markings = road->fork_markings;
+    settings.lanes = source->lanes;
+    settings.lane_transition = road->lane_transition;
     settings.has_ramps = road->ramp_slope > 0.f;
     if (settings.has_ramps) { settings.ramp_slope = road->ramp_slope; }
     if (source->width > 0.f) // May be left out for the automatic type
@@ -1628,6 +1642,7 @@ void TerrainRoadBuilder::AddPoint(ProceduralObjectPtr road, bool at_front, Vecto
 {
     ProceduralPointPtr point(new ProceduralPoint());
     point->position = position;
+    point->lanes = settings.lanes;
     point->width = settings.width;
     point->bwidth = settings.border_width;
     point->bheight = settings.border_height;
@@ -1660,6 +1675,7 @@ void TerrainRoadBuilder::CloseRing(ProceduralObjectPtr road, bool at_front) cons
     this->RoundCorner(*other_end.GetRef());
     this->AddPoint(road, at_front, other_end->position);
     ProceduralPointPtr added = at_front ? road->points.front() : road->points.back();
+    added->lanes = other_end->lanes;
     added->width = other_end->width;
     added->bwidth = other_end->bwidth;
     added->bheight = other_end->bheight;
@@ -1820,6 +1836,16 @@ void TerrainRoadBuilder::InsertPoint(Handle const& piece, Vector3 const& cursor)
     point->width = Ogre::Math::lerp(a.width, b.width, progress);
     point->bwidth = Ogre::Math::lerp(a.bwidth, b.bwidth, progress);
     point->bheight = Ogre::Math::lerp(a.bheight, b.bheight, progress);
+    if (a.lanes != b.lanes) // The road gets wider before the new point if there's room, else after it
+    {
+        ProceduralPoint const& two = (a.lanes == 2) ? a : b;
+        ProceduralPoint const& four = (a.lanes == 2) ? b : a;
+        ProceduralPoint const& same = (two.position.distance(position) >= m_road->lane_transition) ? four : two;
+        point->lanes = same.lanes;
+        point->width = same.width;
+        point->bwidth = same.bwidth;
+        point->bheight = same.bheight;
+    }
     point->comments.clear();
     this->RoundCorner(*point.GetRef());
     m_road->points.insert(m_road->points.begin() + piece.point, point);
@@ -1955,6 +1981,17 @@ void TerrainRoadBuilder::FinishRoad()
     m_selected_object = TerrainEditorObjectPtr();
 }
 
+void TerrainRoadBuilder::SetLanes(int lanes)
+{
+    settings.lanes = lanes;
+    settings.width = (lanes == 4) ? RoadLanes::WIDTH_OF_FOUR : RoadLanes::WIDTH_OF_TWO;
+}
+
+bool TerrainRoadBuilder::HasLaneTransition() const
+{
+    return m_road && std::any_of(m_road->points.begin(), m_road->points.end(), [this](ProceduralPointPtr const& point) { return point->lanes != m_road->points[0]->lanes; });
+}
+
 void TerrainRoadBuilder::ApplySettings()
 {
     this->EndStroke();
@@ -1969,6 +2006,9 @@ void TerrainRoadBuilder::ApplySettings()
     const bool had_sharp_bends = this->HasSharpBends();
     m_road->collision_enabled = settings.collision;
     m_road->fork_markings = settings.fork_markings;
+    const bool has_new_transition = m_road->lane_transition != settings.lane_transition && this->HasLaneTransition();
+    m_road->lane_transition = settings.lane_transition;
+    const bool has_new_lanes = settings.lanes != old_settings.lanes;
     const bool has_new_ramps = std::abs(m_road->ramp_slope - settings.GetRampSlope()) > 0.0005f;
     if (has_new_ramps)
     {
@@ -1986,8 +2026,10 @@ void TerrainRoadBuilder::ApplySettings()
         {
             this->ApplyType(*point.GetRef());
         }
-        if (settings.width != old_settings.width || point->width <= 0.f)
+        // Where a road has both, the width is that of the kind which is shown
+        if (has_new_lanes || (settings.width != old_settings.width && point->lanes == settings.lanes) || point->width <= 0.f)
         {
+            if (has_new_lanes) { point->lanes = settings.lanes; }
             point->width = settings.width;
             point->bwidth = settings.border_width;
             point->bheight = settings.border_height;
@@ -2003,7 +2045,7 @@ void TerrainRoadBuilder::ApplySettings()
         settings = m_applied_settings = old_settings;
         return;
     }
-    this->Commit(m_road, before, has_new_ramps ? PointRange{ 0, m_road->getNumPoints() - 1 } : PointRange{ 0, -1 });
+    this->Commit(m_road, before, (has_new_ramps || has_new_transition) ? PointRange{ 0, m_road->getNumPoints() - 1 } : PointRange{ 0, -1 });
 }
 
 bool TerrainRoadBuilder::HasSharpBends() const
@@ -2034,7 +2076,7 @@ bool TerrainRoadBuilder::CanMerge(ProceduralObjectPtr const& a, ProceduralObject
         && a->custom_groundmodel == b->custom_groundmodel
         && a->collision_enabled == b->collision_enabled
         && a->smoothing_num_splits == b->smoothing_num_splits
-        && ProceduralManager::ComputeBlocks(a).size() + ProceduralManager::ComputeBlocks(b).size() < MAX_BLOCKS;
+        && CountBlocks(a) + CountBlocks(b) < MAX_BLOCKS;
 }
 
 TerrainRoadBuilder::Joined TerrainRoadBuilder::Join(RoadState const& road, bool at_front, RoadState const& other, bool other_at_front, bool is_same_point) const
@@ -2048,8 +2090,17 @@ TerrainRoadBuilder::Joined TerrainRoadBuilder::Join(RoadState const& road, bool 
     joined.state = first;
     joined.state.ramp_slope = road.ramp_slope;
     joined.state.fork_markings = road.fork_markings;
+    joined.state.lane_transition = road.lane_transition;
     joined.state.ramps = { first.ramps[0], second.ramps[1] };
     joined.joint = static_cast<int>(first.points.size()) - 1;
+    if (is_same_point && first.points.back().lanes > second.points.front().lanes) // It gets wider behind the point with two lanes
+    {
+        ProceduralPoint& joint = joined.state.points[joined.joint];
+        joint.lanes = second.points.front().lanes;
+        joint.width = second.points.front().width;
+        joint.bwidth = second.points.front().bwidth;
+        joint.bheight = second.points.front().bheight;
+    }
     joined.state.points.insert(joined.state.points.end(), second.points.begin() + (is_same_point ? 1 : 0), second.points.end());
     this->RoundCorner(joined.state.points[joined.joint]);
     if (!is_same_point)
@@ -2119,7 +2170,7 @@ void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& befor
     {
         auto is_same = [](ProceduralPoint const& a, ProceduralPoint const& b)
         {
-            return a.position == b.position && a.type == b.type && a.width == b.width && a.bwidth == b.bwidth
+            return a.position == b.position && a.type == b.type && a.lanes == b.lanes && a.width == b.width && a.bwidth == b.bwidth
                 && a.curve_radius == b.curve_radius && a.bridge_height == b.bridge_height && a.joined_half_width == b.joined_half_width;
         };
         const int common = std::min(old_count, new_count);

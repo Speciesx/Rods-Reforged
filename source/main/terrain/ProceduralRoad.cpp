@@ -30,6 +30,7 @@
 #include "LevelCrossing.h"
 #include "ProceduralJunction.h"
 #include "ProceduralManager.h"
+#include "RoadLanes.h"
 #include "Terrain.h"
 #include "RTSSManager.h"
 #include "WetSurface.h"
@@ -85,6 +86,7 @@ ProceduralRoad::~ProceduralRoad()
 void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::string& materialName)
 {
     m_grooves = nullptr;
+    m_markings = nullptr;
     if (!IsRailway(lasttype))
     {
         Vector3 pts[8];
@@ -94,6 +96,7 @@ void ProceduralRoad::finish(Ogre::SceneNode* groupingSceneNode, const std::strin
         addQuad(pts[3], pts[2], pts[1], pts[0], TextureFit::TEXFIT_NONE, lastpos, lastpos, lastwidth);
     }
 
+    this->addPaint();
     createMesh(materialName);
     createMaterials();
     String entity_name = String("RoadSystem_Instance-").append(StringConverter::toString(mid));
@@ -147,11 +150,11 @@ void ProceduralRoad::setInScene(bool is_in_scene)
     }
 }
 
-void ProceduralRoad::ResolveType(Vector3 const& pos, Quaternion const& rot, RoadType& type, float& width, float& bwidth, float& bheight)
+void ProceduralRoad::ResolveType(Vector3 const& pos, Quaternion const& rot, RoadType& type, float& width, float& bwidth, float& bheight, float automatic_width)
 {
     if (type == RoadType::ROAD_AUTOMATIC)
     {
-        width = 10.0;
+        width = automatic_width;
         bwidth = 1.4;
         bheight = 0.2;
         //define type
@@ -171,11 +174,16 @@ void ProceduralRoad::ResolveType(Vector3 const& pos, Quaternion const& rot, Road
             type = RoadType::ROAD_BRIDGE;
         if (type != RoadType::ROAD_FLAT)
         {
-            width = 10.0;
             bwidth = 0.4;
             bheight = 0.5;
         };
     }
+}
+
+void ProceduralRoad::ResolveType(ProceduralBlock& block)
+{
+    ResolveType(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight,
+        block.lane_line > 0.f ? block.width : RoadLanes::WIDTH_OF_TWO);
 }
 
 void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float width, float bwidth, float bheight, int pillartype)
@@ -185,7 +193,7 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
         this->addRailBlock(pos, rot, type == RoadType::ROAD_RAIL_BRIDGE, pillartype);
         return;
     }
-    ResolveType(pos, rot, type, width, bwidth, bheight);
+    ResolveType(pos, rot, type, width, bwidth, bheight, m_lane_line > 0.f ? width : RoadLanes::WIDTH_OF_TWO);
 
     m_rot = rot;
     Vector3 pts[8];
@@ -317,6 +325,8 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
     lastbwidth = bwidth;
     lastbheight = bheight;
     lasttype = type;
+    m_last_lane_blend = m_lane_blend;
+    m_last_lane_line = m_lane_line;
 
     if (App::diag_terrn_log_roads->getBool())
     {
@@ -337,6 +347,17 @@ void ProceduralRoad::addBlock(Vector3 pos, Quaternion rot, RoadType type, float 
 
 void ProceduralRoad::addTarmac(Vector3 const* pts, Vector3 const* lpts, Vector3 pos, float width)
 {
+    if (std::max(m_lane_line, m_last_lane_line) > 0.f)
+    {
+        Vector2 texf[4];
+        const std::array<Vector3, 4> corners = { pts[4], lpts[4], lpts[3], pts[3] };
+        if (m_distance >= 0.f && m_last_distance >= 0.f)
+            this->textureFitContinuous(corners, TextureFit::TEXFIT_ROAD, texf, pos, width);
+        else
+            this->textureFit(corners[0], corners[1], corners[2], corners[3], TextureFit::TEXFIT_ROAD, texf, pos, lastpos, width);
+        this->addLanes(pts, lpts, texf, width);
+        return;
+    }
     if (!m_open_sides[0] && !m_open_sides[1])
     {
         addQuad(pts[4], lpts[4], lpts[3], pts[3], TextureFit::TEXFIT_ROAD, pos, lastpos, width);
@@ -353,6 +374,76 @@ void ProceduralRoad::addTarmac(Vector3 const* pts, Vector3 const* lpts, Vector3 
     this->addTexturedQuad({
         pts[4] + (pts[3] - pts[4]) * from, lpts[4] + (lpts[3] - lpts[4]) * from,
         lpts[4] + (lpts[3] - lpts[4]) * to, pts[4] + (pts[3] - pts[4]) * to }, cropped, TextureFit::TEXFIT_ROAD, /*flip:*/false);
+}
+
+void ProceduralRoad::addLanes(Vector3 const* pts, Vector3 const* lpts, Vector2 const* texf, float width)
+{
+    // Parts of the texture, see `textureFit()`. Each lane shows one of its two, without the lines beside it
+    static const float TARMAC_EDGE = 0.072f, TARMAC_END = 0.423f;
+    static const float LINE_END = TARMAC_EDGE + (TARMAC_END - TARMAC_EDGE) * ProceduralJunction::EDGE_LINE_PART;
+    static const float LANE_START = 0.1f, LANE_END = 0.225f;
+
+    struct Column { float part, v; }; // `part` of the tarmac's width, from one edge to the middle
+    typedef std::array<Column, 6> HalfSection; // Edge line, outer lane, inner lane: both sides of each
+    const float lane_line = std::max(m_lane_line, m_last_lane_line);
+    auto get_section = [lane_line](float road_width, float blend)
+    {
+        ProceduralBlock block;
+        block.width = road_width;
+        block.lane_blend = blend;
+        const float strip = RoadLanes::GetEdgeStrip(block);
+        const float inner = std::min(lane_line, road_width * 0.5f - strip);
+        const float outer = road_width * 0.5f - strip - inner;
+        const float outer_start = LANE_END - (LANE_END - LANE_START) * std::min(outer / lane_line, 1.f); // It grows out of the line between
+        const float line_place = 0.5f - inner / road_width;
+        return HalfSection{ { { 0.f, TARMAC_EDGE }, { strip / road_width, LINE_END }, { strip / road_width, outer_start }, { line_place, LANE_END },
+            { line_place, LANE_END }, { 0.5f, LANE_START } } };
+    };
+    const HalfSection section = get_section(width, m_lane_blend);
+    const HalfSection last_section = get_section(lastwidth, m_last_lane_blend);
+
+    for (int side = 0; side < 2; side++)
+    {
+        for (size_t i = m_open_sides[side] ? 2 : 0; i < section.size(); i += 2)
+        {
+            auto get_vertex = [&](bool is_last, size_t column_index)
+            {
+                Column const& column = is_last ? last_section[column_index] : section[column_index];
+                Vector3 const* points = is_last ? lpts : pts;
+                Vector2 const& from = is_last ? texf[1] : texf[0];
+                Vector2 const& to = is_last ? texf[2] : texf[3];
+                const float part = (side == 0) ? column.part : 1.f - column.part;
+                const float v = (side == 0) ? column.v : TARMAC_EDGE + TARMAC_END - column.v;
+                return SurfaceVertex{ points[4] + (points[3] - points[4]) * part, Vector2(Math::lerp(from.x, to.x, part), v) };
+            };
+            const size_t a = (side == 0) ? i : i + 1, b = (side == 0) ? i + 1 : i; // In the order of `addTarmac()`
+            const std::array<SurfaceVertex, 4> v = { get_vertex(false, a), get_vertex(true, a), get_vertex(true, b), get_vertex(false, b) };
+            const float new_width = v[0].position.distance(v[3].position), last_width = v[1].position.distance(v[2].position);
+            static const float MIN_WIDTH = 0.01f;
+            if (new_width > MIN_WIDTH && last_width > MIN_WIDTH)
+            {
+                const Vector2 texcoords[4] = { v[0].texcoord, v[1].texcoord, v[2].texcoord, v[3].texcoord };
+                this->addTexturedQuad({ v[0].position, v[1].position, v[2].position, v[3].position }, texcoords, TextureFit::TEXFIT_ROAD, /*flip:*/false);
+            }
+            else if (new_width > MIN_WIDTH || last_width > MIN_WIDTH) // The lane begins here
+            {
+                const std::array<SurfaceVertex, 3> triangle = { v[0], v[1], last_width > MIN_WIDTH ? v[2] : v[3] };
+                if (m_grooves)
+                    this->addGroovedTriangle(triangle, TextureFit::TEXFIT_ROAD);
+                else
+                    this->addPolygon({ triangle.begin(), triangle.end() }, TextureFit::TEXFIT_ROAD);
+            }
+        }
+    }
+}
+
+void ProceduralRoad::paintTriangle(std::array<Vector3, 3> const& triangle)
+{
+    for (RoadLanes::Shape const& shape : *m_markings)
+    {
+        const std::vector<Vector3> polygon = ProceduralJunction::LayOnTriangle(shape, triangle);
+        if (!polygon.empty()) { m_paint.push_back(polygon); }
+    }
 }
 
 // ------------------------------------
@@ -543,25 +634,46 @@ void ProceduralRoad::addFacingQuad(std::array<Vector3, 4> const& p, std::array<V
     }
 }
 
+/// Keeps the part of a convex polygon with a positive distance. `interpolate(a, b, part)`: the vertex on an edge
+template <class T, class Distance, class Interpolate>
+static std::vector<T> CutPolygon(std::vector<T> const& polygon, Distance get_distance, Interpolate interpolate)
+{
+    std::vector<T> cut;
+    for (size_t i = 0; i < polygon.size(); i++)
+    {
+        T const& a = polygon[i];
+        T const& b = polygon[(i + 1) % polygon.size()];
+        const float distance_a = get_distance(a), distance_b = get_distance(b);
+        if (distance_a >= 0.f) { cut.push_back(a); }
+        if ((distance_a > 0.f && distance_b < 0.f) || (distance_a < 0.f && distance_b > 0.f))
+        {
+            cut.push_back(interpolate(a, b, distance_a / (distance_a - distance_b)));
+        }
+    }
+    return cut;
+}
+
 void ProceduralRoad::addMouthSurface(ProceduralMouth const& mouth, ProceduralBlock const& cut)
 {
     if (vertexcount + mouth.outline.size() > MAX_VERTEX)
         return;
 
     // Laid flat from above: along the side road, so that its wheel tracks run on and fade out
-    static const float TEXTURE_LENGTH = 20.f;
+    static const float MIN_TEXTURE_LENGTH = 20.f;
     static const float ROAD_PART = 0.351f; // Of the texture, same scale as the road. See `textureFit()`
     const Vector3 across = cut.rotation * Vector3::UNIT_Z;
     Vector3 along(-across.z, 0.f, across.x);
     along.normalise();
     if ((mouth.main_line[0] - cut.position).dotProduct(along) < 0.f) { along = -along; }
+    float texture_length = MIN_TEXTURE_LENGTH; // The wheel tracks would come again behind it
+    for (Vector3 const& point : mouth.outline) { texture_length = std::max(texture_length, (point - cut.position).dotProduct(along) * 1.05f); }
 
     const int first_vertex = vertexcount;
     for (Vector3 const& point : mouth.outline)
     {
         const Vector3 offset = point - cut.position;
         vertex[vertexcount] = point;
-        tex[vertexcount] = Vector2(offset.dotProduct(along) / TEXTURE_LENGTH, 0.5f + offset.dotProduct(across) / cut.width * ROAD_PART);
+        tex[vertexcount] = Vector2(offset.dotProduct(along) / texture_length, 0.5f + offset.dotProduct(across) / cut.width * ROAD_PART);
         vertexcount++;
     }
     for (std::array<int, 3> const& triangle : mouth.triangles)
@@ -571,7 +683,36 @@ void ProceduralRoad::addMouthSurface(ProceduralMouth const& mouth, ProceduralBlo
         {
             std::swap(corners[1], corners[2]); // The front faces up
         }
-        for (int corner : corners) { m_mouth_tris.push_back(static_cast<uint16_t>(corner)); }
+        if (cut.lane_line > 0.f)
+        {
+            // The wheel tracks in the texture are those of two lanes: each side of the road gets them
+            for (float side : { -1.f, 1.f })
+            {
+                const std::vector<Vector3> part = CutPolygon(std::vector<Vector3>{ vertex[corners[0]], vertex[corners[1]], vertex[corners[2]] },
+                    [&](Vector3 const& point) { return (point - cut.position).dotProduct(across) * side; },
+                    [](Vector3 const& a, Vector3 const& b, float progress) { return a + (b - a) * progress; });
+                const int part_start = vertexcount, count = static_cast<int>(part.size());
+                if (count < 3 || vertexcount + count > static_cast<int>(MAX_VERTEX))
+                    continue;
+
+                for (Vector3 const& point : part)
+                {
+                    const Vector3 offset = point - cut.position;
+                    vertex[vertexcount] = point;
+                    tex[vertexcount] = Vector2(offset.dotProduct(along) / texture_length,
+                        0.5f + (offset.dotProduct(across) - side * cut.lane_line) / RoadLanes::WIDTH_OF_TWO * ROAD_PART);
+                    vertexcount++;
+                }
+                for (int i = 2; i < count; i++)
+                {
+                    for (int corner : { 0, i - 1, i }) { m_mouth_tris.push_back(static_cast<uint16_t>(part_start + corner)); }
+                }
+            }
+        }
+        else
+        {
+            for (int corner : corners) { m_mouth_tris.push_back(static_cast<uint16_t>(corner)); }
+        }
         if (collision)
         {
             ground_model_t* gm = m_customGroundmodel;
@@ -585,10 +726,6 @@ void ProceduralRoad::addMouthSurface(ProceduralMouth const& mouth, ProceduralBlo
 
 void ProceduralRoad::addMouthMarkings(ProceduralMouth const& mouth, unsigned int parts)
 {
-    static const float LIFT = 0.012f;                      // Not in the surface; also see `createMaterials()`
-    static const float TEXTURE_LENGTH = 10.f, PART = 0.2f; // The bright concrete of the texture, see `textureFit()`
-    static const float FIRST = 0.52f;
-
     for (std::array<Vector3, 3> const& triangle : ProceduralJunction::GetMarkingTriangles(mouth, parts))
     {
         if (vertexcount + 3 > static_cast<int>(MAX_VERTEX))
@@ -597,15 +734,48 @@ void ProceduralRoad::addMouthMarkings(ProceduralMouth const& mouth, unsigned int
         const bool faces_down = (triangle[1] - triangle[0]).crossProduct(triangle[2] - triangle[0]).y < 0.f;
         for (int i : { 0, faces_down ? 2 : 1, faces_down ? 1 : 2 })
         {
-            const Vector3 offset = triangle[i] - mouth.outline[0];
-            vertex[vertexcount] = triangle[i] + Vector3(0.f, LIFT, 0.f);
-            // Back and forth within this part
-            const float across = std::abs(std::remainder(offset.z / TEXTURE_LENGTH, 2.f * PART));
-            tex[vertexcount] = Vector2(offset.x / TEXTURE_LENGTH, FIRST + across);
             m_marking_tris.push_back(static_cast<uint16_t>(vertexcount));
-            vertexcount++;
+            this->addMarkingVertex(triangle[i], mouth.outline[0]);
         }
     }
+}
+
+void ProceduralRoad::addMarkingVertex(Vector3 const& position, Vector3 const& origin)
+{
+    static const float LIFT = 0.012f;                      // Not in the surface; also see `createMaterials()`
+    static const float TEXTURE_LENGTH = 10.f, PART = 0.2f; // The bright concrete of the texture, see `textureFit()`
+    static const float FIRST = 0.52f;
+
+    const Vector3 offset = position - origin;
+    vertex[vertexcount] = position + Vector3(0.f, LIFT, 0.f);
+    // Back and forth within this part
+    const float across = std::abs(std::remainder(offset.z / TEXTURE_LENGTH, 2.f * PART));
+    tex[vertexcount] = Vector2(offset.x / TEXTURE_LENGTH, FIRST + across);
+    vertexcount++;
+}
+
+void ProceduralRoad::addPaint()
+{
+    static const float TEXTURE_REPEAT = 20.f; // A multiple of both directions, keeps the coordinates small
+
+    for (std::vector<Vector3> const& polygon : m_paint)
+    {
+        const int count = static_cast<int>(polygon.size());
+        if (vertexcount + count > static_cast<int>(MAX_VERTEX))
+            break;
+
+        const Vector3 origin(std::floor(polygon[0].x / TEXTURE_REPEAT) * TEXTURE_REPEAT, 0.f, std::floor(polygon[0].z / TEXTURE_REPEAT) * TEXTURE_REPEAT);
+        const int first_vertex = vertexcount;
+        for (Vector3 const& point : polygon) { this->addMarkingVertex(point, origin); }
+        float area = 0.f;
+        for (int i = 2; i < count; i++) { area += (polygon[i - 1] - polygon[0]).crossProduct(polygon[i] - polygon[0]).y; }
+        const bool faces_down = area < 0.f;
+        for (int i = 2; i < count; i++)
+        {
+            for (int corner : { 0, faces_down ? i : i - 1, faces_down ? i - 1 : i }) { m_marking_tris.push_back(static_cast<uint16_t>(first_vertex + corner)); }
+        }
+    }
+    m_paint.clear();
 }
 
 void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main, unsigned int markings)
@@ -623,7 +793,7 @@ void ProceduralRoad::addMouth(ProceduralMouth const& mouth, ProceduralBlock cut,
     struct Profile { float outward[4], up[4]; }; // Edge of the tarmac, two more points, bottom
     auto get_profile = [this](ProceduralBlock block, Vector3 const& outward)
     {
-        ResolveType(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
+        ResolveType(block);
         Vector3 pts[8];
         this->computePoints(pts, block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
         const bool is_positive = (block.rotation * Vector3::UNIT_Z).dotProduct(outward) > 0.f;
@@ -794,25 +964,6 @@ void ProceduralRoad::addQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Tex
     this->addTexturedQuad({ p1, p2, p3, p4 }, texf, texfit, flip);
 }
 
-/// Keeps the part of a convex polygon with a positive distance. `interpolate(a, b, part)`: the vertex on an edge
-template <class T, class Distance, class Interpolate>
-static std::vector<T> CutPolygon(std::vector<T> const& polygon, Distance get_distance, Interpolate interpolate)
-{
-    std::vector<T> cut;
-    for (size_t i = 0; i < polygon.size(); i++)
-    {
-        T const& a = polygon[i];
-        T const& b = polygon[(i + 1) % polygon.size()];
-        const float distance_a = get_distance(a), distance_b = get_distance(b);
-        if (distance_a >= 0.f) { cut.push_back(a); }
-        if ((distance_a > 0.f && distance_b < 0.f) || (distance_a < 0.f && distance_b > 0.f))
-        {
-            cut.push_back(interpolate(a, b, distance_a / (distance_a - distance_b)));
-        }
-    }
-    return cut;
-}
-
 /// Seen from above, to the left or right of the line depending on `side`
 static float GetLineSide(Vector2 const& start, Vector2 const& end, float side, Vector3 const& point)
 {
@@ -878,6 +1029,11 @@ void ProceduralRoad::addPolygon(std::vector<SurfaceVertex> const& polygon, Textu
     }
     if (area.length() < MIN_AREA || vertexcount + num_vertices > static_cast<int>(MAX_VERTEX) || tricount + num_vertices - 2 > static_cast<int>(MAX_TRIS))
         return;
+
+    if (m_markings && texfit == TextureFit::TEXFIT_ROAD)
+    {
+        for (int i = 2; i < num_vertices; i++) { this->paintTriangle({ polygon[0].position, polygon[i - 1].position, polygon[i].position }); }
+    }
 
     const int first_vertex = vertexcount;
     for (SurfaceVertex const& v : polygon)
@@ -963,6 +1119,12 @@ void ProceduralRoad::addTexturedQuad(std::array<Vector3, 4> const& p, Vector2 co
 
     if (vertexcount + 3 >= MAX_VERTEX || tricount * 3 + 3 + 2 >= MAX_TRIS * 3)
         return;
+
+    if (m_markings && texfit == TextureFit::TEXFIT_ROAD)
+    {
+        this->paintTriangle({ p[0], p[1], flip ? p[3] : p[2] });
+        this->paintTriangle({ flip ? p[1] : p[0], p[2], p[3] });
+    }
     //vertexes
     vertex[vertexcount] = p[0];
     tex[vertexcount] = texf[0];

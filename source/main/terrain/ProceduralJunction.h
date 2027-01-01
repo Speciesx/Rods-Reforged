@@ -58,7 +58,9 @@ struct ProceduralMouth
     std::vector<std::array<int, 3>> triangles;    //!< Its indices
     std::array<Ogre::Vector3, 2> main_line;       //!< Where edge lines and main road meet, from edge 0 to 1
     bool                 is_fork = false;         //!< The side road joins at a narrow angle
-    std::vector<Marking> markings;                //!< Of a fork, painted on the surface
+    std::vector<Marking> markings;                //!< Of a fork or with four lanes, painted on the surface
+    float                main_lane_blend = 0.f;   //!< See `ProceduralBlock::lane_blend`
+    float                road_lane_blend = 0.f;
 
     bool Contains(float along) const; //!< Meters along the main road
     bool Overlaps(ProceduralMouth const& other) const; //!< Of the same main road
@@ -66,7 +68,7 @@ struct ProceduralMouth
 
 namespace ProceduralJunction {
 
-/// Part of the tarmac which has the edge line painted on, each side
+/// Part of the tarmac which has the edge line painted on, each side. Of a road with two lanes, see `RoadLanes::GetEdgeStrip()`
 static const float EDGE_LINE_PART = 0.044f;
 
 float GetLength(std::vector<ProceduralBlock> const& blocks); //!< Horizontally
@@ -103,6 +105,8 @@ struct OtherPieces
 /// @return False if there is no room: too narrow an angle, too close to the end of a road or in too tight a bend
 bool ComputeMouth(std::vector<ProceduralBlock> const& main, std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth);
 bool ComputeMouthWithItself(std::vector<ProceduralBlock> const& road, bool is_road_start, ProceduralMouth& mouth);
+/// The part of a convex shape which is above a triangle, lifted or lowered to it. Empty if there's none
+std::vector<Ogre::Vector3> LayOnTriangle(std::vector<Ogre::Vector2> const& shape, std::array<Ogre::Vector3, 3> const& triangle);
 /// The markings as triangles which lie on the surface. `parts`: which of `ForkMarking`
 std::vector<std::array<Ogre::Vector3, 3>> GetMarkingTriangles(ProceduralMouth const& mouth, unsigned int parts);
 

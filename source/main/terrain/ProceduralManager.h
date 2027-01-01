@@ -53,6 +53,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         has_transitions(orig.has_transitions),
         bridge_height(orig.bridge_height),
         bridges(orig.bridges),
+        lanes(orig.lanes),
         comments(orig.comments){}
 
     ProceduralPoint& operator=(const ProceduralPoint& orig) // Not the reference count
@@ -69,6 +70,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
         has_transitions = orig.has_transitions;
         bridge_height = orig.bridge_height;
         bridges = orig.bridges;
+        lanes = orig.lanes;
         comments = orig.comments;
         return *this;
     }
@@ -91,6 +93,7 @@ struct ProceduralPoint: public RefCountingObject<ProceduralPoint>
     /// They are saved, because later the ground beside them is shaped and looks different.
     float bridge_height = 0.f;
     std::vector<std::pair<float, float>> bridges; //!< Start and end of each one, 0 - 1 along the piece; needs `curve_radius`
+    int lanes = 2; //!< 2 or 4. Where both kinds meet the road gets wider, beginning at the point with two; see `RoadLanes`
     std::string comments; //!< Comment line(s) preceding the point-line in the .TOBJ file.
 };
 
@@ -115,6 +118,8 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     std::string getName() { return name; }
     void setName(std::string const& new_name) { name = new_name; }
 
+    static constexpr float DEFAULT_LANE_TRANSITION = 40.f;
+
     std::string name;
     std::vector<ProceduralPointPtr> points;
     ProceduralRoadPtr road;
@@ -126,6 +131,7 @@ struct ProceduralObject: public RefCountingObject<ProceduralObject>
     bool level_crossings = false;
     unsigned int fork_markings = FORK_ALL_MARKINGS; //!< Where it joins another road at a narrow angle, see `ForkMarking`
     float ramp_slope = 0.f; //!< Opt-in, if above 0 the terrain editor makes ramps at open ends, about this steep
+    float lane_transition = DEFAULT_LANE_TRANSITION; //!< Length of the road between two and four lanes, as far as there is room
     std::array<ProceduralRamp, 2> ramps; //!< Start and end. Decided by the editor, because the ground is fitted to them
     std::string custom_groundmodel; //!< If empty, the default ground model ("asphalt" for roads, "concrete" for others) is used for collision triangles.
 };
@@ -159,6 +165,8 @@ struct ProceduralBlock
     int              pillartype = 0;
     int              point_index = 0; //!< The point which this block leads to
     float            distance = -1.f; //!< From the start, for the texture; only with `curve_radius`
+    float            lane_blend = 0.f; //!< 0 = two lanes, 1 = four; between where the road gets wider
+    float            lane_line = 0.f;  //!< With four lanes: from the centre line to the line between two lanes. Else 0, also where the road begins to get wider
 };
 
 struct ProceduralMouth;
@@ -267,6 +275,8 @@ private:
     void collectRailTracks();
     void buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions);
     std::vector<LevelCrossing> findLevelCrossings(ProceduralObjectPtr po, std::vector<Junction> const& junctions) const;
+    static std::vector<std::vector<std::vector<Ogre::Vector2>>> ComputeLaneMarkings(ProceduralObjectPtr po, std::vector<Junction> const& junctions,
+        std::vector<ProceduralBlock> const& blocks, std::vector<float> const& along, float road_start, float road_end);
     static std::vector<float> DescribeJunctions(ProceduralObjectPtr po, std::vector<Junction> const& junctions, std::vector<LevelCrossing> const& crossings);
 
     std::vector<ProceduralObjectPtr> pObjects;

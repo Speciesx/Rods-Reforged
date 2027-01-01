@@ -229,6 +229,14 @@ bool TObjParser::ProcessCurrentLine()
         }
         return true;
     }
+    if (strncmp("lane_transition", m_cur_line_trimmed, 15) == 0)
+    {
+        if (m_in_procedural_road && sscanf(m_cur_line_trimmed, "lane_transition %f", &m_cur_procedural_obj->lane_transition) != 1)
+        {
+            LOG(fmt::format("[RoR|TObj] not enough parameters at line '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
+        }
+        return true;
+    }
     if (strncmp("fork_markings", m_cur_line_trimmed, 13) == 0)
     {
         if (m_in_procedural_road && sscanf(m_cur_line_trimmed, "fork_markings %u", &m_cur_procedural_obj->fork_markings) != 1)
@@ -376,7 +384,15 @@ void TObjParser::ProcessProceduralLine()
     // Optional; versions without them ignore them
     if (options_start > 0)
     {
-        std::istringstream options(m_cur_line + options_start);
+        std::string option_text = m_cur_line + options_start;
+        const size_t lanes_start = option_text.find("lanes"); // Behind the numbers
+        if (lanes_start != std::string::npos)
+        {
+            int lanes = 0;
+            if (sscanf(option_text.c_str() + lanes_start, "lanes %d", &lanes) == 1 && lanes == 4) { point.lanes = lanes; }
+            option_text.resize(lanes_start);
+        }
+        std::istringstream options(option_text);
         int has_pillars = 0;
         options >> point.curve_radius >> point.joined_half_width >> point.bridge_height >> has_pillars;
         if (has_pillars && point.bridge_height > 0.f) { point.pillartype = 1; }
@@ -713,6 +729,11 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
                 procobj->ramps[0].length, procobj->ramps[0].height, procobj->ramps[1].length, procobj->ramps[1].height);
             stream->write(line.c_str(), line.length());
         }
+        if (procobj->lane_transition != ProceduralObject::DEFAULT_LANE_TRANSITION)
+        {
+            const std::string line = fmt::format("    lane_transition {:.1f}\n", procobj->lane_transition);
+            stream->write(line.c_str(), line.length());
+        }
         if (procobj->fork_markings != FORK_ALL_MARKINGS)
         {
             const std::string line = fmt::format("    fork_markings {}\n", procobj->fork_markings);
@@ -757,6 +778,7 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
                 type_str += fmt::format(" {:.2f} {}", point->bridge_height, point->pillartype > 0 ? 1 : 0);
                 for (std::pair<float, float> const& bridge : point->bridges) { type_str += fmt::format(" {:.5f} {:.5f}", bridge.first, bridge.second); }
             }
+            if (point->lanes == 4) { type_str += " lanes 4"; }
 
             // Handle preceding comments
             if (point->comments != "")

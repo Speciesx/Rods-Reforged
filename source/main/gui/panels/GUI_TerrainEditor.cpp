@@ -1511,9 +1511,24 @@ void TerrainEditorPanel::DrawRoadWindow()
     {
         const ImVec2 half(ColumnWidth(2), 0.f);
         ProceduralObjectPtr road = builder.GetCurrentRoad();
-        ImGui::Text("%s (%s %d)", _LC("TerrainEditor", "Type"), _LC("TerrainEditor", "points:"), road ? road->getNumPoints() : 0);
         TerrainRoadBuilder::Settings& settings = builder.settings;
         bool changed = false;
+        const bool can_have_lanes = settings.type != RoadType::ROAD_MONORAIL;
+        if (can_have_lanes)
+        {
+            ImGui::Text("%s", _LC("TerrainEditor", "Lanes"));
+            for (int lanes : { 2, 4 })
+            {
+                if (lanes == 4)
+                    ImGui::SameLine();
+                if (Toggle(fmt::format("{}##lanes", lanes).c_str(), settings.lanes == lanes, half) && settings.lanes != lanes)
+                {
+                    builder.SetLanes(lanes);
+                    changed = true;
+                }
+            }
+        }
+        ImGui::Text("%s (%s %d)", _LC("TerrainEditor", "Type"), _LC("TerrainEditor", "points:"), road ? road->getNumPoints() : 0);
         const std::pair<RoadType, std::string> types[] = {
             {RoadType::ROAD_AUTOMATIC, _LC("TerrainEditor", "Automatic")}, {RoadType::ROAD_FLAT, _LC("TerrainEditor", "Flat")},
             {RoadType::ROAD_LEFT, _LC("TerrainEditor", "Border left")}, {RoadType::ROAD_RIGHT, _LC("TerrainEditor", "Border right")},
@@ -1536,7 +1551,11 @@ void TerrainEditorPanel::DrawRoadWindow()
             changed = true;
         }
 
-        changed |= Slider(_LC("TerrainEditor", "Width"), "##width", settings.width, 2.f, 40.f, "%.0f m");
+        changed |= Slider(_LC("TerrainEditor", "Width"), "##width", settings.width, settings.lanes == 4 ? 10.f : 2.f, 40.f, "%.0f m");
+        if (can_have_lanes)
+        {
+            changed |= Slider(_LC("TerrainEditor", "Transition between 2 and 4 lanes"), "##lane_transition", settings.lane_transition, 10.f, 100.f, "%.0f m");
+        }
         settings.curve_radius = std::max(settings.curve_radius, settings.GetMinRadius());
         changed |= Slider(_LC("TerrainEditor", "Radius"), "##radius", settings.curve_radius, settings.GetMinRadius(), 100.f, "%.0f m");
         const bool is_road_on_ground = settings.type != RoadType::ROAD_AUTOMATIC && settings.type != RoadType::ROAD_BRIDGE

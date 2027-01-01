@@ -27,6 +27,7 @@
 #include "LevelCrossing.h"
 #include "ProceduralJunction.h"
 #include "ProceduralRoad.h"
+#include "RoadLanes.h"
 #include "RTSSManager.h"
 #include "Terrain.h"
 #include "TerrainObjectManager.h"
@@ -444,6 +445,17 @@ static std::vector<BridgeSpan> FindBridges(ProceduralObjectPtr const& po, std::v
     return bridges;
 }
 
+static ProceduralBlock MakePointBlock(ProceduralPointPtr const& pp, int index)
+{
+    ProceduralBlock block = { pp->position, pp->rotation, pp->type, pp->width, pp->bwidth, pp->bheight, pp->pillartype, index };
+    if (pp->lanes == 4 && pp->type != RoadType::ROAD_MONORAIL)
+    {
+        block.lane_blend = 1.f;
+        block.lane_line = RoadLanes::GetLaneLine(pp->width);
+    }
+    return block;
+}
+
 /// Corners become arcs, changes of the slope vertical curves. Between those the road is straight and only needs blocks for pillars.
 static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
 {
@@ -453,6 +465,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     const float VERTICAL_RADIUS = is_railway ? 2000.f : 150.f; // Neither a jump nor a bump at usual speeds
     static const float RAIL_TOLERANCE = 0.003f;  // From the exact curve
     static const float MIN_BLOCK_LENGTH = 0.3f;
+    static const float LANE_STEP = 3.f;          // Where the road gets wider
     static const float PILLAR_DISTANCE = 10.f;
     static const float MONORAIL_STEP = 4.f;      // Only every fifth block has a pillar
 
@@ -587,7 +600,7 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
     auto add_point = [&](int i)
     {
         ProceduralPointPtr pp = po->points[i];
-        ProceduralBlock block = { pp->position, pp->rotation, pp->type, pp->width, pp->bwidth, pp->bheight, pp->pillartype, i };
+        ProceduralBlock block = MakePointBlock(pp, i);
         if (pp->curve_radius > 0.f)
         {
             place_block(block, i, 0.f, /*is_forward:*/i == 0);
@@ -646,6 +659,14 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             pillar_distance = length / steps - MIN_BLOCK_LENGTH;
             for (int step = 1; step < steps; step++) { stations.push_back(length * step / steps); }
         }
+        const bool has_lane_change = a->lanes != b->lanes;
+        const bool gets_wider = b->lanes == 4;
+        const float lane_transition = std::min(std::max(po->lane_transition, 1.f), length);
+        if (has_lane_change)
+        {
+            const int steps = Math::Clamp(static_cast<int>(std::ceil(lane_transition / LANE_STEP)), 6, 30);
+            add_stations(lane_transition, steps, /*from_start:*/gets_wider);
+        }
         for (BridgeSpan const& bridge : bridges)
         {
             for (float place : bridge.GetBlocks())
@@ -670,6 +691,15 @@ static std::vector<ProceduralBlock> ComputeCurvedBlocks(ProceduralObjectPtr po)
             block.width = Math::lerp(a->width, b->width, progress);
             block.bwidth = Math::lerp(a->bwidth, b->bwidth, progress);
             block.bheight = Math::lerp(a->bheight, b->bheight, progress);
+            if (has_lane_change)
+            {
+                RoadLanes::SetLanes(block, *(gets_wider ? a : b).GetRef(), *(gets_wider ? b : a).GetRef(), (gets_wider ? station : length - station) / lane_transition);
+            }
+            else if (b->lanes == 4 && b->type != RoadType::ROAD_MONORAIL)
+            {
+                block.lane_blend = 1.f;
+                block.lane_line = RoadLanes::GetLaneLine(block.width);
+            }
             block.point_index = i + 1;
             block.distance = (piece_start + station) * texture_scale;
             since_pillar += station - previous;
@@ -776,7 +806,7 @@ std::vector<ProceduralBlock> ProceduralManager::ComputeBlocks(ProceduralObjectPt
     for (int i_point = 0; i_point < po->getNumPoints(); i_point++)
     {
         ProceduralPointPtr pp = po->getPoint(i_point);
-        const ProceduralBlock point_block = { pp->position, pp->rotation, pp->type, pp->width, pp->bwidth, pp->bheight, pp->pillartype, i_point };
+        const ProceduralBlock point_block = MakePointBlock(pp, i_point);
         if (po->smoothing_num_splits > 0)
         {
             const int num_segments = po->smoothing_num_splits + 1;
@@ -795,6 +825,11 @@ std::vector<ProceduralBlock> ProceduralManager::ComputeBlocks(ProceduralObjectPt
                     block.width = Math::lerp(prev_pp->width, pp->width, progress);
                     block.bwidth = Math::lerp(prev_pp->bwidth, pp->bwidth, progress);
                     block.bheight = Math::lerp(prev_pp->bheight, pp->bheight, progress);
+                    if (prev_pp->lanes != pp->lanes && i_seg < num_segments)
+                    {
+                        const bool gets_wider = pp->lanes == 4;
+                        RoadLanes::SetLanes(block, *(gets_wider ? prev_pp : pp).GetRef(), *(gets_wider ? pp : prev_pp).GetRef(), gets_wider ? progress : 1.f - progress);
+                    }
                 }
                 blocks.push_back(block);
             }
@@ -811,10 +846,7 @@ std::vector<ProceduralBlock> ProceduralManager::ComputeBlocks(ProceduralObjectPt
 std::vector<ProceduralBlock> ProceduralManager::ComputeResolvedBlocks(ProceduralObjectPtr po)
 {
     std::vector<ProceduralBlock> blocks = ComputeBlocks(po);
-    for (ProceduralBlock& block : blocks)
-    {
-        ProceduralRoad::ResolveType(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
-    }
+    for (ProceduralBlock& block : blocks) { ProceduralRoad::ResolveType(block); }
     return blocks;
 }
 
@@ -973,6 +1005,8 @@ std::vector<float> ProceduralManager::DescribeJunctions(ProceduralObjectPtr po, 
 
         description.push_back((junction.main == po ? 1.f : 0.f) + (junction.road == po ? 2.f : 0.f));
         description.push_back(junction.is_road_start ? 1.f : 2.f);
+        description.push_back(junction.mouth->main_lane_blend);
+        description.push_back(junction.mouth->road_lane_blend);
         for (ProceduralMouth::Edge const& edge : junction.mouth->edges)
         {
             for (Vector3 const& point : { edge.points.front(), edge.points.back(), edge.outward.front(), edge.outward.back() })
@@ -1051,6 +1085,48 @@ static void FitTextureToEnds(std::vector<ProceduralBlock>& blocks, float start, 
     }
 }
 
+std::vector<std::vector<std::vector<Vector2>>> ProceduralManager::ComputeLaneMarkings(ProceduralObjectPtr po, std::vector<Junction> const& junctions,
+    std::vector<ProceduralBlock> const& blocks, std::vector<float> const& along, float road_start, float road_end)
+{
+    static const float CORNER_PART = 3.f; // Of an opening, nobody turns there
+
+    std::vector<RoadLanes::Range> openings;
+    std::array<RoadLanes::JoinedEnd, 2> ends;
+    bool has_markings = std::any_of(blocks.begin(), blocks.end(), [](ProceduralBlock const& block) { return block.lane_line > 0.f; });
+    for (Junction const& junction : junctions)
+    {
+        ProceduralMouth const& mouth = *junction.mouth;
+        if (junction.main == po)
+        {
+            const float start = mouth.main_start + CORNER_PART, end = mouth.main_end - CORNER_PART;
+            if (mouth.main_start <= mouth.main_end)
+                openings.push_back({ start, end });
+            else // Around the start of a ring
+            {
+                openings.push_back({ start, road_end });
+                openings.push_back({ 0.f, end });
+            }
+        }
+        if (junction.road == po)
+        {
+            RoadLanes::JoinedEnd& end = ends[junction.is_road_start ? 0 : 1];
+            end.is_joined = true;
+            end.is_fork = mouth.is_fork;
+            end.is_main_wide = mouth.main_lane_blend > 0.f;
+            end.is_crossing = std::any_of(junctions.begin(), junctions.end(), [&junction](Junction const& other)
+            {
+                const float middle = (junction.mouth->main_start + junction.mouth->main_end) * 0.5f;
+                return other.main == junction.main && other.mouth->main_side != junction.mouth->main_side && other.mouth->Contains(middle);
+            });
+            has_markings |= end.is_main_wide;
+        }
+    }
+    if (!has_markings)
+        return std::vector<std::vector<RoadLanes::Shape>>(blocks.size());
+
+    return RoadLanes::ComputeMarkings(blocks, along, { road_start, road_end }, openings, ends);
+}
+
 void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> const& junctions)
 {
     m_revision++;
@@ -1100,7 +1176,7 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
     {
         for (ProceduralBlock& block : blocks) // While the road is at its own height
         {
-            ProceduralRoad::ResolveType(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight);
+            ProceduralRoad::ResolveType(block);
         }
         LevelCrossings::Apply(crossings, blocks);
     }
@@ -1116,14 +1192,21 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
         for (ProceduralBlock& block : blocks) { block.distance += shift; }
     }
 
+    std::vector<float> places; // Of the blocks, meters along the road
+    for (size_t i = 0; i < blocks.size(); i++)
+    {
+        places.push_back(i == 0 ? (start_ramp.empty() ? 0.f : -po->ramps[0].length)
+            : places.back() + Vector2(blocks[i].position.x, blocks[i].position.z).distance(Vector2(blocks[i - 1].position.x, blocks[i - 1].position.z)));
+    }
+    const std::vector<std::vector<RoadLanes::Shape>> markings = ComputeLaneMarkings(po, junctions, blocks, places,
+        start_ramp.empty() ? road_start : places.front(), end_ramp.empty() ? road_end : places.back());
+
     static const float TOLERANCE = 0.02f;
-    float along = start_ramp.empty() ? 0.f : -po->ramps[0].length;
     for (size_t i = 0; i < blocks.size(); i++)
     {
         ProceduralBlock const& block = blocks[i];
         const bool is_ramp = i < start_ramp.size() || i >= blocks.size() - end_ramp.size();
-        const float previous = along;
-        if (i > 0) { along += Vector2(block.position.x, block.position.z).distance(Vector2(blocks[i - 1].position.x, blocks[i - 1].position.z)); }
+        const float along = places[i], previous = places[i > 0 ? i - 1 : 0];
         if (!is_ramp && (along < road_start - TOLERANCE || along > road_end + TOLERANCE))
             continue;
 
@@ -1145,10 +1228,13 @@ void ProceduralManager::buildMesh(ProceduralObjectPtr po, std::vector<Junction> 
         }
         po->road->setOpenSides(is_open[0], is_open[1]);
         po->road->setDistance(block.distance);
+        po->road->setLanes(block.lane_blend, block.lane_line);
+        po->road->setMarkings(&markings[i]);
         po->road->addBlock(block.position, block.rotation, block.type, block.width, block.bwidth, block.bheight, block.pillartype);
     }
 
     po->road->setRailGrooves(nullptr);
+    po->road->setMarkings(nullptr);
     for (LevelCrossing const& crossing : crossings)
     {
         for (LevelCrossing::Sign const& sign : crossing.signs) { po->road->addCrossingSign(sign.position, sign.direction); }

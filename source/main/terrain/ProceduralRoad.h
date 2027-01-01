@@ -101,6 +101,10 @@ public:
     void setDistance(float meters_from_start) { m_distance = meters_from_start; }
     /// Before `addBlock()`: the piece leading to it has no border, edge line and outer strip of tarmac on that side (local -Z, +Z)
     void setOpenSides(bool negative, bool positive) { m_open_sides[0] = negative; m_open_sides[1] = positive; }
+    /// Before each `addBlock()`, see `ProceduralBlock::lane_blend` and `lane_line`. Automatic roads with four lanes keep their width
+    void setLanes(float blend, float line) { m_lane_blend = blend; m_lane_line = line; }
+    /// Before `addBlock()`: painted on the tarmac leading to it, convex shapes seen from above. Must stay valid until changed; null = none
+    void setMarkings(std::vector<std::vector<Ogre::Vector2>> const* shapes) { m_markings = shapes; }
     /// Before `addBlock()`: these are cut out of the piece leading to it. Must stay valid until changed; null = none
     void setRailGrooves(std::vector<RailGroove> const* grooves) { m_grooves = grooves; }
     /// Warns of a level crossing. `direction`: in which those drive who should see it
@@ -108,7 +112,8 @@ public:
     /// The surface between this road and the main one. `main`: the main road where the mouth begins and ends
     void addMouth(ProceduralMouth const& mouth, ProceduralBlock cut, std::array<ProceduralBlock, 2> main, unsigned int markings);
     /// Automatic roads get their type and size from the ground
-    static void ResolveType(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot, RoadType& type, float& width, float& bwidth, float& bheight);
+    static void ResolveType(Ogre::Vector3 const& pos, Ogre::Quaternion const& rot, RoadType& type, float& width, float& bwidth, float& bheight, float automatic_width = 10.f);
+    static void ResolveType(ProceduralBlock& block);
     /**
      * @param p1 Top left point.
      * @param p2 Top right point.
@@ -132,6 +137,7 @@ private:
     void textureFit(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, Ogre::Vector3 p4, TextureFit texfit, Ogre::Vector2* texc, Ogre::Vector3 pos, Ogre::Vector3 lastpos, float width);
     void textureFitContinuous(std::array<Ogre::Vector3, 4> corners, TextureFit texfit, Ogre::Vector2* texc, Ogre::Vector3 pos, float width); //!< See `setDistance()`
     void addTarmac(Ogre::Vector3 const* pts, Ogre::Vector3 const* lpts, Ogre::Vector3 pos, float width); //!< Leaves out the strips at open sides
+    void addLanes(Ogre::Vector3 const* pts, Ogre::Vector3 const* lpts, Ogre::Vector2 const* texf, float width); //!< Tarmac without a centre line
     void addTexturedQuad(std::array<Ogre::Vector3, 4> const& p, Ogre::Vector2 const* texf, TextureFit texfit, bool flip);
     struct SurfaceVertex
     {
@@ -140,6 +146,9 @@ private:
     };
     void addGroovedTriangle(std::array<SurfaceVertex, 3> const& triangle, TextureFit texfit); //!< Without the grooves, but with their sides
     void addPolygon(std::vector<SurfaceVertex> const& polygon, TextureFit texfit); //!< Convex
+    void paintTriangle(std::array<Ogre::Vector3, 3> const& triangle); //!< See `setMarkings()`
+    void addPaint(); //!< What `paintTriangle()` collected
+    void addMarkingVertex(Ogre::Vector3 const& position, Ogre::Vector3 const& origin); //!< `origin`: of the texture
     void addGrooveSides(std::vector<SurfaceVertex> const& polygon, RailGroove const& groove);
     ground_model_t* getGroundModel(TextureFit texfit) const;
     /// Turned so that its front faces `direction`
@@ -179,6 +188,10 @@ private:
     float m_distance = -1.f; //!< See `setDistance()`; negative = not used
     float m_last_distance = -1.f;
     bool m_open_sides[2] = {};
+    float m_lane_blend = 0.f, m_lane_line = 0.f; //!< See `setLanes()`
+    float m_last_lane_blend = 0.f, m_last_lane_line = 0.f;
+    std::vector<std::vector<Ogre::Vector2>> const* m_markings = nullptr; //!< See `setMarkings()`
+    std::vector<std::vector<Ogre::Vector3>> m_paint; //!< Convex polygons. They come last: a very long road rather lacks those than tarmac
     std::vector<RailGroove> const* m_grooves = nullptr; //!< See `setRailGrooves()`
     std::vector<std::pair<Ogre::Vector3, Ogre::Vector3>> m_crossing_signs; //!< Position, direction
     Ogre::Quaternion lastrot;
