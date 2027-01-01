@@ -996,6 +996,17 @@ void TerrainObjectPlacer::Rotate(float degrees)
     yaw = std::fmod(yaw + degrees + 360.f, 360.f);
 }
 
+void TerrainObjectPlacer::RotateFinely(float degrees)
+{
+    if (m_snapped_to == SnapTarget::NONE)
+    {
+        this->Rotate(degrees);
+        return;
+    }
+    m_snapped_turn = std::fmod(m_snapped_turn + degrees, 360.f);
+    m_turned_object = object_name;
+}
+
 void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
@@ -1076,6 +1087,8 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
         placement.clears_vegetation = clear_vegetation;
         const bool is_on_track = IsTrainSpawner(name) && this->SnapToTrack(input.cursor, placement);
         if (!is_on_track && !IsRail(name)) { m_snapped_to = this->SnapObject(input.cursor, placement); }
+        if (m_snapped_to == SnapTarget::NONE || m_turned_object != name) { m_snapped_turn = 0.f; }
+        if (m_snapped_to != SnapTarget::NONE) { placement.rotation.y += m_snapped_turn; }
     }
     if (!vehicles) // Their meshes aren't known before spawning; the panel draws an outline
     {

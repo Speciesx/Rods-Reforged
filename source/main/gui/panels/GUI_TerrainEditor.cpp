@@ -1002,6 +1002,22 @@ void TerrainEditorPanel::DrawObjectBrowser()
     this->EndWindow();
 }
 
+/// For a new object or vehicle. With Ctrl + click on the slider an angle can be typed
+static void DrawPlacementRotation(TerrainObjectPlacer& placer)
+{
+    Slider(_LC("TerrainEditor", "Rotation"), "##placement_yaw", placer.yaw, 0.f, 360.f, "%.1f\xC2\xB0");
+    const ImVec2 quarter(ColumnWidth(4), 0.f);
+    for (float step : { -15.f, -1.f, 1.f, 15.f })
+    {
+        if (step != -15.f)
+            ImGui::SameLine();
+        if (ImGui::Button(fmt::format("{:+.0f}", step).c_str(), quarter))
+            placer.RotateFinely(step);
+    }
+    if (ImGui::Button(_LC("TerrainEditor", "Random"), ImVec2(-1.f, 0.f)))
+        placer.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
+}
+
 void TerrainEditorPanel::DrawPlacementWindow()
 {
     TerrainObjectPlacer& placer = GetEditor()->GetPlacer();
@@ -1016,16 +1032,7 @@ void TerrainEditorPanel::DrawPlacementWindow()
     }
     else if (is_open)
     {
-        ImGui::Text("%s: %.0f", _LC("TerrainEditor", "Rotation"), placer.yaw);
-        const ImVec2 third(ColumnWidth(3), 0.f);
-        if (ImGui::Button("-15", third))
-            placer.Rotate(-15.f);
-        ImGui::SameLine();
-        if (ImGui::Button("+15", third))
-            placer.Rotate(15.f);
-        ImGui::SameLine();
-        if (ImGui::Button(_LC("TerrainEditor", "Random"), third))
-            placer.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
+        DrawPlacementRotation(placer);
         ImGui::Checkbox(_LC("TerrainEditor", "Keep on the ground"), &placer.keep_on_ground);
         ImGui::Checkbox(_LC("TerrainEditor", "Tilt with the slope"), &placer.tilt_to_slope);
         ImGui::Checkbox(_LC("TerrainEditor", "Dock to roads"), &placer.snap_to_roads);
@@ -1148,16 +1155,7 @@ void TerrainEditorPanel::DrawVehicleWindow()
         std::string(_LC("TerrainEditor", "Place")), placer.vehicle_name);
     if (this->BeginToolWindow(title.c_str(), 1.f, 19.f, /*from_right:*/true))
     {
-        ImGui::Text("%s: %.0f", _LC("TerrainEditor", "Rotation"), placer.yaw);
-        const ImVec2 third(ColumnWidth(3), 0.f);
-        if (ImGui::Button("-15", third))
-            placer.Rotate(-15.f);
-        ImGui::SameLine();
-        if (ImGui::Button("+15", third))
-            placer.Rotate(15.f);
-        ImGui::SameLine();
-        if (ImGui::Button(_LC("TerrainEditor", "Random"), third))
-            placer.yaw = Ogre::Math::RangeRandom(0.f, 360.f);
+        DrawPlacementRotation(placer);
         ImGui::TextWrapped("%s", _LC("TerrainEditor", "The vehicle spawns here whenever the map is loaded (single player only)."));
     }
     this->EndWindow();
@@ -2507,6 +2505,7 @@ void TerrainEditorPanel::DrawHintBar()
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
         Hint(_LC("TerrainEditor", "Wheel"), GetEditor()->GetPlacer().IsSurfaceDocked() ? _LC("TerrainEditor", "other side") : GetEditor()->GetPlacer().IsObjectSnapped()
             ? _LC("TerrainEditor", "quarter turn") : _LC("TerrainEditor", "rotate"));
+        Hint("Alt + wheel", _LC("TerrainEditor", "rotate finely"));
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "put away"));
         Hint("Ctrl + wheel", _LC("TerrainEditor", "height"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
@@ -2514,6 +2513,7 @@ void TerrainEditorPanel::DrawHintBar()
     case TerrainEditorMode::VEHICLES:
         Hint(lmb.c_str(), _LC("TerrainEditor", "place"), true);
         Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
+        Hint("Alt + wheel", _LC("TerrainEditor", "rotate finely"));
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "put away"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));
         break;
@@ -2532,7 +2532,7 @@ void TerrainEditorPanel::DrawHintBar()
         else
         {
             Hint(_LC("TerrainEditor", "Wheel"), _LC("TerrainEditor", "rotate"));
-            Hint("Ctrl + wheel", _LC("TerrainEditor", "rotate finely"));
+            Hint("Alt + wheel", _LC("TerrainEditor", "rotate finely"));
         }
         Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "finish track"));
         Hint("Del / Shift + click", _LC("TerrainEditor", "delete"));

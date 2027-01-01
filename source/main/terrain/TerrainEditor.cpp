@@ -424,14 +424,17 @@ bool TerrainEditor::HandleMouseMoved(MouseState const& mouse)
     TerrainTool* tool = this->GetActiveTool();
     const float direction = mouse.Z.rel > 0 ? 1.f : -1.f;
     const bool ctrl = IsEitherKeyDown(KC_LCONTROL, KC_RCONTROL);
+    const bool has_turnable = this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::VEHICLES
+        || (this->GetMode() == TerrainEditorMode::RAILS && m_placer->IsRailInHand());
     if (this->IsSelecting())
         return !can_zoom;
+    else if (has_turnable && !m_placer->IsRailSnapped() && IsEitherKeyDown(KC_LMENU, KC_RMENU))
+        m_placer->RotateFinely(direction);
     else if (this->GetMode() == TerrainEditorMode::OBJECTS && ctrl)
         m_placer->height_offset += 0.25f * direction;
     else if (this->GetMode() == TerrainEditorMode::RAILS && ctrl && !m_placer->IsRailSnapped())
         m_placer->Rotate(direction);
-    else if (this->GetMode() == TerrainEditorMode::OBJECTS || this->GetMode() == TerrainEditorMode::VEHICLES
-        || (this->GetMode() == TerrainEditorMode::RAILS && m_placer->IsRailInHand()))
+    else if (has_turnable)
         tool->OnWheel(direction); // Rotates, zoom with the right mouse button held
     else if (tool && ctrl)
         tool->OnWheel(direction);

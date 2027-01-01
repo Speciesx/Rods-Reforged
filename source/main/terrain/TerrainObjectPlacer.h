@@ -67,6 +67,7 @@ public:
         else { this->Rotate(direction > 0 ? 15.f : -15.f); }
     }
     void Rotate(float degrees); //!< Beside a road or an object: by a quarter turn
+    void RotateFinely(float degrees); //!< Also away from the edge it stands along, until it's moved off there
     bool IsObjectSnapped() const { return m_snapped_to != SnapTarget::NONE; }
     bool IsSurfaceDocked() const { return m_snapped_to == SnapTarget::SURFACE; } //!< The wheel attaches it with another side
     /// Edge to edge with the next paved area or road piece, if that is close. For objects which are being moved
@@ -152,6 +153,8 @@ private:
     std::map<std::string, int> m_dock_sides; //!< Which edge of a paved piece attaches: 0 = the one which needs the smallest turn
     mutable std::map<std::string, std::vector<SurfaceEdge>> m_edges_in_meshes; //!< By name and size
     SnapTarget               m_snapped_to = SnapTarget::NONE;
+    float                    m_snapped_turn = 0.f; //!< Degrees, see `RotateFinely()`
+    std::string              m_turned_object;      //!< What was turned by that
     std::vector<std::string> m_object_names;
     int                      m_object_list_id = 0;
     std::set<std::string>    m_own_objects;
