@@ -168,6 +168,8 @@ void RoR::RegisterActorNative(asIScriptEngine *engine)
     result = engine->RegisterObjectMethod("BeamClass", "string getHookLockedActorName(int)", asMETHOD(Actor, getHookLockedActorName), asCALL_THISCALL); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "bool getSpeedLimiterEnabled()", asMETHOD(Actor, getSpeedLimiterEnabled), asCALL_THISCALL); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "float getSpeedLimit()", asMETHOD(Actor, getSpeedLimit), asCALL_THISCALL); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("BeamClass", "float getOwnSpeedLimit()", asMETHOD(Actor, getOwnSpeedLimit), asCALL_THISCALL); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("BeamClass", "void setSpeedLimit(float)", asMETHOD(Actor, setSpeedLimit), asCALL_THISCALL); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "int countBeaconProps()", asMETHOD(Actor, countBeaconProps), asCALL_THISCALL); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "bool getSideLightsVisible()", asMETHOD(Actor, getSideLightsVisible), asCALL_THISCALL); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "bool getHighBeamsVisible()", asMETHOD(Actor, getHighBeamsVisible), asCALL_THISCALL); ROR_ASSERT(result >= 0);

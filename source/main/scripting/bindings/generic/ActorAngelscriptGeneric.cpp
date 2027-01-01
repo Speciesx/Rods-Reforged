@@ -174,6 +174,8 @@ void RoR::RegisterActorGeneric(asIScriptEngine *engine)
     result = engine->RegisterObjectMethod("BeamClass", "string getHookLockedActorName(int)", WRAP_MFN(Actor, getHookLockedActorName), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "bool getSpeedLimiterEnabled()", WRAP_MFN(Actor, getSpeedLimiterEnabled), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "float getSpeedLimit()", WRAP_MFN(Actor, getSpeedLimit), asCALL_GENERIC); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("BeamClass", "float getOwnSpeedLimit()", WRAP_MFN(Actor, getOwnSpeedLimit), asCALL_GENERIC); ROR_ASSERT(result >= 0);
+    result = engine->RegisterObjectMethod("BeamClass", "void setSpeedLimit(float)", WRAP_MFN(Actor, setSpeedLimit), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "int countBeaconProps()", WRAP_MFN(Actor, countBeaconProps), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "bool getSideLightsVisible()", WRAP_MFN(Actor, getSideLightsVisible), asCALL_GENERIC); ROR_ASSERT(result >= 0);
     result = engine->RegisterObjectMethod("BeamClass", "bool getHighBeamsVisible()", WRAP_MFN(Actor, getHighBeamsVisible), asCALL_GENERIC); ROR_ASSERT(result >= 0);

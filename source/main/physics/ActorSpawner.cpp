@@ -386,6 +386,7 @@ void ActorSpawner::InitializeRig()
 
     m_actor->sl_enabled = false;
     m_actor->sl_speed_limit = 0.f;
+    m_actor->sl_own_speed_limit = 0.f;
 
     m_actor->tc_mode = false;
     m_actor->tc_nodash = true;
@@ -2980,8 +2981,8 @@ void ActorSpawner::ProcessCruiseControl(RigDef::CruiseControl & def)
 
 void ActorSpawner::ProcessSpeedLimiter(RigDef::SpeedLimiter& def)
 {
-    m_actor->sl_enabled = true;
-    m_actor->sl_speed_limit = def.max_speed;
+    m_actor->sl_own_speed_limit = def.max_speed;
+    m_actor->setSpeedLimit(0.f);
 }
 
 void ActorSpawner::ProcessTorqueCurve(RigDef::TorqueCurve & def)

@@ -664,6 +664,17 @@ public:
     float getSpeedLimit();
 
     /**
+     * @return Speed limit [m/s] the vehicle was built with (section 'speedlimiter'); 0 = none.
+     */
+    float getOwnSpeedLimit();
+
+    /**
+     * Sets the speed limiter. It takes the throttle back, it doesn't brake.
+     * @param speed Speed limit [m/s], not above the vehicle's own one; 0 = only the vehicle's own one.
+     */
+    void setSpeedLimit(float speed);
+
+    /**
      * @return Number of beacon props.
      */
     int countBeaconProps();

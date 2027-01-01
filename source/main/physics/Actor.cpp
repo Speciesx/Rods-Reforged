@@ -5240,6 +5240,16 @@ std::string Actor::getHookLockedActorName(int index)
 }
 
 
+void Actor::setSpeedLimit(float speed)
+{
+    sl_speed_limit = std::max(0.f, speed);
+    if (sl_own_speed_limit > 0.f && (sl_speed_limit == 0.f || sl_speed_limit > sl_own_speed_limit))
+    {
+        sl_speed_limit = sl_own_speed_limit;
+    }
+    sl_enabled = (sl_speed_limit > 0.f);
+}
+
 int Actor::countBeaconProps()
 {
     return m_gfx_actor ? m_gfx_actor->countBeaconProps() : 0;

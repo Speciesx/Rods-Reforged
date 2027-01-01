@@ -2,7 +2,7 @@
 // Loaded by 'imgui_train.dashboard' (a dashboard without '.layout' file) for '.train' actors, see
 // DashBoardManager::loadDashBoard() and the 'Default train dashboard' setting.
 // Throttle and train brake levers (stay where the player left them; the keyboard takes over as soon as it is used),
-// direction, engine RPM, speed limit, horn, parking brake, light/prop switches, couplings and command keys.
+// speed limiter, direction, engine RPM, horn, parking brake, light/prop switches, couplings and command keys.
 // ---------------------------------------------------------------------------------------------------------------
 
 color Col(int r, int g, int b, int a = 255) { return color(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
@@ -10,9 +10,11 @@ color Col(int r, int g, int b, int a = 255) { return color(r / 255.f, g / 255.f,
 const color COL_BAR_BG      = Col( 18,  19,  21);
 const color COL_THROTTLE    = Col( 55, 138, 221);
 const color COL_BRAKE       = Col(226,  75,  74);
+const color COL_LIMIT       = Col(214, 158,  46);
 const color COL_GRAB        = Col(208, 211, 216);
 const color COL_GRAB_EDGE_T = Col(133, 183, 235);
 const color COL_GRAB_EDGE_B = Col(240, 149, 149);
+const color COL_GRAB_EDGE_L = Col(250, 199, 117);
 const color COL_DIAL_BG     = Col( 18,  19,  21);
 const color COL_DIAL_RIM    = Col( 90,  93,  99);
 const color COL_DIAL_TRACK  = Col( 60,  63,  68);
@@ -29,6 +31,8 @@ const color COL_BTN_DIM     = Col( 36,  38,  42);
 const float BASE_WIDTH = 300.f; // px at ui_scale_factor 1.0
 const float TACHO_SIZE = 92.f;
 const float GAP = 8.f;          // between buttons side by side
+const float LIMIT_STEP = 5.f;    // km/h
+const float LIMIT_MAX = 250.f;  // km/h, end of the lever if the locomotive has no limit of its own
 const float PI_F = 3.14159265f;
 const int   MAX_COMMANDS = 84;
 const int   MAX_LIGHT_SWITCHES = 10; // TRUCK_LIGHTTOGGLE01..10
@@ -251,6 +255,9 @@ void frameStep(float dt)
         g_train_brake = DrawBar("##trainbrake", "Train brake", g_train_brake, fmax(g_train_brake, key_brake), COL_BRAKE, COL_GRAB_EDGE_B);
 
         ImGui::Dummy(vector2(0.f, 2.f * g_scale));
+        DrawLimit();
+
+        ImGui::Dummy(vector2(0.f, 2.f * g_scale));
         DrawDirection();
 
         ImGui::Separator();
@@ -311,8 +318,10 @@ void DrawTacho(float kmh, float limit_kmh)
     ImGui::Dummy(vector2(size, size));
     ImDrawList@ dl = ImGui::GetWindowDrawList();
 
-    // Scale end: next multiple of 20 above 1.2x the limit (or 120 without limit)
-    float max_kmh = (limit_kmh > 0.f) ? ceil(limit_kmh * 1.2f / 20.f) * 20.f : 120.f;
+    // Scale end: next multiple of 20 above 1.2x the locomotive's own limit (or 120 without one). It stays when the lever is moved.
+    const float own_kmh = thisActor.getOwnSpeedLimit() * 3.6f;
+    float max_kmh = (own_kmh > 0.f) ? ceil(own_kmh * 1.2f / 20.f) * 20.f : 120.f;
+    max_kmh = fmax(max_kmh, ceil(limit_kmh / 20.f) * 20.f);
     max_kmh = fmax(max_kmh, ceil(kmh / 20.f) * 20.f);
     max_kmh = fmax(max_kmh, 20.f);
 
@@ -355,13 +364,37 @@ void DrawTacho(float kmh, float limit_kmh)
     dl.AddText(vector2(c.x - us.x * 0.5f, c.y + 10.f * g_scale + vs.y), COL_MUTED, "km/h");
 }
 
+/// Lever of the speed limiter: far right = no other limit than the locomotive's own
+void DrawLimit()
+{
+    const float own_kmh = thisActor.getOwnSpeedLimit() * 3.6f;
+    const float limit_kmh = thisActor.getSpeedLimiterEnabled() ? thisActor.getSpeedLimit() * 3.6f : 0.f;
+    const float max_kmh = fmax((own_kmh > 0.f) ? own_kmh : LIMIT_MAX, 2.f * LIMIT_STEP);
+    const string text = (limit_kmh > 0.f) ? (formatFloat(limit_kmh, "", 0, 0) + " km/h") : "off";
+    const float old_value = (limit_kmh > 0.f) ? clampf(limit_kmh / max_kmh, 0.f, 1.f) : 1.f;
+
+    const float value = DrawBar("##speedlimit", "Speed limit", old_value, old_value, COL_LIMIT, COL_GRAB_EDGE_L, text,
+        "Takes the throttle back at this speed, but doesn't brake. Far right = no limit, or the locomotive's own one.");
+    if (value != old_value)
+    {
+        const float kmh = fmax(floor(value * max_kmh / LIMIT_STEP + 0.5f) * LIMIT_STEP, LIMIT_STEP);
+        thisActor.setSpeedLimit((value > 0.99f) ? 0.f : kmh / 3.6f);
+    }
+}
+
 /// Horizontal lever; returns the new value
 float DrawBar(const string&in id, const string&in label, float value, float shown, const color&in fill, const color&in grab_edge)
 {
+    return DrawBar(id, label, value, shown, fill, grab_edge, formatFloat(shown * 100.f, "", 0, 0) + " %",
+        "Drag the slider with the mouse. Far left = off, then the keyboard takes over again.");
+}
+
+float DrawBar(const string&in id, const string&in label, float value, float shown, const color&in fill, const color&in grab_edge,
+    const string&in text, const string&in tooltip)
+{
     ImGui::TextColored(COL_MUTED, label);
-    const string pct = formatFloat(shown * 100.f, "", 0, 0) + " %";
-    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(pct).x);
-    ImGui::Text(pct);
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(text).x);
+    ImGui::Text(text);
 
     const float w = ImGui::GetContentRegionAvail().x;
     const float h = 10.f * g_scale;
@@ -382,7 +415,7 @@ float DrawBar(const string&in id, const string&in label, float value, float show
         shown = v;
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Drag the slider with the mouse. Far left = off, then the keyboard takes over again.");
+        ImGui::SetTooltip(tooltip);
 
     ImDrawList@ dl = ImGui::GetWindowDrawList();
     dl.AddRectFilled(p0, p1, COL_BAR_BG, 2.f);

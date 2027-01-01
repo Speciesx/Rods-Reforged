@@ -339,6 +339,8 @@ public:
     std::string       getHookLockedActorName(int index);
     bool              getSpeedLimiterEnabled() const { return sl_enabled; }
     float             getSpeedLimit() const { return sl_speed_limit; } //!< [m/s]
+    float             getOwnSpeedLimit() const { return sl_own_speed_limit; } //!< [m/s] As the vehicle was built; 0 = none.
+    void              setSpeedLimit(float speed);          //!< [m/s] Not above the vehicle's own limit; 0 = only that one.
     int               countBeaconProps();
     float             getCruiseControlSpeed() const { return cc_target_speed; } //!< [m/s]
     int               getAxleDiffType();                   //!< Active inter-axle differential (DiffType: 0 = split, 1 = open, 2 = viscous, 3 = locked); -1 = none.
@@ -514,6 +516,7 @@ public:
     std::deque<float> cc_accs;            //!< Cruise Control
     bool              sl_enabled = false;         //!< Speed limiter;
     float             sl_speed_limit = 0.f;     //!< Speed limiter;
+    float             sl_own_speed_limit = 0.f; //!< Speed limiter; from the truck file, 0 = none
     ExtCameraMode     ar_extern_camera_mode = ExtCameraMode::CLASSIC;
     NodeNum_t         ar_extern_camera_node = NODENUM_INVALID;
     NodeNum_t         ar_exhaust_pos_node   = 0;   //!< Old-format exhaust (one per vehicle) emitter node

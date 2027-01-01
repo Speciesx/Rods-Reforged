@@ -531,6 +531,7 @@ bool ActorManager::SaveScene(Ogre::String filename)
             j_entry.AddMember("cc_mode", actor->cc_mode, j_doc.GetAllocator());
             j_entry.AddMember("cc_target_rpm", actor->cc_target_rpm, j_doc.GetAllocator());
             j_entry.AddMember("cc_target_speed", actor->cc_target_speed, j_doc.GetAllocator());
+            j_entry.AddMember("sl_speed_limit", actor->sl_speed_limit, j_doc.GetAllocator());
         }
 
         j_entry.AddMember("hydro_dir_state", actor->ar_hydro_dir_state, j_doc.GetAllocator());
@@ -818,6 +819,10 @@ void ActorManager::RestoreSavedState(ActorPtr actor, rapidjson::Value const& j_e
         actor->cc_mode = j_entry["cc_mode"].GetBool();
         actor->cc_target_rpm = j_entry["cc_target_rpm"].GetFloat();
         actor->cc_target_speed = j_entry["cc_target_speed"].GetFloat();
+        if (j_entry.HasMember("sl_speed_limit")) // Not in older savegames
+        {
+            actor->setSpeedLimit(j_entry["sl_speed_limit"].GetFloat());
+        }
     }
 
     actor->ar_hydro_dir_state = j_entry["hydro_dir_state"].GetFloat();
