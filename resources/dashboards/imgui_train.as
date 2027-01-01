@@ -2,7 +2,7 @@
 // Loaded by 'imgui_train.dashboard' (a dashboard without '.layout' file) for '.train' actors, see
 // DashBoardManager::loadDashBoard() and the 'Default train dashboard' setting.
 // Throttle and train brake levers (stay where the player left them; the keyboard takes over as soon as it is used),
-// speed limiter, direction, engine RPM, horn, parking brake, light/prop switches, couplings and command keys.
+// speed limiter, direction, engine RPM, driven distance, horn, parking brake, light/prop switches, couplings and command keys.
 // ---------------------------------------------------------------------------------------------------------------
 
 color Col(int r, int g, int b, int a = 255) { return color(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
@@ -300,7 +300,7 @@ void DrawStatus()
     // Value column right of the widest label, counted from the start of the group
     const float label_w = fmax(fmax(ImGui::CalcTextSize("Direction").x, ImGui::CalcTextSize("Engine").x), ImGui::CalcTextSize("Limit").x);
     const float col2 = label_w + 16.f * g_scale;
-    NeedWidth((TACHO_SIZE + 16.f) * g_scale + col2 + ImGui::CalcTextSize("00000 rpm").x);
+    NeedWidth((TACHO_SIZE + 16.f) * g_scale + col2 + ImGui::CalcTextSize("000000.0 km").x + 24.f * g_scale);
     ImGui::TextColored(COL_MUTED, "Direction"); ImGui::SameLine(col2); ImGui::Text(dir);
     ImGui::TextColored(COL_MUTED, "Engine");    ImGui::SameLine(col2); ImGui::Text(formatFloat(rpm, "", 0, 0) + " rpm");
     ImGui::TextColored(COL_MUTED, "Limit");     ImGui::SameLine(col2);
@@ -308,7 +308,37 @@ void DrawStatus()
         ImGui::Text(formatFloat(limit_kmh, "", 0, 0) + " km/h");
     else
         ImGui::Text("off");
+    ImGui::TextColored(COL_MUTED, "Total");     ImGui::SameLine(col2); ImGui::Text(DistanceText(thisActor.getOdometerTotal(), 0));
+    ImGui::TextColored(COL_MUTED, "Trip");      ImGui::SameLine(col2); ImGui::Text(DistanceText(thisActor.getOdometerUser(), 1));
+    ImGui::SameLine();
+    DrawTripReset();
     ImGui::EndGroup();
+}
+
+/// Driven distance [m] in km. Cut off instead of rounded, like a counter.
+string DistanceText(double metres, int decimals)
+{
+    const double steps = (decimals > 0) ? 10.0 : 1.0; // per km
+    return formatFloat(floor(metres / 1000.0 * steps) / steps, "", 0, decimals) + " km";
+}
+
+/// Small button with a circular arrow, sets the trip meter to 0
+void DrawTripReset()
+{
+    const float size = ImGui::GetTextLineHeight();
+    const vector2 p = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##tripreset", vector2(size, size));
+    if (ImGui::IsItemClicked(0))
+        thisActor.resetOdometerUser();
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered)
+        ImGui::SetTooltip("Reset the trip meter");
+
+    ImDrawList@ dl = ImGui::GetWindowDrawList();
+    dl.AddRectFilled(p, vector2(p.x + size, p.y + size), hovered ? Lighten(COL_BTN_GREY, 20) : COL_BTN_GREY, 2.f);
+    dl.PathClear();
+    dl.PathArcTo(vector2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.28f, -50.f * PI_F / 180.f, 230.f * PI_F / 180.f, 12);
+    dl.PathStroke(COL_GRAB_EDGE_T, false, 1.5f * g_scale);
 }
 
 void DrawTacho(float kmh, float limit_kmh)
