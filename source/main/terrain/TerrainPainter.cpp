@@ -24,6 +24,7 @@
 #include "Language.h"
 #include "Terrain.h"
 #include "TerrainGeometryManager.h"
+#include "TerrainPbrMaterial.h"
 #include "Terrn2FileFormat.h"
 
 #include <Terrain/OgreTerrainLayerBlendMap.h>
@@ -104,6 +105,21 @@ std::vector<GameGround> TerrainPainter::GetMissingGrounds() const
         }
     }
     return missing;
+}
+
+bool TerrainPainter::IsPhysicallyBased() const
+{
+    return App::GetGameContext()->GetTerrain()->getGeometryManager()->HasPbrMaterial();
+}
+
+int TerrainPainter::GetMaxLayers() const
+{
+    return App::GetGameContext()->GetTerrain()->getGeometryManager()->GetMaxGrounds();
+}
+
+int TerrainPainter::GetMaxPhysicallyBasedLayers()
+{
+    return TerrainPbrMaterial::GetMaxEditedLayers();
 }
 
 bool TerrainPainter::IsFull() const

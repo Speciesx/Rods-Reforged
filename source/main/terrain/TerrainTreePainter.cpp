@@ -364,12 +364,20 @@ void TerrainTreePainter::FinishMove(int id, TObjTreeInstance const& before)
     }
 }
 
-void TerrainTreePainter::DeleteTree(int id)
+void TerrainTreePainter::DeleteTrees(std::vector<int> const& ids)
 {
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
-    const TObjTreeInstance tree = objects->GetPaintedTrees().at(id).def;
-    objects->RemovePaintedTree(id);
-    m_history.Push(std::make_unique<TreeCommand>(TreeList{{id, tree}}, /*is_removal:*/true));
+    TreeList trees;
+    for (int id : ids)
+    {
+        const auto found = objects->GetPaintedTrees().find(id);
+        if (found == objects->GetPaintedTrees().end())
+            continue;
+
+        trees.push_back({id, found->second.def});
+        objects->RemovePaintedTree(id);
+    }
+    if (!trees.empty()) { m_history.Push(std::make_unique<TreeCommand>(std::move(trees), /*is_removal:*/true)); }
 }
 
 void TerrainTreePainter::DeleteTreesOnRoad(std::vector<TerrainRoadBuilder::Segment> const& road)

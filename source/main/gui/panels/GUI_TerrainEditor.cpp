@@ -38,6 +38,7 @@
 #include "TerrainRiverBuilder.h"
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
+#include "TerrainSelection.h"
 #include "TerrainTreePainter.h"
 #include "TerrainGrassPainter.h"
 #include "Terrn2FileFormat.h"
@@ -782,7 +783,18 @@ void TerrainEditorPanel::DrawPaintWindow()
         }
         else
         {
+            const bool is_physically_based = painter.IsPhysicallyBased();
+            const int max_layers = painter.GetMaxLayers();
             ImGui::TextUnformatted(_LC("TerrainEditor", "Layers of this map"));
+            ImGui::SameLine();
+            ImGui::TextColored(static_cast<int>(layers.size()) < max_layers ? COLOR_GOOD : COLOR_UNSAVED, "%d / %d", static_cast<int>(layers.size()), max_layers);
+            if (is_physically_based)
+                ImGui::TextDisabled(_LC("TerrainEditor", "With PBR: up to %d layers"), max_layers);
+            else
+            {
+                ImGui::TextDisabled(_LC("TerrainEditor", "Without PBR: up to %d layers"), max_layers);
+                ImGui::TextDisabled(_LC("TerrainEditor", "(new maps with PBR: %d)"), TerrainPainter::GetMaxPhysicallyBasedLayers());
+            }
             const float em = ImGui::GetFontSize();
             const bool compact = layers.size() > 5; // Name and note share a line
             const float swatch = em * (compact ? 1.8f : 3.f);
@@ -1203,15 +1215,6 @@ static void DrawBox(ImDrawList* drawlist, TerrainEditorBox const& bounds)
     }
 }
 
-void TerrainEditorPanel::DrawSelectionBoxes()
-{
-    if (!GetEditor()->IsSelecting() || !GetEditor()->HasSelection())
-        return;
-
-    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainSelection");
-    for (TerrainEditorBox const& bounds : GetEditor()->GetSelectionBoxes()) { DrawBox(drawlist, bounds); }
-}
-
 /// Outline and centre line
 static void DrawRoadPiece(ImDrawList* drawlist, std::vector<TerrainRoadBuilder::Segment> const& segments, ImU32 color, ImU32 fill)
 {
@@ -1225,6 +1228,38 @@ static void DrawRoadPiece(ImDrawList* drawlist, std::vector<TerrainRoadBuilder::
             drawlist->AddLine(corners[0], corners[1], color, 2.f);
             drawlist->AddLine(corners[3], corners[2], color, 2.f);
         }
+    }
+}
+
+void TerrainEditorPanel::DrawSelectionBoxes()
+{
+    if (!GetEditor()->IsSelecting() || !GetEditor()->HasSelection())
+        return;
+
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainSelection");
+    const std::vector<TerrainEditorBox> boxes = GetEditor()->GetSelectionBoxes();
+    static const size_t MAX_BOXES = 150, MAX_DOTS = 2000; // The list has room for 65536 corners
+    const ImU32 color = ImGui::GetColorU32(COLOR_SELECTION);
+    for (size_t i = 0; i < std::min(boxes.size(), MAX_DOTS); i++)
+    {
+        ImVec2 middle;
+        if (boxes.size() <= MAX_BOXES)
+            DrawBox(drawlist, boxes[i]);
+        else if (boxes[i].box.isFinite() && ProjectToScreen(boxes[i].transform * boxes[i].box.getCenter(), middle))
+            drawlist->AddCircleFilled(middle, 4.f, color, 8);
+    }
+
+    TerrainSelection const& group = GetEditor()->GetGroup();
+    for (TerrainSelection::RoadPiece const& piece : group.road_pieces) { DrawRoadPiece(drawlist, piece.segments, color, IM_COL32(255, 210, 60, 70)); }
+    for (TerrainRiverBuilder::RiverPtr const& river : group.waters)
+    {
+        static const float LIFT = 1.f; // Above the water of most rivers
+        const std::vector<Ogre::Vector2> outline = TerrainRiverBuilder::GetOutline(river);
+        auto get_point = [&outline](size_t i)
+        {
+            return Ogre::Vector3(outline[i].x, App::GetGameContext()->GetTerrain()->getHeightAt(outline[i].x, outline[i].y) + LIFT, outline[i].y);
+        };
+        for (size_t i = 1; i < outline.size(); i++) { DrawWorldLine(drawlist, get_point(i - 1), get_point(i), color, 4.f); }
     }
 }
 
@@ -1811,11 +1846,8 @@ void TerrainEditorPanel::DrawRailWindow()
 template <typename T> static void DrawSpeciesHeader(std::vector<T>& types)
 {
     const auto count = std::count_if(types.begin(), types.end(), [](T const& type) { return type.selected; });
-    ImGui::AlignTextToFramePadding();
     ImGui::Text("%s: %d", _LC("TerrainEditor", "Selected species"), static_cast<int>(count));
-    const char* label = _LC("TerrainEditor", "Deselect all");
-    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(label).x - ImGui::GetStyle().FramePadding.x * 2.f);
-    if (ImGui::Button(label))
+    if (ImGui::Button(_LC("TerrainEditor", "Deselect all"), ImVec2(-1.f, 0.f)))
     {
         for (T& type : types) { type.selected = false; }
     }
@@ -1976,6 +2008,7 @@ void TerrainEditorPanel::DrawSelectWindow()
     ImGui::SetNextWindowSizeConstraints(ImVec2(em * 19.f, 0.f), ImVec2(em * 19.f, ImGui::GetIO().DisplaySize.y));
     ImGui::Begin(_LC("TerrainEditor", "Select objects"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Left mouse: select an object, vehicle, tree, road or river"));
+    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Rectangle: selects all of these"));
     this->DrawSelectionSettings();
     this->EndWindow();
 }
@@ -1983,12 +2016,17 @@ void TerrainEditorPanel::DrawSelectWindow()
 void TerrainEditorPanel::DrawSelectionSettings()
 {
     TerrainEditor* editor = GetEditor();
-    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Draw a rectangle to select several objects, Shift adds or takes away"));
+    ImGui::TextWrapped("%s", _LC("TerrainEditor", "Draw a rectangle to select several things, Shift adds or takes away"));
     ImGui::TextWrapped("%s", _LC("TerrainEditor", "Drag the arrows or the square to move it, a ring to rotate it (Shift: steps)"));
     ImGui::Checkbox(_LC("TerrainEditor", "Dock paved areas to each other"), &m_is_dock_wanted);
     if (editor->HasSelection())
     {
-        ImGui::Text("%s: %s", _LC("TerrainEditor", "Selected"), editor->GetSelectionName().c_str());
+        ImGui::TextWrapped("%s: %s", _LC("TerrainEditor", "Selected"), editor->GetSelectionName().c_str());
+        TerrainSelection const& group = editor->GetGroup();
+        if (!group.road_pieces.empty() || !group.waters.empty())
+        {
+            ImGui::TextWrapped("%s", _LC("TerrainEditor", "Roads, rails and water can be deleted together with the rest, but stay when it's moved."));
+        }
         if (ImGui::Button(_LC("TerrainEditor", "Delete")))
         {
             editor->DeleteSelection();
@@ -2555,7 +2593,7 @@ void TerrainEditorPanel::DrawHintBar()
 void TerrainEditorPanel::DrawRotationGizmo()
 {
     TerrainEditor* editor = GetEditor();
-    if (!editor->IsSelecting() || !editor->HasSelection())
+    if (!editor->IsSelecting() || !editor->CanMoveSelection())
     {
         m_gizmo_axis = -1;
         m_gizmo_move = 0;

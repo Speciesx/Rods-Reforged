@@ -498,6 +498,15 @@ TerrainPbrMaterial* TerrainGeometryManager::getPbrMaterial()
     return material->HasFailed() ? nullptr : material;
 }
 
+int TerrainGeometryManager::GetMaxGrounds()
+{
+    if (this->getPbrMaterial() != nullptr)
+        return TerrainPbrMaterial::GetMaxEditedLayers();
+
+    Ogre::Terrain* page = m_spec->pages.empty() ? nullptr : m_ogre_terrain_group->getTerrain(m_spec->pages.front().pos_x, m_spec->pages.front().pos_z);
+    return page != nullptr ? page->getMaxLayers() : 0;
+}
+
 bool TerrainGeometryManager::CanAddGround()
 {
     if (this->getPbrMaterial() == nullptr || m_spec->pages.empty())

@@ -24,6 +24,7 @@
 #include "ProceduralManager.h"
 #include "TerrainEditor.h"
 #include "TerrainObjectManager.h"
+#include "TerrainSelection.h"
 
 #include <Ogre.h>
 
@@ -63,8 +64,22 @@ TerrainEditorBox GetTreeBox(TerrainObjectManager::PaintedTree const& tree);
 /// @param only_objects No vehicles, trees and roads
 TerrainPick Pick(Ogre::Vector2 const& mouse, Ogre::Vector2 const& screen_size, bool only_objects);
 
-/// Objects (and vehicles) whose middle is in the rectangle and not behind a hill; in pixels
-std::vector<TerrainEditorObjectPtr> PickInRectangle(Ogre::Vector2 const& min, Ogre::Vector2 const& max, Ogre::Vector2 const& screen_size, bool only_objects);
+/// On the screen, in pixels
+class ScreenRectangle
+{
+public:
+    ScreenRectangle(Ogre::Vector2 const& min, Ogre::Vector2 const& max, Ogre::Vector2 const& screen_size);
+    /// Also not behind a hill. `height`: how far it rises above that place
+    bool Contains(Ogre::Vector3 const& place, float height) const;
+
+private:
+    Ogre::Vector2 m_min, m_max, m_screen_size;
+    Ogre::Matrix4 m_view_projection;
+    Ogre::Vector3 m_eye;
+};
+
+/// Everything whose middle is in the rectangle: objects, vehicles, painted trees and the pieces of roads and railways. Without rivers and lakes
+TerrainSelection PickInRectangle(ScreenRectangle const& rectangle, bool only_objects);
 
 } // namespace TerrainPicker
 

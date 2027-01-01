@@ -954,6 +954,56 @@ bool TerrainRiverBuilder::CloseShore()
     return true;
 }
 
+std::vector<TerrainRiverBuilder::RiverPtr> TerrainRiverBuilder::GetWaters() const
+{
+    std::vector<RiverPtr> waters;
+    std::copy_if(m_rivers.begin(), m_rivers.end(), std::back_inserter(waters), [](RiverPtr const& river) { return IsOnMap(river); });
+    return waters;
+}
+
+std::vector<Vector2> TerrainRiverBuilder::GetOutline(RiverPtr const& river)
+{
+    if (river->state.lake && !river->state.lake->IsEmpty())
+    {
+        PointList outline = river->state.lake->GetShore().GetPoints();
+        outline.push_back(outline.front());
+        return outline;
+    }
+    if (!river->state.shape)
+        return river->state.points;
+
+    PointList outline;
+    for (RiverSection const& section : river->state.shape->GetSections()) { outline.push_back(Vector2(section.position.x, section.position.z)); }
+    return outline;
+}
+
+TerrainRiverBuilder::RiverPtr TerrainRiverBuilder::GetWaterAt(Vector3 const& position) const
+{
+    const RiverPtr river = this->FindRiver(position, /*is_lake:*/false).river;
+    return river ? river : this->FindRiver(position, /*is_lake:*/true).river;
+}
+
+void TerrainRiverBuilder::DeleteWaters(std::vector<RiverPtr> const& waters)
+{
+    this->FinishRiver();
+    this->Deselect();
+    m_history.BeginGroup();
+    for (RiverPtr const& river : waters)
+    {
+        if (!IsOnMap(river))
+            continue;
+
+        m_river = river;
+        State changed = river->state;
+        changed.points.clear();
+        changed.marks.clear();
+        changed.is_finished = false;
+        this->Commit(changed);
+    }
+    m_history.EndGroup();
+    this->Deselect();
+}
+
 void TerrainRiverBuilder::FinishRiver()
 {
     this->EndStroke();

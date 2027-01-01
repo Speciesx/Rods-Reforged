@@ -1956,6 +1956,47 @@ void TerrainRoadBuilder::DeleteSelectedPiece()
     }
 }
 
+void TerrainRoadBuilder::DeletePieces(std::vector<Handle> pieces)
+{
+    const bool was_rail_mode = m_is_rail_mode;
+    m_history.BeginGroup();
+    while (!pieces.empty())
+    {
+        const ProceduralObjectPtr road = pieces.front().road;
+        std::vector<int> points;
+        for (Handle const& piece : pieces)
+        {
+            if (piece.road == road && piece.point > 0 && piece.point < road->getNumPoints()) { points.push_back(piece.point); }
+        }
+        pieces.erase(std::remove_if(pieces.begin(), pieces.end(), [&road](Handle const& piece) { return piece.road == road; }), pieces.end());
+        if (points.empty())
+            continue;
+
+        this->SetRailMode(ProceduralManager::IsRailway(road)); // Each has its own settings
+        this->FinishRoad();
+        this->SelectRoad(road, points.front());
+        if (static_cast<int>(points.size()) == road->getNumPoints() - 1)
+        {
+            this->DeleteRoad();
+            continue;
+        }
+
+        // From the end: what is before a deleted piece stays in this road, with the same numbers
+        std::sort(points.begin(), points.end(), std::greater<int>());
+        const int old_count = road->getNumPoints();
+        const bool was_ring = IsClosed(road);
+        for (size_t i = 0; i < points.size() && road->getNumPoints() > 1; i++)
+        {
+            // A ring begins behind its first deleted piece afterwards
+            m_selected_piece = (was_ring && i > 0) ? old_count - points[0] + points[i] - 1 : points[i];
+            this->DeleteSelectedPiece();
+        }
+        this->FinishRoad();
+    }
+    m_history.EndGroup();
+    this->SetRailMode(was_rail_mode);
+}
+
 void TerrainRoadBuilder::DeleteRoad()
 {
     this->EndStroke();
@@ -3339,9 +3380,8 @@ void TerrainRoadBuilder::JoinWithTurnout()
     this->FinishRoad();
 }
 
-void TerrainRoadBuilder::SelectPieceAt(ProceduralObjectPtr road, Vector3 const& position)
+int TerrainRoadBuilder::GetPieceAt(ProceduralObjectPtr const& road, Vector3 const& position)
 {
-    this->FinishRoad();
     float nearest = Ogre::Math::POS_INFINITY;
     int piece = 1;
     for (Segment const& segment : GetSegments(road))
@@ -3353,6 +3393,13 @@ void TerrainRoadBuilder::SelectPieceAt(ProceduralObjectPtr road, Vector3 const& 
             piece = segment.point_index;
         }
     }
+    return piece;
+}
+
+void TerrainRoadBuilder::SelectPieceAt(ProceduralObjectPtr road, Vector3 const& position)
+{
+    this->FinishRoad();
+    const int piece = GetPieceAt(road, position);
     this->SelectRoad(road, piece);
     m_selected_piece = piece;
     m_selected_place = position;

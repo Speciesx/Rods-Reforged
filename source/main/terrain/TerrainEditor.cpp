@@ -46,6 +46,7 @@
 #include "TerrainRiverBuilder.h"
 #include "TerrainRoadBuilder.h"
 #include "TerrainSculptor.h"
+#include "TerrainSelection.h"
 #include "TerrainTreePainter.h"
 #include "TerrainGrassPainter.h"
 #include "Terrn2FileFormat.h"
@@ -64,7 +65,8 @@ const TerrainEditorObjectPtr TerrainEditor::TERRAINEDITOROBJECTPTR_NULL; // Dumm
 
 TerrainEditor::TerrainEditor():
     m_brush(std::make_unique<TerrainBrush>()),
-    m_history(std::make_unique<TerrainEditHistory>())
+    m_history(std::make_unique<TerrainEditHistory>()),
+    m_group(std::make_unique<TerrainSelection>())
 {
     m_sculptor = std::make_unique<TerrainSculptor>(*m_history, *m_brush);
     m_painter = std::make_unique<TerrainPainter>(*m_history, *m_brush);
@@ -176,10 +178,12 @@ void TerrainEditor::CommitTransform()
     }
     if (this->IsGroupSelected())
     {
-        const std::vector<GroupMember> group = m_group;
         m_history->BeginGroup();
-        for (GroupMember const& member : group) { this->CommitObject(member.object, member.tracked_position, member.tracked_rotation); }
+        this->PlaceTrees(/*is_final:*/true); // First: objects clear the trees below them
+        const std::vector<TerrainSelection::Object> objects = m_group->objects;
+        for (TerrainSelection::Object const& member : objects) { this->CommitObject(member.object, member.tracked_position, member.tracked_rotation); }
         m_history->EndGroup();
+        this->PruneGroup();
         this->TrackTransform();
         return;
     }
@@ -236,15 +240,20 @@ void TerrainEditor::TrackTransform()
     }
     if (this->IsGroupSelected())
     {
-        Ogre::Vector3 low = m_group[0].object->position, high = low;
-        for (GroupMember& member : m_group)
+        TerrainPtr terrain = App::GetGameContext()->GetTerrain();
+        Ogre::AxisAlignedBox area;
+        for (TerrainSelection::Object& member : m_group->objects)
         {
             member.tracked_position = member.object->position;
             member.tracked_rotation = member.object->rotation;
-            low.makeFloor(member.tracked_position);
-            high.makeCeil(member.tracked_position);
+            area.merge(member.tracked_position);
         }
-        m_group_middle = m_tracked_group_middle = (low + high) * 0.5f;
+        for (TerrainSelection::Tree& member : m_group->trees)
+        {
+            member.tracked = member.placed = terrain->getObjectManager()->GetPaintedTrees().at(member.id).def;
+            area.merge(Ogre::Vector3(member.tracked.x, terrain->getHeightAt(member.tracked.x, member.tracked.z), member.tracked.z));
+        }
+        m_group_middle = m_tracked_group_middle = area.isFinite() ? area.getCenter() : Ogre::Vector3::ZERO;
         return;
     }
     if (m_selected_object_id == TERRAINEDITOROBJECTID_INVALID)
@@ -261,20 +270,30 @@ void TerrainEditor::OnObjectRemoved(TerrainEditorObjectID_t id)
     else if (id < m_selected_object_id)
         m_selected_object_id--;
 
-    if (this->IsGroupSelected())
-    {
-        std::vector<TerrainEditorObjectPtr> left;
-        TerrainEditorObjectPtrVec const& objects = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
-        for (GroupMember const& member : m_group)
-        {
-            if (std::find(objects.begin(), objects.end(), member.object) != objects.end()) { left.push_back(member.object); }
-        }
-        if (left.size() != m_group.size())
-        {
-            m_group.clear();
-            this->SelectObjects(left);
-        }
-    }
+    this->PruneGroup();
+}
+
+void TerrainEditor::PruneGroup()
+{
+    if (!this->IsGroupSelected())
+        return;
+
+    TerrainObjectManager* manager = App::GetGameContext()->GetTerrain()->getObjectManager();
+    TerrainEditorObjectPtrVec const& list = manager->GetEditorObjects();
+    std::vector<TerrainSelection::Object>& objects = m_group->objects;
+    const size_t old_count = objects.size();
+    objects.erase(std::remove_if(objects.begin(), objects.end(), [&list](TerrainSelection::Object const& member)
+        { return std::find(list.begin(), list.end(), member.object) == list.end(); }), objects.end());
+    std::vector<TerrainSelection::Tree>& trees = m_group->trees;
+    trees.erase(std::remove_if(trees.begin(), trees.end(), [manager](TerrainSelection::Tree const& member)
+        { return manager->GetPaintedTrees().count(member.id) == 0; }), trees.end());
+    std::vector<TerrainSelection::RoadPiece>& pieces = m_group->road_pieces;
+    pieces.erase(std::remove_if(pieces.begin(), pieces.end(), [](TerrainSelection::RoadPiece const& member)
+        { return member.handle.point >= member.handle.road->getNumPoints(); }), pieces.end());
+    std::vector<TerrainRiverBuilder::RiverPtr>& waters = m_group->waters;
+    waters.erase(std::remove_if(waters.begin(), waters.end(), [](TerrainRiverBuilder::RiverPtr const& river)
+        { return !TerrainRiverBuilder::IsOnMap(river); }), waters.end());
+    if (objects.size() != old_count) { this->UpdateHighlight(); }
 }
 
 std::vector<std::string> TerrainEditor::GetRecentTerrains()
@@ -523,6 +542,8 @@ void TerrainEditor::HandleRequests()
         m_river_builder->OnHistoryChanged();
         if (!this->IsTreeSelected())
             m_selected_tree_id = -1; // Undone
+        this->PruneGroup();
+        for (TerrainSelection::RoadPiece& member : m_group->road_pieces) { member.segments = TerrainRoadBuilder::GetPieceSegments(member.handle); }
         this->TrackTransform();
         if (m_object_tracking && m_selected_object_id != TERRAINEDITOROBJECTID_INVALID)
         {
@@ -540,29 +561,57 @@ void TerrainEditor::HandleSelectRequest()
 {
     const Ogre::Vector2 screen_size(ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y);
     const bool only_objects = m_mode == TerrainEditorMode::OBJECTS;
-    std::vector<TerrainEditorObjectPtr> selected = m_is_select_added ? this->GetSelectedObjects() : std::vector<TerrainEditorObjectPtr>();
+    TerrainSelection selected = m_is_select_added ? this->GetSelection() : TerrainSelection();
     if (m_select_min != m_select_max)
     {
-        for (TerrainEditorObjectPtr const& object : TerrainPicker::PickInRectangle(m_select_min, m_select_max, screen_size, only_objects))
+        const TerrainPicker::ScreenRectangle rectangle(m_select_min, m_select_max, screen_size);
+        TerrainSelection found = TerrainPicker::PickInRectangle(rectangle, only_objects);
+        if (!only_objects)
         {
-            if (std::find(selected.begin(), selected.end(), object) == selected.end()) { selected.push_back(object); }
+            for (TerrainRiverBuilder::RiverPtr const& river : m_river_builder->GetWaters())
+            {
+                const std::vector<Ogre::Vector2> outline = TerrainRiverBuilder::GetOutline(river);
+                Ogre::Vector2 middle = outline[outline.size() / 2];
+                if (river->is_lake)
+                {
+                    middle = Ogre::Vector2::ZERO;
+                    for (Ogre::Vector2 const& point : outline) { middle += point / static_cast<float>(outline.size()); }
+                }
+                const float height = App::GetGameContext()->GetTerrain()->getHeightAt(middle.x, middle.y);
+                if (rectangle.Contains(Ogre::Vector3(middle.x, height, middle.y), /*height:*/0.5f)) { found.waters.push_back(river); }
+            }
         }
-        this->SelectObjects(selected);
+        selected.Add(found);
+        this->Select(selected);
         return;
     }
 
     const TerrainPick pick = TerrainPicker::Pick(m_select_min, screen_size, only_objects);
     if (m_is_select_added)
     {
-        if (pick.object_id == TERRAINEDITOROBJECTID_INVALID)
+        TerrainObjectManager* manager = App::GetGameContext()->GetTerrain()->getObjectManager();
+        TerrainSelection clicked;
+        if (pick.object_id != TERRAINEDITOROBJECTID_INVALID)
+            clicked.objects.push_back({ manager->GetEditorObjects()[pick.object_id] });
+        else if (pick.tree_id != -1)
+        {
+            TObjTreeInstance const& tree = manager->GetPaintedTrees().at(pick.tree_id).def;
+            clicked.trees.push_back({ pick.tree_id, tree, tree });
+        }
+        else if (pick.road)
+        {
+            const TerrainRoadBuilder::Handle piece = { pick.road, TerrainRoadBuilder::GetPieceAt(pick.road, pick.position) };
+            clicked.road_pieces.push_back({ piece, TerrainRoadBuilder::GetPieceSegments(piece) });
+        }
+        else if (!only_objects && pick.is_ground)
+        {
+            const TerrainRiverBuilder::RiverPtr river = m_river_builder->GetWaterAt(pick.position);
+            if (river) { clicked.waters.push_back(river); }
+        }
+        if (clicked.GetCount() == 0)
             return; // Keep the others
-        const TerrainEditorObjectPtr object = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects()[pick.object_id];
-        const auto found = std::find(selected.begin(), selected.end(), object);
-        if (found != selected.end())
-            selected.erase(found);
-        else
-            selected.push_back(object);
-        this->SelectObjects(selected);
+        selected.Toggle(clicked);
+        this->Select(selected);
     }
     else if (pick.tree_id != -1)
         this->SelectTree(pick.tree_id);
@@ -1257,11 +1306,20 @@ void TerrainEditor::RotateSelection(Ogre::Quaternion const& world_delta, Ogre::V
 {
     if (this->IsGroupSelected())
     {
-        for (GroupMember const& member : m_group)
+        for (TerrainSelection::Object const& member : m_group->objects)
         {
             member.object->setPosition(m_tracked_group_middle + world_delta * (member.tracked_position - m_tracked_group_middle));
             TurnObject(member.object, world_delta, member.tracked_rotation);
         }
+        for (TerrainSelection::Tree& member : m_group->trees)
+        {
+            const Ogre::Vector3 offset(member.tracked.x - m_tracked_group_middle.x, 0.f, member.tracked.z - m_tracked_group_middle.z);
+            const Ogre::Vector3 place = m_tracked_group_middle + world_delta * offset;
+            member.placed.x = place.x;
+            member.placed.z = place.z;
+            member.placed.yaw = member.tracked.yaw + world_delta.getYaw().valueDegrees();
+        }
+        this->PlaceTrees(/*is_final:*/false);
         return;
     }
     if (this->IsTreeSelected())
@@ -1281,7 +1339,13 @@ void TerrainEditor::MoveSelection(Ogre::Vector3 const& position)
 {
     if (this->IsGroupSelected())
     {
-        for (GroupMember const& member : m_group) { member.object->setPosition(position + member.tracked_position - m_tracked_group_middle); }
+        for (TerrainSelection::Object const& member : m_group->objects) { member.object->setPosition(position + member.tracked_position - m_tracked_group_middle); }
+        for (TerrainSelection::Tree& member : m_group->trees)
+        {
+            member.placed.x = position.x + member.tracked.x - m_tracked_group_middle.x;
+            member.placed.z = position.z + member.tracked.z - m_tracked_group_middle.z;
+        }
+        this->PlaceTrees(/*is_final:*/false);
         m_group_middle = position;
         return;
     }
@@ -1298,6 +1362,27 @@ void TerrainEditor::MoveSelection(Ogre::Vector3 const& position)
     if (m_object_tracking)
     {
         App::GetGameContext()->GetPlayerCharacter()->setPosition(position);
+    }
+}
+
+/// @param is_final Else they're still being dragged
+void TerrainEditor::PlaceTrees(bool is_final)
+{
+    static const size_t MAX_DRAGGED = 30; // More than that is too slow in every frame, only their boxes are shown
+
+    if (!is_final && m_group->trees.size() > MAX_DRAGGED)
+        return;
+
+    auto const& painted_trees = App::GetGameContext()->GetTerrain()->getObjectManager()->GetPaintedTrees();
+    for (TerrainSelection::Tree const& member : m_group->trees)
+    {
+        TObjTreeInstance const& placed = member.placed;
+        const bool is_moved = placed.x != member.tracked.x || placed.z != member.tracked.z || placed.yaw != member.tracked.yaw;
+        if (painted_trees.count(member.id) == 0 || (is_final && !is_moved && painted_trees.at(member.id).def.collision_mesh == member.tracked.collision_mesh))
+            continue;
+
+        m_tree_painter->MoveTree(member.id, placed.x, placed.z, placed.yaw);
+        if (is_final) { m_tree_painter->FinishMove(member.id, member.tracked); }
     }
 }
 
@@ -1326,7 +1411,7 @@ void TerrainEditor::SetSelectedObjectByID(TerrainEditorObjectID_t id)
     if (this->IsGroupSelected())
     {
         this->CommitTransform();
-        m_group.clear();
+        *m_group = TerrainSelection();
         this->UpdateHighlight();
     }
 
@@ -1367,30 +1452,57 @@ void TerrainEditor::SetSelectedObjectByID(TerrainEditorObjectID_t id)
 std::vector<TerrainEditorObjectPtr> TerrainEditor::GetSelectedObjects()
 {
     std::vector<TerrainEditorObjectPtr> objects;
-    for (GroupMember const& member : m_group) { objects.push_back(member.object); }
+    for (TerrainSelection::Object const& member : m_group->objects) { objects.push_back(member.object); }
     if (m_selected_object_id != TERRAINEDITOROBJECTID_INVALID) { objects.push_back(this->FetchSelectedObject()); }
     return objects;
 }
 
-void TerrainEditor::SelectObjects(std::vector<TerrainEditorObjectPtr> const& objects)
+TerrainSelection TerrainEditor::GetSelection()
+{
+    TerrainSelection selection = *m_group;
+    if (m_selected_object_id != TERRAINEDITOROBJECTID_INVALID) { selection.objects.push_back({ this->FetchSelectedObject() }); }
+    if (this->IsTreeSelected())
+    {
+        TObjTreeInstance const& tree = App::GetGameContext()->GetTerrain()->getObjectManager()->GetPaintedTrees().at(m_selected_tree_id).def;
+        selection.trees.push_back({ m_selected_tree_id, tree, tree });
+    }
+    return selection;
+}
+
+void TerrainEditor::Select(TerrainSelection const& selection)
 {
     TerrainObjectManager* manager = App::GetGameContext()->GetTerrain()->getObjectManager();
     this->ClearSelectedObject();
-    if (objects.size() == 1)
+    if (selection.GetCount() == 1 && !selection.objects.empty())
     {
         TerrainEditorObjectPtrVec const& list = manager->GetEditorObjects();
-        this->SetSelectedObjectByID(static_cast<TerrainEditorObjectID_t>(std::find(list.begin(), list.end(), objects[0]) - list.begin()));
-    }
-    if (objects.size() < 2)
+        this->SetSelectedObjectByID(static_cast<TerrainEditorObjectID_t>(std::find(list.begin(), list.end(), selection.objects[0].object) - list.begin()));
         return;
-
-    for (TerrainEditorObjectPtr const& object : objects)
+    }
+    if (selection.GetCount() == 1 && !selection.trees.empty())
     {
-        m_group.push_back({ object, object->position, object->rotation });
-        if (object->special_object_type != TObjSpecialObject::NONE) { manager->SpawnSinglePredefinedActor(object); }
+        this->SelectTree(selection.trees[0].id);
+        return;
+    }
+
+    *m_group = selection;
+    this->PruneGroup(); // Finishing the old selection may have cleared trees
+    for (TerrainSelection::Object const& member : m_group->objects)
+    {
+        if (member.object->special_object_type != TObjSpecialObject::NONE) { manager->SpawnSinglePredefinedActor(member.object); }
     }
     this->TrackTransform();
     this->UpdateHighlight();
+}
+
+bool TerrainEditor::IsGroupSelected() const
+{
+    return m_group->GetCount() > 0;
+}
+
+bool TerrainEditor::CanMoveSelection() const
+{
+    return this->HasSelection() && (!this->IsGroupSelected() || m_group->CanMove());
 }
 
 void TerrainEditor::SelectTree(int id)
@@ -1422,7 +1534,15 @@ std::string TerrainEditor::GetSelectionName()
     }
     if (this->IsGroupSelected())
     {
-        return fmt::format("{} {}", m_group.size(), std::string(_LC("TerrainEditor", "objects")));
+        const std::pair<size_t, std::string> parts[] = {
+            {m_group->objects.size(), _LC("TerrainEditor", "objects")}, {m_group->trees.size(), _LC("TerrainEditor", "trees")},
+            {m_group->road_pieces.size(), _LC("TerrainEditor", "pieces of roads or rails")}, {m_group->waters.size(), _LC("TerrainEditor", "rivers or lakes")} };
+        std::string name;
+        for (auto const& part : parts)
+        {
+            if (part.first > 0) { name += fmt::format("{}{} {}", name.empty() ? "" : ", ", part.first, part.second); }
+        }
+        return name;
     }
     return this->HasSelection() ? this->FetchSelectedObject()->name : std::string();
 }
@@ -1459,6 +1579,7 @@ std::vector<TerrainEditorBox> TerrainEditor::GetSelectionBoxes()
         boxes.push_back(TerrainPicker::GetTreeBox(App::GetGameContext()->GetTerrain()->getObjectManager()->GetPaintedTrees().at(m_selected_tree_id)));
     }
     for (TerrainEditorObjectPtr const& object : this->GetSelectedObjects()) { boxes.push_back(TerrainPicker::GetObjectBox(object)); }
+    for (TerrainSelection::Tree const& member : m_group->trees) { boxes.push_back(TerrainPicker::GetTreeBox(TerrainObjectManager::PaintedTree{ member.placed, {} })); }
     return boxes;
 }
 
@@ -1467,20 +1588,27 @@ void TerrainEditor::DeleteSelection()
     this->CommitTransform();
     if (this->IsTreeSelected())
     {
-        m_tree_painter->DeleteTree(m_selected_tree_id);
+        m_tree_painter->DeleteTrees({ m_selected_tree_id });
         m_selected_tree_id = -1;
     }
     else if (this->IsGroupSelected())
     {
-        const std::vector<TerrainEditorObjectPtr> objects = this->GetSelectedObjects();
+        const TerrainSelection group = *m_group;
         this->ClearSelectedObject();
         TerrainEditorObjectPtrVec const& list = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
         m_history->BeginGroup();
-        for (TerrainEditorObjectPtr const& object : objects)
+        for (TerrainSelection::Object const& member : group.objects)
         {
-            const auto found = std::find(list.begin(), list.end(), object);
+            const auto found = std::find(list.begin(), list.end(), member.object);
             if (found != list.end()) { m_placer->Delete(static_cast<TerrainEditorObjectID_t>(found - list.begin())); }
         }
+        std::vector<int> trees;
+        for (TerrainSelection::Tree const& member : group.trees) { trees.push_back(member.id); }
+        m_tree_painter->DeleteTrees(trees);
+        std::vector<TerrainRoadBuilder::Handle> pieces;
+        for (TerrainSelection::RoadPiece const& member : group.road_pieces) { pieces.push_back(member.handle); }
+        m_road_builder->DeletePieces(pieces);
+        if (!group.waters.empty()) { m_river_builder->DeleteWaters(group.waters); }
         m_history->EndGroup();
     }
     else if (this->HasSelection())

@@ -47,6 +47,7 @@ struct TerrainBrush;
 struct TerrainEditorBox;
 struct TerrainExportRequest;
 struct TerrainPackage;
+struct TerrainSelection;
 struct TObjTreeInstance;
 
 /// Rails: single pieces. Railway: laid like a road, with the same tool
@@ -161,11 +162,13 @@ public:
         m_is_select_requested = true;
     }
 
-    /// @name Selection: an object, a vehicle, a painted tree or several objects and vehicles
+    /// @name Selection: an object, a vehicle, a painted tree or a group of whatever is on the map
     /// @{
     bool IsSelecting() const; //!< A click selects: with the tool for that, or the one for objects if none is in hand
     bool HasSelection() const;
-    bool IsGroupSelected() const { return !m_group.empty(); } //!< They turn only about the Y axis, around their middle
+    bool IsGroupSelected() const; //!< They turn only about the Y axis, around their middle
+    TerrainSelection const& GetGroup() const { return *m_group; }
+    bool CanMoveSelection() const; //!< Roads and water can only be deleted
     bool IsTreeSelected() const; //!< Trees stand on the ground and turn only about the Y axis
     std::string GetSelectionName();
     Ogre::Vector3 GetSelectionPosition();
@@ -226,8 +229,11 @@ private:
     void HighlightObject(TerrainEditorObjectPtr const& object);
     void TrackTransform();     //!< Takes the current place of the selection as the starting point
     void HandleSelectRequest();
-    void SelectObjects(std::vector<TerrainEditorObjectPtr> const& objects); //!< None, one or several
-    std::vector<TerrainEditorObjectPtr> GetSelectedObjects(); //!< Without a tree
+    void Select(TerrainSelection const& selection);
+    TerrainSelection GetSelection(); //!< Also a single object or tree
+    void PruneGroup();         //!< Takes out what isn't on the map anymore
+    std::vector<TerrainEditorObjectPtr> GetSelectedObjects(); //!< Without trees
+    void PlaceTrees(bool is_final);
     void HandleRequests();
     void SelectTree(int id);
     bool SaveIntoResourceGroup(std::string const& resource_group, std::string const& terrn2_filename);
@@ -280,13 +286,7 @@ private:
     Ogre::Vector3       m_tracked_rotation = Ogre::Vector3::ZERO;
     int                 m_selected_tree_id = -1;    //!< Painted tree; never together with an object
     std::unique_ptr<TObjTreeInstance> m_tracked_tree; //!< Same as `m_tracked_position`, for the tree
-    struct GroupMember
-    {
-        TerrainEditorObjectPtr object;
-        Ogre::Vector3          tracked_position;
-        Ogre::Vector3          tracked_rotation;
-    };
-    std::vector<GroupMember> m_group;               //!< Two or more; never together with a single object or a tree
+    std::unique_ptr<TerrainSelection> m_group;      //!< Empty, or more than a single object or a tree; never together with those
     Ogre::Vector3       m_group_middle = Ogre::Vector3::ZERO;         //!< Now
     Ogre::Vector3       m_tracked_group_middle = Ogre::Vector3::ZERO;
     int                 m_num_highlights = 0;

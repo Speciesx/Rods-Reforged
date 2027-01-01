@@ -66,6 +66,9 @@ public:
 
     /// Grounds of the game which the map doesn't have yet, empty if there is no room for more
     std::vector<GameGround> GetMissingGrounds() const;
+    bool IsPhysicallyBased() const;
+    int  GetMaxLayers() const; //!< Depends on that
+    static int GetMaxPhysicallyBasedLayers(); //!< Also if this map isn't
     bool IsFull() const; //!< Physically based, but without room for more
     void AddGround(GameGround const& ground); //!< Selects it, too. One undo step
 

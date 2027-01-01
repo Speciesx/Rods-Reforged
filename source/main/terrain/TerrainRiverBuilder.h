@@ -133,12 +133,25 @@ private:
         std::shared_ptr<LakeShape const>    lake;
         std::shared_ptr<CarvedGround const> ground;
     };
+
+public:
     struct River
     {
         State state;
         bool  is_lake = false;
     };
     typedef std::shared_ptr<River> RiverPtr;
+
+    /// @name For the tool which selects everything
+    /// @{
+    std::vector<RiverPtr> GetWaters() const; //!< Rivers and lakes which are on the map
+    static bool IsOnMap(RiverPtr const& river) { return !river->state.points.empty(); } //!< Not deleted
+    static std::vector<Ogre::Vector2> GetOutline(RiverPtr const& river); //!< Middle of a river, shore of a lake (closed); X, Z
+    RiverPtr GetWaterAt(Ogre::Vector3 const& position) const; //!< A river rather than a lake; null if there's none
+    void DeleteWaters(std::vector<RiverPtr> const& waters); //!< Undoable
+    /// @}
+
+private:
     struct RiverCommand;
     static void WriteGround(std::ostream& stream, CarvedGround const& ground);
     static bool ReadGround(std::istream& stream, CarvedGround& ground);

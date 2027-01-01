@@ -222,32 +222,63 @@ static TriangleList ReadTriangles(Ogre::MeshPtr const& mesh)
     return triangles;
 }
 
-std::vector<TerrainEditorObjectPtr> TerrainPicker::PickInRectangle(Ogre::Vector2 const& min, Ogre::Vector2 const& max, Ogre::Vector2 const& screen_size, bool only_objects)
+TerrainPicker::ScreenRectangle::ScreenRectangle(Ogre::Vector2 const& min, Ogre::Vector2 const& max, Ogre::Vector2 const& screen_size):
+    m_min(min), m_max(max), m_screen_size(screen_size)
 {
-    std::vector<TerrainEditorObjectPtr> found;
     Ogre::Camera* camera = App::GetCameraManager()->GetCamera();
-    const Ogre::Matrix4 view_projection = camera->getProjectionMatrix() * camera->getViewMatrix();
-    const Vector3 eye = camera->getDerivedPosition();
-    Ogre::TerrainGroup* ground = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();
-    for (TerrainEditorObjectPtr const& object : App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects())
+    m_view_projection = camera->getProjectionMatrix() * camera->getViewMatrix();
+    m_eye = camera->getDerivedPosition();
+}
+
+bool TerrainPicker::ScreenRectangle::Contains(Vector3 const& place, float height) const
+{
+    const Ogre::Vector4 clip = m_view_projection * Ogre::Vector4(place.x, place.y, place.z, 1.f);
+    if (clip.w <= 0.1f)
+        return false; // Behind the camera
+    const float x = (clip.x / clip.w + 1.f) * 0.5f * m_screen_size.x, y = (1.f - clip.y / clip.w) * 0.5f * m_screen_size.y;
+    if (x < m_min.x || x > m_max.x || y < m_min.y || y > m_max.y)
+        return false;
+
+    // The top counts: the middle of flat objects may be below the ground
+    const Vector3 path = place + Vector3(0.f, height, 0.f) - m_eye;
+    const Ogre::TerrainGroup::RayResult hill =
+        App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup()->rayIntersects(Ogre::Ray(m_eye, path.normalisedCopy()));
+    return !hill.hit || m_eye.distance(hill.position) >= path.length() - GROUND_TOLERANCE;
+}
+
+TerrainSelection TerrainPicker::PickInRectangle(ScreenRectangle const& rectangle, bool only_objects)
+{
+    TerrainSelection found;
+    auto contains_box = [&rectangle](TerrainEditorBox const& bounds)
     {
-        if (IsSwitch(object->name) || (only_objects && IsVehicle(object)))
-            continue;
+        return bounds.box.isFinite() && rectangle.Contains(bounds.transform * bounds.box.getCenter(), bounds.box.getHalfSize().length() * 0.5f);
+    };
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    for (TerrainEditorObjectPtr const& object : objects->GetEditorObjects())
+    {
+        if (!IsSwitch(object->name) && !(only_objects && IsVehicle(object)) && contains_box(GetObjectBox(object))) { found.objects.push_back({ object }); }
+    }
+    if (only_objects)
+        return found;
 
-        const TerrainEditorBox bounds = GetObjectBox(object);
-        const Vector3 middle = bounds.transform * bounds.box.getCenter();
-        const Ogre::Vector4 clip = view_projection * Ogre::Vector4(middle.x, middle.y, middle.z, 1.f);
-        if (clip.w <= 0.1f)
-            continue; // Behind the camera
-        const float x = (clip.x / clip.w + 1.f) * 0.5f * screen_size.x, y = (1.f - clip.y / clip.w) * 0.5f * screen_size.y;
-        if (x < min.x || x > max.x || y < min.y || y > max.y)
-            continue;
+    for (auto const& tree : objects->GetPaintedTrees())
+    {
+        if (contains_box(GetTreeBox(tree.second))) { found.trees.push_back({ tree.first, tree.second.def, tree.second.def }); }
+    }
+    ProceduralManagerPtr roads = App::GetGameContext()->GetTerrain()->getProceduralManager();
+    for (int i = 0; i < roads->getNumObjects(); i++)
+    {
+        static const float HEIGHT = 0.5f;
 
-        // The top counts: the middle of flat objects may be below the ground
-        const Vector3 top = middle + Vector3(0.f, bounds.box.getHalfSize().length() * 0.5f, 0.f);
-        const Vector3 path = top - eye;
-        const Ogre::TerrainGroup::RayResult hill = ground->rayIntersects(Ogre::Ray(eye, path.normalisedCopy()));
-        if (!hill.hit || eye.distance(hill.position) >= path.length() - GROUND_TOLERANCE) { found.push_back(object); }
+        const ProceduralObjectPtr road = roads->getObject(i);
+        std::map<int, std::vector<TerrainRoadBuilder::Segment>> pieces;
+        for (TerrainRoadBuilder::Segment const& segment : TerrainRoadBuilder::GetSegments(road)) { pieces[segment.point_index].push_back(segment); }
+        for (auto const& piece : pieces)
+        {
+            TerrainRoadBuilder::Segment const& middle = piece.second[piece.second.size() / 2];
+            const Vector3 place = (piece.second.size() % 2 == 0) ? middle.start : (middle.start + middle.end) * 0.5f;
+            if (rectangle.Contains(place, HEIGHT)) { found.road_pieces.push_back({ { road, piece.first }, piece.second }); }
+        }
     }
     return found;
 }

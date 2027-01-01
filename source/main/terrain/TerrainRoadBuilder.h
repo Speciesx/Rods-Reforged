@@ -63,6 +63,16 @@ public:
     };
     static std::vector<Segment> GetSegments(ProceduralObjectPtr road);
 
+    /// A point which can be picked with the mouse: the ends of all roads and every point of the current one
+    struct Handle
+    {
+        ProceduralObjectPtr road;
+        int                 point = -1;
+        bool                is_end = false;
+
+        bool operator==(Handle const& other) const { return road == other.road && point == other.point; }
+    };
+
     TerrainRoadBuilder(TerrainEditHistory& history, TerrainBrush& brush, TerrainSculptor& sculptor, TerrainTreePainter& tree_painter):
         TerrainTool(history, brush), m_sculptor(sculptor), m_tree_painter(tree_painter) { this->SetRailMode(true); this->SetRailClass(m_rail_class); this->SetRailMode(false); }
 
@@ -138,6 +148,12 @@ public:
     bool HasLaneTransition() const; //!< Has the current road two lanes and four?
     void ApplySettings(); //!< What was changed since the last time is applied to all points of the current road
     void SelectPieceAt(ProceduralObjectPtr road, Ogre::Vector3 const& position); //!< It must fit the mode
+    /// @name For the tool which selects everything
+    /// @{
+    static std::vector<Segment> GetPieceSegments(Handle const& piece) { return GetPiece(piece.road, piece.point); }
+    static int GetPieceAt(ProceduralObjectPtr const& road, Ogre::Vector3 const& position); //!< The nearest one; the point it leads to
+    void DeletePieces(std::vector<Handle> pieces); //!< Of any roads and railways. Undoable
+    /// @}
     bool HasSharpBends() const; //!< The current road was made with the old smoothing or without any
     void RoundCurrentRoad(); //!< All bends get the radius
     float GetSteepestSlope() const { return m_road ? GetSteepestSlope(m_road) : 0.f; } //!< Of the current road
@@ -152,15 +168,6 @@ public:
     /// All roads changed with the builder; some may not be in a .tobj file yet
     std::vector<ProceduralObjectPtr> const& GetEditedRoads() const { return m_edited_roads; }
 
-    /// A point which can be picked with the mouse: the ends of all roads and every point of the current one
-    struct Handle
-    {
-        ProceduralObjectPtr road;
-        int                 point = -1;
-        bool                is_end = false;
-
-        bool operator==(Handle const& other) const { return road == other.road && point == other.point; }
-    };
     std::vector<Handle> const& GetHandles() const { return m_handles; }
     bool IsHovered(Handle const& handle) const { return handle == m_hovered_point; }
     bool IsActiveEnd(Handle const& handle) const; //!< Building goes on here

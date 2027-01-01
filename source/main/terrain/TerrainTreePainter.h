@@ -68,7 +68,7 @@ public:
     /// @{
     void MoveTree(int id, float x, float z, float yaw); //!< While dragging: without collision and undo step
     void FinishMove(int id, TObjTreeInstance const& before); //!< Brings the collision back; makes an undo step if the tree was moved
-    void DeleteTree(int id); //!< Undoable
+    void DeleteTrees(std::vector<int> const& ids); //!< Undoable
     void DeleteTreesOnRoad(std::vector<TerrainRoadBuilder::Segment> const& road); //!< Undoable
     void DeleteTreesWhere(std::function<bool(float x, float z)> const& is_wanted); //!< Undoable
     std::string GetTreeName(std::string const& mesh); //!< As in the species list
