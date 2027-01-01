@@ -788,7 +788,8 @@ void GearIcon(float cx, float cy, bool hovered)
 
 /// Round gauge, 270 degrees; returns nothing. Angles: -135 (min) .. +135 (max)
 void Gauge(float cx, float cy, float R, bool dial, float vmin, float vmax, float major, float minor, float label_div,
-           float val, float red_from, float zero, const color&in fill, float label_size)
+           float val, float red_from, float zero, const color&in fill, float label_size,
+           float label_radius = 0.67f, float min_tick_width = 0.f)
 {
     const float k = c.k;
     if (dial)
@@ -812,10 +813,16 @@ void Gauge(float cx, float cy, float R, bool dial, float vmin, float vmax, float
         const float q = (v - vmin) / major;
         const bool mj = abs(q - round_i(q)) < 0.01f;
         const color col = (v >= red_from - 0.001f) ? COL_RED : ((v < zero - 0.001f) ? COL_GREEN : g_col_face);
-        c.dl.AddLine(c.Pol(cx, cy, R * 0.90f, a), c.Pol(cx, cy, R * (mj ? 0.80f : 0.85f), a), col, (mj ? 2.2f : 1.2f) * R / 100.f * k);
+        c.dl.AddLine(c.Pol(cx, cy, R * 0.90f, a), c.Pol(cx, cy, R * (mj ? 0.80f : 0.85f), a), col, fmax(min_tick_width, (mj ? 2.2f : 1.2f) * R / 100.f * k));
         if (mj && label_size > 0.f)
-            c.TextAt(c.Pol(cx, cy, R * 0.67f, a), formatFloat(v / label_div, "", 0, (label_div < 1.f) ? 1 : 0), label_size, col);
+            c.TextAt(c.Pol(cx, cy, R * label_radius, a), GaugeLabel(v / label_div), label_size, col);
     }
+}
+
+/// With a decimal only if there is one
+string GaugeLabel(float v)
+{
+    return formatFloat(v, "", 0, (abs(v - round_i(v)) > 0.05f) ? 1 : 0);
 }
 
 float GA(float v, float vmin, float vmax)
@@ -986,11 +993,22 @@ void RpmGauge(float cx, float cy, float R, bool dial)
 
 void BoostGauge(float cx, float cy, float R)
 {
-    const float step = (r.boost_max > 3.f) ? 10.f : 1.f;
-    Gauge(cx, cy, R, true, 0.f, r.boost_max, step, step * 0.5f, 1.f, r.boost, 1e9f, 0.f, COL_WARN, R * 0.26f);
-    c.Text(cx, cy + R * 0.50f, formatFloat(r.boost, "", 0, (r.boost_max > 3.f) ? 0 : 1), R * 0.34f, COL_TEXT);
+    float major, minor;
+    if (r.imperial)
+    {
+        major = (r.boost_max <= 30.f) ? 5.f : ((r.boost_max <= 60.f) ? 10.f : 20.f);
+        minor = (r.boost_max <= 30.f) ? 1.f : ((r.boost_max <= 60.f) ? 2.f : 5.f);
+    }
+    else
+    {
+        major = (r.boost_max <= 3.f) ? 0.5f : 1.f;
+        minor = (r.boost_max <= 3.f) ? 0.1f : 0.2f;
+    }
+    const float scale_max = Ceil(r.boost_max, major); // ends with a number
+    Gauge(cx, cy, R, true, 0.f, scale_max, major, minor, 1.f, r.boost, 1e9f, 0.f, COL_WARN, R * 0.23f, 0.63f, 1.f);
+    c.Text(cx, cy + R * 0.50f, formatFloat(r.boost, "", 0, r.imperial ? 0 : 1), R * 0.34f, COL_TEXT);
     c.Text(cx, cy + R * 0.78f, r.boost_unit, R * 0.20f, COL_MUTED);
-    Needle(cx, cy, R, GA(r.boost, 0.f, r.boost_max), false);
+    Needle(cx, cy, R, GA(r.boost, 0.f, scale_max), false);
 }
 
 /// Tilt gauge: scale -45..45 at the top, vehicle silhouette rotated by the angle
@@ -1648,7 +1666,7 @@ void CardRpm(float x, float w)
         const float bx0 = x + 54.f, bx1 = x + w - 58.f;
         c.Rect(bx0, by - 2.5f, bx1 - bx0, 5.f, COL_TRACK, Col(0, 0, 0, 0), 2.5f);
         c.Rect(bx0, by - 2.5f, (bx1 - bx0) * clampf(r.boost / r.boost_max, 0.f, 1.f), 5.f, g_col_rpm, Col(0, 0, 0, 0), 2.5f);
-        c.TextR(x + w - 12.f, by, formatFloat(r.boost, "", 0, (r.boost_max > 3.f) ? 0 : 1) + " " + r.boost_unit, 10.5f, COL_TEXT);
+        c.TextR(x + w - 12.f, by, formatFloat(r.boost, "", 0, r.imperial ? 0 : 1) + " " + r.boost_unit, 10.5f, COL_TEXT);
     }
 }
 
