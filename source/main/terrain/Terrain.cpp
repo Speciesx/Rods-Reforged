@@ -194,6 +194,10 @@ bool RoR::Terrain::initialize()
     {
         return false; // Error already reported
     }
+    if (SkyX_manager != nullptr)
+    {
+        SkyX_manager->UpdateSceneLight(); // Depends on the kind of ground, which is known now
+    }
 
     loading_window->SetProgress(60, _L("Initializing Collision Subsystem"));
     this->m_collisions = new Collisions(this->getMaxTerrainSize());

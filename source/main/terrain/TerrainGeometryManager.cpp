@@ -490,8 +490,8 @@ void TerrainGeometryManager::RegenerateMaterials()
 
 TerrainPbrMaterial* TerrainGeometryManager::getPbrMaterial()
 {
-    // See `configureTerrainDefaults()`
-    if (!m_spec->pbr_enabled || !terrainManager->GetDef()->custom_material_name.empty())
+    // See `configureTerrainDefaults()`. The sky is there before the ground.
+    if (m_spec == nullptr || !m_spec->pbr_enabled || !terrainManager->GetDef()->custom_material_name.empty())
         return nullptr;
 
     TerrainPbrMaterial* material = static_cast<TerrainPbrMaterial*>(TerrainGlobalOptions::getSingleton().getDefaultMaterialGenerator().get());
