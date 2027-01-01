@@ -71,7 +71,9 @@ public:
     void RegenerateMaterials();
     /// Room for another ground texture. Only with physically based layers, OGRE's material has hardly any left.
     bool CanAddGround();
-    int GetMaxGrounds(); //!< As many textures as the current material can show
+    /// As many textures as the current material can show
+    /// @param with_relief Also their normal maps. OGRE's material leaves those of all layers out if there are too many; the physically based one never does
+    int GetMaxGrounds(bool with_relief);
     bool HasPbrMaterial() { return this->getPbrMaterial() != nullptr; }
     /// Above the others and invisible until it's painted. The materials must be generated again afterwards. False if its textures can't be used.
     bool AddGround(RoR::OTCLayer const& layer);

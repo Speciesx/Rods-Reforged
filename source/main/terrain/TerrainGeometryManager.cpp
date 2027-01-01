@@ -498,13 +498,27 @@ TerrainPbrMaterial* TerrainGeometryManager::getPbrMaterial()
     return material->HasFailed() ? nullptr : material;
 }
 
-int TerrainGeometryManager::GetMaxGrounds()
+int TerrainGeometryManager::GetMaxGrounds(bool with_relief)
 {
     if (this->getPbrMaterial() != nullptr)
         return TerrainPbrMaterial::GetMaxEditedLayers();
 
     Ogre::Terrain* page = m_spec->pages.empty() ? nullptr : m_ogre_terrain_group->getTerrain(m_spec->pages.front().pos_x, m_spec->pages.front().pos_z);
-    return page != nullptr ? page->getMaxLayers() : 0;
+    if (page == nullptr)
+        return 0;
+
+    // `Terrain::getMaxLayers()` always counts normal maps. This is what `TerrainMaterialGeneratorA` really uses, see `getRequiredLayers()` there
+    Ogre::SceneManager* scene_manager = App::GetGfxScene()->GetSceneManager();
+    const int num_shadow_maps = scene_manager->isShadowTechniqueTextureBased() ? static_cast<int>(scene_manager->getShadowTextureConfigList().size()) : 0;
+    const int num_others = 1 + (page->getGlobalColourMap() ? 1 : 0) + (page->getLightmap() ? 1 : 0) + num_shadow_maps; // The first one is the normal map of the terrain
+    const int max_textures = Ogre::Root::getSingleton().getRenderSystem()->getCapabilities()->getNumTextureUnits();
+    auto count_textures = [num_others, with_relief](int num_layers)
+    {
+        return num_others + num_layers * (with_relief ? 2 : 1) + (num_layers + 2) / 4; // Blend maps for 4 layers each, the base has none
+    };
+    int num_layers = 1;
+    while (count_textures(num_layers + 1) <= max_textures) { num_layers++; }
+    return num_layers;
 }
 
 bool TerrainGeometryManager::CanAddGround()

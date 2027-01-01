@@ -112,9 +112,9 @@ bool TerrainPainter::IsPhysicallyBased() const
     return App::GetGameContext()->GetTerrain()->getGeometryManager()->HasPbrMaterial();
 }
 
-int TerrainPainter::GetMaxLayers() const
+int TerrainPainter::GetMaxLayers(bool with_relief) const
 {
-    return App::GetGameContext()->GetTerrain()->getGeometryManager()->GetMaxGrounds();
+    return App::GetGameContext()->GetTerrain()->getGeometryManager()->GetMaxGrounds(with_relief);
 }
 
 int TerrainPainter::GetMaxPhysicallyBasedLayers()

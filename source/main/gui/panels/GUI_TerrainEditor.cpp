@@ -852,6 +852,7 @@ void TerrainEditorPanel::DrawPaintWindow()
             else
             {
                 ImGui::TextDisabled(_LC("TerrainEditor", "Without PBR: up to %d layers"), max_layers);
+                ImGui::TextDisabled(_LC("TerrainEditor", "(relief only up to %d layers)"), painter.GetMaxLayers(/*with_relief:*/true));
                 ImGui::TextDisabled(_LC("TerrainEditor", "(new maps with PBR: %d)"), TerrainPainter::GetMaxPhysicallyBasedLayers());
             }
             const float em = ImGui::GetFontSize();
