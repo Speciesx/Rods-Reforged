@@ -8,6 +8,7 @@
 #include "RoRLib_Water.glsl"
 #ifdef GROUND_PATCHES
 #include "RoRLib_GroundSurface.glsl"
+#include "RoRLib_LightLimit.glsl"
 #endif
 
 #ifdef OGRE_HLSL
@@ -247,6 +248,6 @@ void RoR_TerrainLighting(
             specular += min(incoming, vec3_splat(NoL * atten)) * RoR_Highlight(normal, view, light, NoL, NoV, a2, f0);
         }
     }
-    result = vec4(albedo * (1.0 - surface.z) * saturate(diffuse) + specular, 1.0);
+    result = vec4(albedo * (1.0 - surface.z) * RoR_LimitLight(diffuse, light_diffuse_colour_power_scaled_array[0].a) + specular, 1.0);
 }
 #endif

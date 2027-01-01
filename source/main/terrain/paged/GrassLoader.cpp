@@ -1195,7 +1195,7 @@ void GrassLayer::_updateShaders()
 			const String vsName = tmpName.str();
 
 			//Generate a string ID that identifies the material combined with the vertex shader
-			const String matName = material->getName() + "_" + (lighting ? PagedShadows::GetSignature() : "") + (lightLimited ? "limited_" : "") + vsName;
+			const String matName = material->getName() + "_" + (lighting ? PagedShadows::GetSignature() : "") + vsName;
 
 			//Check if the desired material already exists (if not, create it)
 			MaterialPtr tmpMat = MaterialManager::getSingleton().getByName(matName);
@@ -1497,10 +1497,6 @@ void GrassLayer::_updateShaders()
 				Pass *pass = tmpMat->getTechnique(0)->getPass(0);
 				pass->setVertexProgram(vsName);
 				String fragmentDefines = "ALPHA_TEST,";
-				if (lightLimited)
-				{
-					fragmentDefines += "LIGHT_LIMITED,";
-				}
 				if (lighting)
 				{
 					fragmentDefines += "LIGHTING," + PagedLighting::Defines() + PagedShadows::Defines();

@@ -577,7 +577,13 @@ void SkyXManager::UpdateSceneLight()
 	const float aboveHorizon = Ogre::Math::Clamp((sunHeight + 0.02f) / 0.14f, 0.f, 1.f);
 	const float sunFactor = aboveHorizon * aboveHorizon * (3.f - 2.f * aboveHorizon);
 	const float sunLight = sunOn ? sunFactor : 0.f;
-	mLight1->setDiffuseColour(mSkyLightColour * sunLight);
+	Ogre::ColourValue sunColour = mSkyLightColour * sunLight;
+	// How bright the light may get, see RoRLib_LightLimit.glsl. Old maps are made for Caelum's sun, which is brighter than 1.
+	// Physically based ground isn't, snow and sand would only be white.
+	const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
+	TerrainGeometryManager* ground = (terrain != nullptr) ? terrain->getGeometryManager() : nullptr;
+	sunColour.a = (ground != nullptr && ground->HasPbrMaterial()) ? 1.f : 1000.f;
+	mLight1->setDiffuseColour(sunColour);
 	mLight1->setSpecularColour(m.specular_multiplier * (skyLight * sunLight));
 	if (m.manage_ambient_light)
 	{

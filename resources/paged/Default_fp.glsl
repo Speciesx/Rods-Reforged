@@ -61,6 +61,9 @@ SAMPLER2D(bumpMap, 3);
 
 #define SNOW_COLOUR vec3(0.88, 0.91, 0.95) // See RoRLib_Water.glsl
 
+#ifdef LIGHTING
+#include "RoRLib_LightLimit.glsl"
+#endif
 #if defined(LIGHTING) && !defined(IMPOSTOR) // Pictures only get the sun
 #define PAGED_SKIP_FAR_LIGHTS
 #include "RoRLib_LightReach.glsl"
@@ -165,7 +168,7 @@ MAIN_DECLARATION
     colour.a = texColour.a;
 #endif
 #ifdef LIGHTING
-    // no specular; without LIGHT_LIMITED not clamped before the texture is applied, like the materials of vehicles and objects
+    // no specular
 #ifdef IMPOSTOR
     // The mean of all normals in this pixel: the more they differ, the shorter it is
     vec4 normalTexel = texture2D(normalMap, oUV.xy);
@@ -204,7 +207,7 @@ MAIN_DECLARATION
 #ifdef IMPOSTOR
     // Leaves of all directions in one pixel get a quarter of the light, each on average
     float sunAngle = dot(normal, lightPosition[0].xyz);
-    vec3 light = lightDiffuseColour[0].rgb * mix(0.25, max(sunAngle, 0.0), sameDirection);
+    vec3 light = lightDiffuseColour[0].rgb * (mix(0.25, max(sunAngle, 0.0), sameDirection) * sunFactor);
     float behind = mix(0.25, max(-sunAngle, 0.0), sameDirection);
 #else
     vec3 light = pagedLighting(oPosition.xyz, normal, sunFactor);
@@ -220,10 +223,7 @@ MAIN_DECLARATION
     }
 #endif
     light += lightAmbient.xyz;
-#ifdef LIGHT_LIMITED
-    light = saturate(light); // Like the ground, see RoRLib_TerrainPbr.glsl
-#endif
-    colour.rgb *= light;
+    colour.rgb *= RoR_LimitLight(light, lightDiffuseColour[0].a);
 #else
     // Pictures of distant trees with Vulkan: the light is in their colour already
     colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(2.2 * dot(colour.rgb, vec3(0.3, 0.6, 0.1))), 0.5 * lyingSnow);

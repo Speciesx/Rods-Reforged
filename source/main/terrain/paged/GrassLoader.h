@@ -506,11 +506,6 @@ public:
 	*/
 	void setLightingEnabled(bool enabled);
 
-	/** \brief Ends the light at full brightness, for ground which does the same (default: false)
-
-	The colours of the lights may be above 1. Call it before the grass is shown. */
-	void setLightLimited(bool isLimited) { lightLimited = isLimited; }
-
 	/** \brief Sets how far grass should sway back and forth
 
 	\note Since this is measured in world units, you may have to adjust this depending on
@@ -578,7 +573,6 @@ private:
 	DensityMap *densityMap;
 	MapFilter densityMapFilter;
 	std::function<float(float, float)> densityFunction;
-	bool lightLimited = false;
 
 	ColorMap *colorMap;
 	MapFilter colorMapFilter;
