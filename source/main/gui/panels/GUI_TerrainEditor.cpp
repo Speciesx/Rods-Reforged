@@ -499,6 +499,65 @@ void TerrainEditorPanel::DrawRiverWindow()
     this->EndWindow();
 }
 
+/// Colour and transparency of a river or lake
+bool TerrainEditorPanel::DrawWaterLook(WaterColour& colour, float& clarity)
+{
+    static const float MIN_CLARITY = 0.1f, MAX_CLARITY = 30.f; // Meters
+    bool is_changed = Slider(_LC("TerrainEditor", "Transparency: clear down to"), "##water_clarity", clarity, MIN_CLARITY, MAX_CLARITY, "%.1f m", 3.f);
+
+    ImGui::TextUnformatted(_LC("TerrainEditor", "Colour of the water"));
+    const ImVec2 half(ColumnWidth(2), 0.f);
+    for (bool is_own : { false, true })
+    {
+        if (is_own)
+            ImGui::SameLine();
+        if (Toggle(is_own ? _LC("TerrainEditor", "Own colour") : _LC("TerrainEditor", "Like the sea"), colour.is_own == is_own, half) && colour.is_own != is_own)
+        {
+            colour.is_own = is_own;
+            is_changed = true;
+        }
+    }
+    if (!colour.is_own)
+        return is_changed;
+
+    struct Preset { std::string name; float red, green, blue; };
+    const Preset presets[] = {
+        { _LC("TerrainEditor", "Mountain water"), 0.10f, 0.30f, 0.32f }, { _LC("TerrainEditor", "Turquoise"), 0.08f, 0.44f, 0.45f },
+        { _LC("TerrainEditor", "Deep blue"), 0.03f, 0.13f, 0.28f }, { _LC("TerrainEditor", "Green"), 0.11f, 0.21f, 0.09f },
+        { _LC("TerrainEditor", "Bog"), 0.09f, 0.06f, 0.03f }, { _LC("TerrainEditor", "Mud"), 0.34f, 0.25f, 0.15f } };
+    const ImVec2 size(ColumnWidth(IM_ARRAYSIZE(presets)), ImGui::GetFrameHeight());
+    for (int i = 0; i < IM_ARRAYSIZE(presets); i++)
+    {
+        Preset const& preset = presets[i];
+        if (i > 0)
+            ImGui::SameLine();
+        ImGui::PushID(i);
+        if (ImGui::ColorButton("##water_preset", ImVec4(preset.red, preset.green, preset.blue, 1.f), ImGuiColorEditFlags_NoTooltip, size))
+        {
+            colour = { true, preset.red, preset.green, preset.blue };
+            is_changed = true;
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", preset.name.c_str());
+        ImGui::PopID();
+    }
+
+    float values[3] = { colour.red, colour.green, colour.blue };
+    ImGui::PushItemWidth(-1.f);
+    if (ImGui::ColorEdit3("##water_colour", values))
+    {
+        colour = { true, values[0], values[1], values[2] };
+        m_is_water_colour_changed = true;
+    }
+    ImGui::PopItemWidth();
+    if (m_is_water_colour_changed && !ImGui::IsAnyItemActive()) // The water is made again, so not in each frame
+    {
+        m_is_water_colour_changed = false;
+        is_changed = true;
+    }
+    return is_changed;
+}
+
 void TerrainEditorPanel::DrawRiverSettings()
 {
     TerrainRiverBuilder& builder = GetEditor()->GetRiverBuilder();
@@ -522,7 +581,7 @@ void TerrainEditorPanel::DrawRiverSettings()
     {
         is_changed |= PercentSlider(_LC("TerrainEditor", "Water level"), "##water_level", water.level, 5.f);
         is_changed |= Slider(_LC("TerrainEditor", "Current, faster downhill"), "##water_speed", water.speed, 0.f, 5.f, "%.1f m/s");
-        is_changed |= Slider(_LC("TerrainEditor", "Clear down to"), "##water_clarity", water.clarity, 0.2f, 10.f, "%.1f m", 2.f);
+        is_changed |= this->DrawWaterLook(water.colour, water.clarity);
         is_changed |= PercentSlider(_LC("TerrainEditor", "Foam"), "##water_foam", water.foam, 0.f);
     }
     if (builder.EndsInWater())
@@ -686,7 +745,7 @@ void TerrainEditorPanel::DrawLakeSettings()
         is_changed |= this->DrawLayerCombo(_LC("TerrainEditor", "Lake bed"), settings.bed_layer);
         if (!is_hollow) { is_changed |= this->DrawLayerCombo(_LC("TerrainEditor", "Steep shore"), settings.shore_layer); }
     }
-    is_changed |= Slider(_LC("TerrainEditor", "Clear down to"), "##lake_clarity", settings.clarity, 0.2f, 20.f, "%.1f m", 2.f);
+    is_changed |= this->DrawWaterLook(settings.colour, settings.clarity);
     is_changed |= PercentSlider(_LC("TerrainEditor", "Waves"), "##lake_waves", settings.waves, 0.f);
     if (!is_hollow)
     {

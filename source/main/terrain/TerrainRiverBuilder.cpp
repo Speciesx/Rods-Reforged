@@ -490,7 +490,7 @@ void TerrainRiverBuilder::UpdatePreview(TerrainEditorInput const& input)
 
 static const char* const RIVER_FILE = "editor_rivers.dat";
 static const uint32_t RIVER_FILE_MAGIC = 0x52565230; // The version is added to it
-static const uint32_t RIVER_FILE_VERSION = 5; // 2: water, 3: delta, 4: its length, 5: lakes
+static const uint32_t RIVER_FILE_VERSION = 6; // 2: water, 3: delta, 4: its length, 5: lakes, 6: colours of the water
 
 template <class T>
 static void WriteValue(std::ostream& stream, T const& value)
@@ -630,8 +630,12 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group, std::string co
         if (rivers.empty() && lakes.empty() && !resources.resourceExists(resource_group, RIVER_FILE))
             return true; // Nor did the water change
 
+        // What isn't used isn't written, then older versions can read it, too
+        const bool has_colours = std::any_of(rivers.begin(), rivers.end(), [](RiverPtr const& river) { return river->state.settings.water.colour.is_own; })
+            || std::any_of(lakes.begin(), lakes.end(), [](RiverPtr const& lake) { return lake->state.lake_settings.colour.is_own; });
+        const uint32_t version = has_colours ? 6 : lakes.empty() ? 4 : 5;
         std::ostringstream stream(std::ios::binary);
-        WriteValue(stream, RIVER_FILE_MAGIC + (lakes.empty() ? RIVER_FILE_VERSION - 1 : RIVER_FILE_VERSION)); // Without lakes, older versions can read it, too
+        WriteValue(stream, RIVER_FILE_MAGIC + version);
         WriteValue(stream, m_next_seed);
         WriteValue(stream, static_cast<uint32_t>(rivers.size()));
         for (RiverPtr const& river : rivers)
@@ -650,7 +654,7 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group, std::string co
             state.shape->Write(stream);
             WriteGround(stream, *state.ground);
         }
-        if (!lakes.empty()) { WriteValue(stream, static_cast<uint32_t>(lakes.size())); }
+        if (version >= 5) { WriteValue(stream, static_cast<uint32_t>(lakes.size())); }
         for (RiverPtr const& lake : lakes)
         {
             State const& state = lake->state;
@@ -662,6 +666,12 @@ bool TerrainRiverBuilder::Save(std::string const& resource_group, std::string co
             for (Vector2 const& point : state.points) { WriteValue(stream, std::array<float, 2>{ static_cast<float>(point.x), static_cast<float>(point.y) }); }
             state.lake->Write(stream);
             WriteGround(stream, *state.ground);
+        }
+        if (has_colours)
+        {
+            auto write_colour = [&stream](WaterColour const& c) { WriteValue(stream, std::array<float, 4>{ c.is_own ? 1.f : 0.f, c.red, c.green, c.blue }); };
+            for (RiverPtr const& lake : lakes) { write_colour(lake->state.lake_settings.colour); }
+            for (RiverPtr const& river : rivers) { write_colour(river->state.settings.water.colour); }
         }
         const std::string data = stream.str();
         Ogre::DataStreamPtr file = resources.createResource(RIVER_FILE, resource_group, /*overwrite:*/true);
@@ -707,7 +717,8 @@ InlandWater TerrainRiverBuilder::GetWater() const
         State const& state = river->state;
         if (state.lake)
         {
-            inland.lakes.push_back({ state.lake->GetWaterHeight(), state.lake_settings.clarity, state.lake_settings.waves, state.lake->GetShore().GetPoints() });
+            inland.lakes.push_back({ state.lake->GetWaterHeight(), state.lake_settings.clarity, state.lake_settings.waves, state.lake->GetShore().GetPoints(),
+                state.lake_settings.colour });
         }
         RiverWaterSettings const& water = state.settings.water;
         if (!state.shape || !water.exists)
@@ -719,6 +730,7 @@ InlandWater TerrainRiverBuilder::GetWater() const
             course.speed = water.speed;
             course.clarity = water.clarity;
             course.foam = water.foam;
+            course.colour = water.colour;
             std::vector<RiverSection> const& sections = shape.GetSections();
             for (int i = 0; i < static_cast<int>(sections.size()); i++)
             {
@@ -858,6 +870,15 @@ void TerrainRiverBuilder::Load(std::string const& resource_group)
             state.lake = lake;
             state.ground = ground;
             rivers.insert(rivers.begin() + l, river); // Below all rivers
+        }
+        for (size_t i = 0; version >= 6 && i < rivers.size(); i++)
+        {
+            std::array<float, 4> values = {};
+            if (!ReadValue(stream, values))
+                return false;
+            State& state = rivers[i]->state;
+            WaterColour& colour = rivers[i]->is_lake ? state.lake_settings.colour : state.settings.water.colour;
+            colour = { values[0] > 0.5f, values[1], values[2], values[3] };
         }
         return true;
     };
@@ -1177,8 +1198,30 @@ std::vector<TerrainRiverBuilder::RiverPtr> TerrainRiverBuilder::GetAffectedRiver
     return affected;
 }
 
+bool TerrainRiverBuilder::IsSameShape(State const& a, State const& b)
+{
+    RiverSettings river = a.settings;
+    river.water = b.settings.water;
+    river.water.exists = a.settings.water.exists;
+    river.water.level = a.settings.water.level;
+    LakeSettings lake = a.lake_settings;
+    lake.clarity = b.lake_settings.clarity;
+    lake.waves = b.lake_settings.waves;
+    lake.colour = b.lake_settings.colour;
+    return a.points == b.points && a.marks == b.marks && a.is_finished == b.is_finished && a.is_filled == b.is_filled
+        && river == b.settings && lake == b.lake_settings;
+}
+
 void TerrainRiverBuilder::Commit(State changed)
 {
+    if (IsSameShape(m_river->state, changed)) // No need to dig
+    {
+        m_history.Push(std::make_unique<RiverCommand>(m_river, m_river->state, changed));
+        m_river->state = changed;
+        this->ShowWater();
+        return;
+    }
+
     // Only to know which others it touches
     State estimate = changed;
     estimate.shape = nullptr;

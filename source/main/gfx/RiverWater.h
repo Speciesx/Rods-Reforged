@@ -50,7 +50,8 @@ public:
     {
         std::function<float(float x, float z)> get_ground;
         float                sea_height = NO_SEA;
-        Ogre::Vector3        water_colour = Ogre::Vector3::ZERO; //!< As bright as it is seen
+        Ogre::Vector3        water_colour = Ogre::Vector3::ZERO; //!< That of the sea, as bright as it is seen
+        float                water_brightness = 1.f;             //!< For water with its own colour, less by night
         Ogre::ColourValue    sky_colour;                         //!< Reflected if there is no `sky`
         Ogre::TexturePtr     sky;                                //!< Cube map, see `SkyLight`
     };
@@ -63,6 +64,7 @@ public:
         float         height = RiverCourse::NO_WATER;
         Ogre::Vector3 current = Ogre::Vector3::ZERO; //!< Meters per second. Gets weaker where the river ends
         float         clarity = 0.f;                 //!< See `RiverWaterSettings`
+        Ogre::Vector4 tint = Ogre::Vector4::ZERO;    //!< Its own colour, multiplied by how much of it there is (w). The rest is that of the sea
     };
 
     explicit RiverWater(Ogre::SceneManager* scene_manager);
@@ -99,6 +101,7 @@ private:
         float         height = 0.f, ground = 0.f;
         float         cover = 0.f; //!< 0: no water
         float         clarity = 0.f;
+        Ogre::Vector4 tint = Ogre::Vector4::ZERO;
         Ogre::Vector3 current = Ogre::Vector3::ZERO;
     };
     /// Squares of the grid, those without a river aren't stored

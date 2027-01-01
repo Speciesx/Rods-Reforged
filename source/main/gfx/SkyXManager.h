@@ -251,8 +251,13 @@ protected:
 	Ogre::Vector3 mWaterColorOverride = Ogre::Vector3::ZERO;
 
 	/// Underwater the viewport background and fog take the water colour (map edge shows blue water instead of black).
-	void UpdateUnderwaterView(bool camUnderwater, float sight);
-	float GetUnderwaterSight(Ogre::Vector3 const& position) const; //!< How far one can see there, meters
+	struct UnderwaterLook
+	{
+		float         sight = 1.f; //!< How far one can see, meters
+		Ogre::Vector3 colour = Ogre::Vector3::ZERO;
+	};
+	void UpdateUnderwaterView(bool camUnderwater, UnderwaterLook const& look);
+	UnderwaterLook GetUnderwaterLook(Ogre::Vector3 const& position);
 	bool mUwActive = false;
 	Ogre::ColourValue mUwSavedBackground;
 	Ogre::FogMode mUwSavedFogMode = Ogre::FOG_NONE;

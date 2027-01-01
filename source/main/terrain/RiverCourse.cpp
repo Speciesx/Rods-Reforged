@@ -101,12 +101,25 @@ float RiverHeights::GetHeight(float x, float z) const
     return std::max(highest, height);
 }
 
+static std::string WriteColour(WaterColour const& colour)
+{
+    return colour.is_own ? fmt::format(" {:.3f} {:.3f} {:.3f}", colour.red, colour.green, colour.blue) : std::string();
+}
+
+/// At the end of a line; it may be missing
+static WaterColour ReadColour(std::istringstream& values)
+{
+    WaterColour colour;
+    colour.is_own = static_cast<bool>(values >> colour.red >> colour.green >> colour.blue);
+    return colour.is_own ? colour : WaterColour();
+}
+
 std::string InlandWater::Write() const
 {
     std::string text = "; Water of the rivers and lakes, made by the terrain editor\n";
     for (RiverCourse const& course : rivers)
     {
-        text += fmt::format("river {:.3f} {:.3f} {:.3f}\n", course.speed, course.clarity, course.foam);
+        text += fmt::format("river {:.3f} {:.3f} {:.3f}{}\n", course.speed, course.clarity, course.foam, WriteColour(course.colour));
         for (RiverCourse::Section const& section : course.sections)
         {
             text += fmt::format("{:.2f} {:.3f} {:.2f} {:.2f} {:.2f}\n",
@@ -115,7 +128,7 @@ std::string InlandWater::Write() const
     }
     for (LakeWater const& lake : lakes)
     {
-        text += fmt::format("lake {:.3f} {:.3f} {:.3f}\n", lake.height, lake.clarity, lake.waves);
+        text += fmt::format("lake {:.3f} {:.3f} {:.3f}{}\n", lake.height, lake.clarity, lake.waves, WriteColour(lake.colour));
         for (Ogre::Vector2 const& place : lake.shore) { text += fmt::format("{:.2f} {:.2f}\n", place.x, place.y); }
     }
     return text;
@@ -140,6 +153,7 @@ bool InlandWater::Read(std::string const& text)
             std::string keyword;
             if (!(values >> keyword >> course.speed >> course.clarity >> course.foam) || keyword != "river")
                 return false;
+            course.colour = ReadColour(values);
             rivers.push_back(course);
             is_lake = false;
         }
@@ -149,6 +163,7 @@ bool InlandWater::Read(std::string const& text)
             std::string keyword;
             if (!(values >> keyword >> lake.height >> lake.clarity >> lake.waves) || keyword != "lake")
                 return false;
+            lake.colour = ReadColour(values);
             lakes.push_back(lake);
             is_lake = true;
         }

@@ -21,16 +21,19 @@ MAIN_PARAMETERS
 IN(vec4 vertex, POSITION)
 IN(vec4 uv0, TEXCOORD0)         // Flow in X and Z (meters per second), depth, how much water there is
 IN(vec4 uv1, TEXCOORD1)         // Slope, foam, clarity, how rough the water is (as a slope)
+IN(vec4 uv2, TEXCOORD2)         // Its own colour, multiplied by w = how much of it there is
 OUT(f32vec4 place, TEXCOORD0)   // World position, clarity
 OUT(f32vec4 current, TEXCOORD1) // Flow in X and Z, depth, how much water there is
 OUT(f32vec4 light, TEXCOORD2)   // On the foam. w = foam
 OUT(f32vec4 surface, TEXCOORD3) // Normal without waves. w = how rough the water is
+OUT(f32vec4 tint, TEXCOORD4)    // Own colour
 MAIN_DECLARATION
 {
     f32vec3 pos = mul(world, FULL_VEC4(vertex.xyz, 1.0)).xyz;
     gl_Position = mul(viewProj, FULL_VEC4(pos, 1.0));
     place = FULL_VEC4(pos, uv1.z);
     current = uv0;
+    tint = uv2;
 
     f32vec2 dir = uv0.xy / max(length(uv0.xy), 0.0001);
     surface = FULL_VEC4(normalize(FULL_VEC4(dir.x * uv1.x, 1.0, dir.y * uv1.x, 0.0).xyz), uv1.w);

@@ -44,6 +44,7 @@ struct LakeSettings
     int        shore_layer = 0;
     float      clarity = 4.f;            //!< See `RiverWaterSettings`
     float      waves = 0.3f;             //!< 0 - 1
+    WaterColour colour;
     bool       raises_ground = true;     //!< Where the ground around the lake is lower than its water
     bool       removes_trees = true;     //!< Those in the water
 
@@ -51,7 +52,7 @@ struct LakeSettings
     {
         return level == other.level && is_level_automatic == other.is_level_automatic && depth == other.depth && angle == other.angle
             && shallow_edge == other.shallow_edge && bed_layer == other.bed_layer && shore_layer == other.shore_layer
-            && clarity == other.clarity && waves == other.waves && raises_ground == other.raises_ground && removes_trees == other.removes_trees;
+            && clarity == other.clarity && waves == other.waves && colour == other.colour && raises_ground == other.raises_ground && removes_trees == other.removes_trees;
     }
 };
 

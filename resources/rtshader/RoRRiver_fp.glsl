@@ -18,7 +18,7 @@ OGRE_UNIFORMS(
     uniform vec4 time;
     uniform vec4 sunPosition;
     uniform vec4 sunColour;
-    uniform vec4 waterColour;
+    uniform vec4 waterColour;   // Of the sea. w = brightness of water with its own colour
     uniform vec4 skyColour;
     uniform vec4 fogColour;
     uniform vec4 fogParams;
@@ -70,6 +70,7 @@ IN(f32vec4 place, TEXCOORD0)
 IN(f32vec4 current, TEXCOORD1)
 IN(f32vec4 light, TEXCOORD2)
 IN(f32vec4 surface, TEXCOORD3)
+IN(f32vec4 tint, TEXCOORD4)
 MAIN_DECLARATION
 {
     float32_t depth = current.z;
@@ -120,7 +121,8 @@ MAIN_DECLARATION
 #endif
     mirrored *= mix(0.4, 1.0, smoothstep(0.0, 0.35, dir.y)); // Low above the water, there are the banks and not the sky
 
-    f32vec3 colour = waterColour.rgb * through * (1.0 - mirror) + mirrored * mirror;
+    f32vec3 deep = waterColour.rgb * (1.0 - tint.w) + tint.xyz * waterColour.w;
+    f32vec3 colour = deep * through * (1.0 - mirror) + mirrored * mirror;
     float32_t opacity = 1.0 - (1.0 - through) * (1.0 - mirror);
     if (sunPosition.w < 0.5)
     {

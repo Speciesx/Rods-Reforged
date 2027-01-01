@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "RiverCourse.h"
+
 #include <OgreVector.h>
 
 #include <array>
@@ -53,10 +55,12 @@ struct RiverWaterSettings
     float speed = 1.f;     //!< Meters per second where it's nearly flat. Faster where it's steep
     float clarity = 2.5f;  //!< Meters. Deeper, the bed can hardly be seen
     float foam = 0.6f;     //!< 0 - 1, in rapids and at the shore
+    WaterColour colour;
 
     bool operator==(RiverWaterSettings const& other) const
     {
-        return exists == other.exists && level == other.level && speed == other.speed && clarity == other.clarity && foam == other.foam;
+        return exists == other.exists && level == other.level && speed == other.speed && clarity == other.clarity && foam == other.foam
+            && colour == other.colour;
     }
 };
 

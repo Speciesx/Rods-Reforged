@@ -526,7 +526,8 @@ void RoR::Terrain::UpdateRivers()
     scene.water_colour = Ogre::Vector3(0.089f, 0.204f, 0.239f); // That of HydraxDefault.hdx
     if (SkyX_manager != nullptr)
     {
-        scene.water_colour = SkyX_manager->GetWaterColor() * SkyX_manager->GetWaterBrightness();
+        scene.water_brightness = SkyX_manager->GetWaterBrightness();
+        scene.water_colour = SkyX_manager->GetWaterColor() * scene.water_brightness;
         if (WetSurface::IsSupported())
         {
             scene.sky = SkyX_manager->GetSkyLight().GetTexture();

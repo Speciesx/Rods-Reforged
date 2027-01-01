@@ -25,6 +25,7 @@
 #include "CacheSystem.h"
 #include "GUI_TerrainEditorMapSelector.h"
 #include "GUI_TerrainEditorThumbnails.h"
+#include "RiverCourse.h"
 #include "TerrainExporter.h"
 
 #include <array>
@@ -56,6 +57,7 @@ private:
     void DrawShapeWindow();
     void DrawRiverWindow();
     void DrawRiverSettings();
+    bool DrawWaterLook(WaterColour& colour, float& clarity); //!< True if it was changed
     bool DrawLayerCombo(const char* label, int& layer); //!< Returns true if changed
     void DrawRiverSection();     //!< Cut through the river at the selected point
     void DrawLakeWindow();
@@ -138,6 +140,7 @@ private:
     Ogre::Vector3           m_gizmo_offset = Ogre::Vector3::ZERO;
     int                     m_gizmo_move = 0;           //!< 0 = rotating, 1 = moving along an axis, 2 = moving on the ground
     Ogre::Vector3           m_gizmo_start_position = Ogre::Vector3::ZERO;
+    bool                    m_is_water_colour_changed = false; //!< Applied when the mouse button is released
     bool                    m_is_dock_wanted = true;    //!< Moved paved areas and road pieces, to each other
     float                   m_gizmo_start_param = 0.f;  //!< Position along the axis where the drag took hold
     bool                    m_is_rectangle_begun = false; //!< A click until the mouse moves

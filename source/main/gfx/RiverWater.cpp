@@ -64,7 +64,13 @@ struct RiverWater::Vertex
     Vector3f position;
     float    flow[4]; //!< X, Z in meters per second. Depth, below zero in the bank. How much of the water there is, 0 - 1
     float    look[4]; //!< Slope, foam, clarity, how rough the water is: like on this slope
+    float    tint[4]; //!< See `RiverWater::Place`
 };
+
+static Vector4 GetTint(WaterColour const& colour)
+{
+    return colour.is_own ? Vector4(colour.red, colour.green, colour.blue, 1.f) : Vector4::ZERO;
+}
 
 struct RiverWater::Surface
 {
@@ -93,6 +99,7 @@ struct RiverWater::Surface
     struct Area { Vector2 min, max; }; //!< X, Z
 
     float             speed = 0.f, clarity = 1.f, foam = 0.f; //!< See `RiverWaterSettings`
+    Vector4           tint = Vector4::ZERO;
     std::vector<Row>  rows;
     std::vector<Area> areas; //!< Of `AREA_ROWS` rows each, so that the nearest ones are found quickly
 
@@ -114,14 +121,14 @@ struct RiverWater::Surface
 };
 
 RiverWater::Surface::Surface(LakeWater const& lake):
-    clarity(lake.clarity), foam(LAKE_FOAM), shore(lake.shore), lake_height(lake.height),
+    clarity(lake.clarity), foam(LAKE_FOAM), tint(GetTint(lake.colour)), shore(lake.shore), lake_height(lake.height),
     drift(WIND * Math::lerp(MIN_DRIFT, MAX_DRIFT, Math::Clamp(lake.waves, 0.f, 1.f)))
 {
     if (this->IsLake()) { areas.push_back({ shore.GetMin() - Vector2(BANK_MARGIN), shore.GetMax() + Vector2(BANK_MARGIN) }); }
 }
 
 RiverWater::Surface::Surface(RiverCourse const& course, std::function<float(float, float)> const& get_ground):
-    speed(course.speed), clarity(course.clarity), foam(course.foam)
+    speed(course.speed), clarity(course.clarity), foam(course.foam), tint(GetTint(course.colour))
 {
     for (RiverCourse::Section const& section : course.sections)
     {
@@ -308,6 +315,7 @@ RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surf
     float main_share = 0.f;
     float seam = 0.f;
     float height = 0.f, slope = 0.f, foam = 0.f, clarity = 0.f;
+    Vector4 tint = Vector4::ZERO;
     bool is_beyond_bank = true;
     Vector2 flow = Vector2::ZERO;
     current = Vector2::ZERO;
@@ -326,6 +334,7 @@ RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surf
         slope = Math::lerp(slope, here.slope, part);
         foam = Math::lerp(foam, surface.foam, part);
         clarity = Math::lerp(clarity, surface.clarity, part);
+        tint = Math::lerp(tint, surface.tint, part);
         flow = Math::lerp(flow, here.flow * speed, part);
         current = Math::lerp(current, surface.IsLake() ? Vector2::ZERO : here.flow * speed, part);
         seam = std::max(seam, here.seam * here.mix * main_share);
@@ -343,7 +352,8 @@ RiverWater::Vertex RiverWater::MakeVertex(Vector2 const& place, std::vector<Surf
         depth = NOT_HERE;
         height = ground;
     }
-    return { Vector3f(place.x, height, place.y), { flow.x, flow.y, depth, cover }, { slope, foam, clarity, std::max(slope, seam * SEAM_FOAM) } };
+    return { Vector3f(place.x, height, place.y), { flow.x, flow.y, depth, cover }, { slope, foam, clarity, std::max(slope, seam * SEAM_FOAM) },
+        { tint.x, tint.y, tint.z, tint.w } };
 }
 
 /// A piece of the water, several squares, so that only what is in the picture is drawn, and with the lamps around it
@@ -364,7 +374,8 @@ public:
         VertexDeclaration* declaration = m_vertex_data->vertexDeclaration;
         offset += declaration->addElement(0, offset, VET_FLOAT3, VES_POSITION).getSize();
         offset += declaration->addElement(0, offset, VET_FLOAT4, VES_TEXTURE_COORDINATES, 0).getSize();
-        declaration->addElement(0, offset, VET_FLOAT4, VES_TEXTURE_COORDINATES, 1);
+        offset += declaration->addElement(0, offset, VET_FLOAT4, VES_TEXTURE_COORDINATES, 1).getSize();
+        declaration->addElement(0, offset, VET_FLOAT4, VES_TEXTURE_COORDINATES, 2);
         HardwareVertexBufferPtr vertex_buffer = HardwareBufferManager::getSingleton().createVertexBuffer(
             sizeof(Vertex), vertices.size(), HBU_GPU_ONLY);
         vertex_buffer->writeData(0, vertex_buffer->getSizeInBytes(), vertices.data(), true);
@@ -441,7 +452,7 @@ void RiverWater::Update(Scene const& scene)
         pass->getTextureUnitState(1)->setTexture(scene.sky);
     }
     GpuProgramParametersSharedPtr params = pass->getFragmentProgramParameters();
-    params->setNamedConstant("waterColour", Vector4(scene.water_colour.x, scene.water_colour.y, scene.water_colour.z, 1.f));
+    params->setNamedConstant("waterColour", Vector4(scene.water_colour.x, scene.water_colour.y, scene.water_colour.z, scene.water_brightness));
     if (!scene.sky)
     {
         params->setNamedConstant("skyColour", scene.sky_colour);
@@ -645,6 +656,7 @@ void RiverWater::AddSquare(int column, int row, std::vector<Vertex> const& grid,
         sample.ground = scene.get_ground(vertex.position.x, vertex.position.z);
         sample.cover = vertex.flow[3];
         sample.clarity = vertex.look[2];
+        sample.tint = Vector4(vertex.tint);
         sample.current = Vector3(currents[i].x, -vertex.look[0] * currents[i].length(), currents[i].y) * sample.cover;
         samples.push_back(sample);
     }
@@ -683,6 +695,7 @@ RiverWater::Place RiverWater::Find(Vector3 const& position) const
             cover += sample.cover * share;
             height += sample.height * share;
             clarity += sample.clarity * share;
+            place.tint += sample.tint * share;
             place.current += sample.current * share;
         }
     }
@@ -692,6 +705,7 @@ RiverWater::Place RiverWater::Find(Vector3 const& position) const
     place.is_water = cover >= 0.5f;
     place.height = height / wet_share;
     place.clarity = clarity / wet_share;
+    place.tint = place.tint / wet_share;
     return place;
 }
 

@@ -197,6 +197,7 @@ private:
     std::vector<RiverPtr> GetAffectedRivers(State const& changed) const; //!< Dug later than the current one, and touching it before or after the change
     static void MarkEnd(PointList const& points, std::vector<float>& marks, bool is_front);
     void Commit(State changed); //!< Of the current one
+    static bool IsSameShape(State const& a, State const& b); //!< Only the water looks or flows differently
     Edits TakeOut(State const& state, PaintBuffer& paint); //!< Leaves the ground as it was before the river
     void Dig(RiverPtr const& river, State& state, Edits& edits, PaintBuffer& paint);
     static std::shared_ptr<LakeShape const> MakeLake(State& state, LakeShape::GetHeight const& get_ground); //!< Null if there can't be one
