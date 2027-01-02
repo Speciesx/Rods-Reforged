@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "ForestPattern.h"
 #include "RoadFootprint.h"
 #include "TerrainEditorTool.h"
 #include "TerrainRoadBuilder.h"
@@ -59,6 +60,8 @@ public:
     bool  random_yaw = true;
     bool  avoid_roads = true;
     bool  allow_in_water = false; //!< In the sea and in rivers
+    bool  is_natural = false; //!< With clearings, groups of species and smaller trees at the edge, else evenly
+    ForestPattern pattern;    //!< For that
     bool  trunk_collision = true; //!< Only for tree types with a collision mesh
 
     void Update(TerrainEditorInput const& input, float dt) override;
@@ -88,6 +91,8 @@ private:
 
     void Plant(Ogre::Vector3 const& center);
     void Remove(Ogre::Vector3 const& center);
+    /// With the pattern: which one grows here. Also decides how close to the others
+    TreeType const& PickType(std::vector<TreeType const*> const& selected, float x, float z, float cover) const;
     bool CanGrowAt(float x, float z, std::vector<TerrainRoadBuilder::Segment> const& roads) const;
     void AddTreeType(std::string const& name, std::string const& mesh, std::string const& collision_mesh, float scale, bool is_bush);
     void AddOwnTreeTypes(std::string const& folder, bool is_bush);

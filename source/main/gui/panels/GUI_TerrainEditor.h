@@ -145,6 +145,7 @@ private:
     float                   m_gizmo_start_param = 0.f;  //!< Position along the axis where the drag took hold
     bool                    m_is_rectangle_begun = false; //!< A click until the mouse moves
     Ogre::Vector2           m_rectangle_start = Ogre::Vector2::ZERO;
+    Ogre::Vector3           m_forest_center = Ogre::Vector3::ZERO; //!< Of the picture of the pattern; the last place of the mouse
     char                    m_tree_search[100] = {};
     bool                    m_is_hovered = false;
 

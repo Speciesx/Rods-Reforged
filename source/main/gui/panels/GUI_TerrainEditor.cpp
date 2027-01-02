@@ -1933,6 +1933,53 @@ template <typename T> static void DrawSpeciesHeader(std::vector<T>& types)
     }
 }
 
+/// From above, around the place: the darker the closer the trees are, a colour for each species
+static void DrawForestPattern(TerrainTreePainter& painter, Ogre::Vector3 const& center, float brush_radius)
+{
+    static const int COLUMNS = 48, ROWS = 24;
+    static const float COLORS[][3] = { {46, 110, 50}, {24, 92, 84}, {110, 112, 30}, {128, 76, 34}, {70, 78, 120}, {120, 54, 74} }; // Repeated if there are more species
+    static const float GROUND[3] = { 150, 172, 104 };
+
+    std::vector<TerrainTreePainter::TreeType const*> selected;
+    for (TerrainTreePainter::TreeType const& type : painter.GetTreeTypes())
+    {
+        if (type.selected) { selected.push_back(&type); }
+    }
+    const float cell = ImGui::GetContentRegionAvail().x / COLUMNS;
+    const ImVec2 corner = ImGui::GetCursorScreenPos(), size(cell * COLUMNS, cell * ROWS);
+    ImGui::Dummy(size);
+    const float width = std::max(painter.pattern.size * 5.f, brush_radius * 2.5f); // In the world
+    const float step = width / COLUMNS;
+    ImDrawList* drawlist = ImGui::GetWindowDrawList();
+    drawlist->PushClipRect(corner, ImVec2(corner.x + size.x, corner.y + size.y), true);
+    for (int i = 0; i < COLUMNS * ROWS; i++)
+    {
+        const int column = i % COLUMNS, row = i / COLUMNS;
+        const float x = center.x + (column + 0.5f - COLUMNS * 0.5f) * step, z = center.z + (row + 0.5f - ROWS * 0.5f) * step;
+        const float cover = painter.pattern.GetCover(x, z);
+        size_t strongest = 0;
+        float highest = -1.f;
+        for (size_t s = 0; s < selected.size(); s++)
+        {
+            const float share = painter.pattern.GetSpeciesShare(selected[s]->mesh, x, z) * ForestPattern::GetDensity(cover, selected[s]->is_bush);
+            if (share > highest)
+            {
+                highest = share;
+                strongest = s;
+            }
+        }
+        const float strength = (cover > 0.f && !selected.empty()) ? 0.45f + 0.55f * cover : 0.f;
+        float const* color = COLORS[strongest % (sizeof(COLORS) / sizeof(COLORS[0]))];
+        int mixed[3];
+        for (int c = 0; c < 3; c++) { mixed[c] = static_cast<int>(GROUND[c] + (color[c] - GROUND[c]) * strength); }
+        const ImVec2 min(corner.x + column * cell, corner.y + row * cell);
+        drawlist->AddRectFilled(min, ImVec2(min.x + cell + 0.5f, min.y + cell + 0.5f), IM_COL32(mixed[0], mixed[1], mixed[2], 255));
+    }
+    drawlist->AddCircle(ImVec2(corner.x + size.x * 0.5f, corner.y + size.y * 0.5f), brush_radius / step * cell, IM_COL32(255, 255, 255, 220), 48, 1.5f);
+    drawlist->PopClipRect();
+    ImGui::TextDisabled(_LC("TerrainEditor", "%.0f m across, around the mouse"), width);
+}
+
 void TerrainEditorPanel::DrawTreeWindow()
 {
     TerrainTreePainter& painter = GetEditor()->GetTreePainter();
@@ -1990,6 +2037,23 @@ void TerrainEditorPanel::DrawTreeWindow()
 
         this->DrawBrushSettings(nullptr);
         Slider(_LC("TerrainEditor", "Density"), "##density", painter.density, 0.1f, 10.f, "%.1f / 100 m2", 2.f);
+        if (Toggle(_LC("TerrainEditor", "Evenly"), !painter.is_natural, half))
+            painter.is_natural = false;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Natural forest"), painter.is_natural, half))
+            painter.is_natural = true;
+        if (painter.is_natural)
+        {
+            ForestPattern& pattern = painter.pattern;
+            PercentSlider(_LC("TerrainEditor", "Clearings"), "##clearings", pattern.clearings, 0.f);
+            pattern.clearings = std::min(pattern.clearings, 0.9f);
+            Slider(_LC("TerrainEditor", "Size of clearings and groups"), "##pattern_size", pattern.size, ForestPattern::SMALLEST, ForestPattern::LARGEST, "%.0f m", 2.f);
+            PercentSlider(_LC("TerrainEditor", "Species in groups"), "##grouping", pattern.grouping, 0.f);
+            GetEditor()->GetCursor(m_forest_center);
+            DrawForestPattern(painter, m_forest_center, GetEditor()->GetBrush().radius);
+            if (ImGui::Button(_LC("TerrainEditor", "Another pattern"), ImVec2(-1.f, 0.f)))
+                pattern.variant = (pattern.variant + 1) % 100;
+        }
         ImGui::TextUnformatted(_LC("TerrainEditor", "Scale from - to"));
         ImGui::PushItemWidth(-1.f);
         ImGui::DragFloatRange2("##scale", &painter.scale_min, &painter.scale_max, 0.01f, 0.2f, 3.f, "%.2f", "%.2f");

@@ -237,6 +237,25 @@ RoadFootprint TerrainTreePainter::GetObjectFootprint(Vector3 const& center, floa
     return footprint;
 }
 
+TerrainTreePainter::TreeType const& TerrainTreePainter::PickType(std::vector<TreeType const*> const& selected, float x, float z, float cover) const
+{
+    std::vector<float> shares;
+    float sum = 0.f;
+    for (TreeType const* type : selected)
+    {
+        shares.push_back(is_natural ? pattern.GetSpeciesShare(type->mesh, x, z) * ForestPattern::GetDensity(cover, type->is_bush) : 1.f);
+        sum += shares.back();
+    }
+    float random = Ogre::Math::UnitRandom() * sum;
+    for (size_t i = 0; i < selected.size(); i++)
+    {
+        random -= shares[i];
+        if (random <= 0.f)
+            return *selected[i];
+    }
+    return *selected.back();
+}
+
 void TerrainTreePainter::Plant(Vector3 const& center)
 {
     std::vector<TreeType const*> selected;
@@ -248,7 +267,6 @@ void TerrainTreePainter::Plant(Vector3 const& center)
         return;
 
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
-    const float spacing = std::sqrt(100.f / density);
     std::vector<TerrainRoadBuilder::Segment> roads;
     RoadFootprint buildings;
     if (avoid_roads)
@@ -268,6 +286,9 @@ void TerrainTreePainter::Plant(Vector3 const& center)
         if (m_brush.GetWeight(center, x, z) <= Ogre::Math::UnitRandom() * 0.99f || !this->CanGrowAt(x, z, roads) || buildings.CoversTree(x, z))
             continue;
 
+        const float cover = is_natural ? pattern.GetCover(x, z) : 1.f;
+        TreeType const& type = this->PickType(selected, x, z, cover);
+        const float spacing = std::sqrt(100.f / (density * (is_natural ? ForestPattern::GetDensity(cover, type.is_bush) : 1.f)));
         const bool crowded = std::any_of(objects->GetPaintedTrees().begin(), objects->GetPaintedTrees().end(),
             [x, z, spacing](std::pair<const int, TerrainObjectManager::PaintedTree> const& tree)
             {
@@ -276,13 +297,13 @@ void TerrainTreePainter::Plant(Vector3 const& center)
         if (crowded)
             continue;
 
-        TreeType const& type = *selected[std::min(selected.size() - 1,
-            static_cast<size_t>(Ogre::Math::UnitRandom() * selected.size()))];
         TObjTreeInstance tree;
         tree.x = x;
         tree.z = z;
         tree.yaw = random_yaw ? Ogre::Math::RangeRandom(0.f, 360.f) : 0.f;
-        tree.scale = type.scale * Ogre::Math::RangeRandom(scale_min, std::max(scale_min, scale_max));
+        float growth = Ogre::Math::UnitRandom();
+        if (is_natural && cover > 0.f && !type.is_bush) { growth = Ogre::Math::lerp(growth * 0.5f, 0.3f + growth * 0.7f, cover); } // Young ones at the edge
+        tree.scale = type.scale * Ogre::Math::lerp(scale_min, std::max(scale_min, scale_max), growth);
         tree.mesh = type.mesh;
         tree.collision_mesh = trunk_collision ? type.collision_mesh : std::string();
         m_stroke_trees.push_back({objects->AddPaintedTree(tree), tree});
