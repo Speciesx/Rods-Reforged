@@ -1407,16 +1407,20 @@ Vector3 RoR::primitiveCollision(node_t *node, Ogre::Vector3 velocity, float mass
             // This code is a direct translation of textbook static friction physics
             float Greaction = Freaction * gm->strength * node->friction_coef * grip; //General moderated reaction
             float msGreaction = gm->ms * Greaction;
+            // Friction brings a node to rest, but never turns it round. Without this limit, one step is enough to throw the light
+            // nodes of a loaded tyre in the other direction, and back in the next: they rattled and squealed while standing.
+            const float stopping_force = slipv * mass / dt;
             if (slipv < gm->va && Greaction > 0.0f && slipf.squaredLength() <= msGreaction * msGreaction)
             {
                 // Static friction model (with a little smoothing to help the integrator deal with it)
-                float ff = -msGreaction * (1.0f - approx_exp(-slipv / gm->va));
+                float ff = -std::min(msGreaction * (1.0f - approx_exp(-slipv / gm->va)), stopping_force);
                 force += Freaction * normal + ff * slip - slipf;
             } else
             {
                 // Stribek model. It also comes directly from textbooks.
                 float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / gm->vs, gm->alpha));
-                float ff = -(g + std::min(gm->t2 * slipv, 5.0f)) * Greaction;
+                float ff = -std::min((g + std::min(gm->t2 * slipv, 5.0f)) * Greaction,
+                    std::max(0.0f, stopping_force + slipf.dotProduct(slip))); // The other forces also push it
                 force += Freaction * normal + ff * slip;
             }
             node->nd_avg_collision_slip = node->nd_avg_collision_slip * 0.995 + slipv * 0.005f;
