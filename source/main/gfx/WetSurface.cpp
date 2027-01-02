@@ -49,9 +49,7 @@ static SkyXManager* GetSky()
 
 bool WetSurface::IsSupported()
 {
-    // OGRE's Vulkan can't copy between textures on the GPU, what SkyLight needs
-    return !Root::getSingleton().getRenderSystem()->getCapabilities()->hasCapability(RSC_FIXED_FUNCTION)
-        && ShaderGenerator::getSingleton().getTargetLanguage() != "glslang";
+    return !Root::getSingleton().getRenderSystem()->getCapabilities()->hasCapability(RSC_FIXED_FUNCTION);
 }
 
 namespace {

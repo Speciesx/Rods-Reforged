@@ -118,7 +118,7 @@ Besides that, many crashes, memory leaks and errors in physics, graphics, menus 
 |---|---|
 | Direct3D 11 | Recommended on Windows |
 | OpenGL 3+ | Full range of features, Windows and Linux |
-| Vulkan | Beta. Without physically based ground, wet surfaces, 3D snow, soft ground and ambient occlusion |
+| Vulkan | Beta. Without ambient occlusion, and the bodies of vehicles are deformed on the CPU |
 
 ### Get and build Rods Reforged
 
