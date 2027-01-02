@@ -47,8 +47,7 @@ public:
     static void Install(Ogre::SceneManager* scene_manager);
 
     /// Makes the lighting stages of generated materials use it.
-    /// `is_light_limited`: nothing gets brighter than its texture. For all but the terrain, see RoRLib_LightLimit.glsl
-    static void AddShaderStage(Ogre::RTShader::RenderState* render_state, bool is_light_limited);
+    static void AddShaderStage(Ogre::RTShader::RenderState* render_state);
 
     void notifyRenderSingleObject(Ogre::Renderable* renderable, const Ogre::Pass* pass, const Ogre::AutoParamDataSource* source,
         const Ogre::LightList* lights, bool suppress_render_state_changes) override;

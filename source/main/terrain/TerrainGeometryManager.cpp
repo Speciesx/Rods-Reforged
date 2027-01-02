@@ -714,7 +714,7 @@ void TerrainGeometryManager::configureTerrainDefaults()
     {
         Ogre::RTShader::RenderState* render_state = static_cast<TerrainMaterialGeneratorA*>(terrainOptions->getDefaultMaterialGenerator().get())->getMainRenderState();
         render_state->setLightCount(std::max(16, LightSelection::GetMaxLights())); // 16 fit on Direct3D 9, too
-        LightReach::AddShaderStage(render_state, /*is_light_limited:*/false);
+        LightReach::AddShaderStage(render_state);
         SkyShare::AddShaderStage(render_state);
         GroundPatches::AddShaderStage(render_state);
 

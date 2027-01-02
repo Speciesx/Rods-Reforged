@@ -267,6 +267,6 @@ void RoR_TerrainLighting(
         }
     }
     skyShare = RoR_PackSkyShare(fromSky, diffuseColour * diffuse + specular);
-    result = vec4(diffuseColour * RoR_LimitLight(diffuse, light_diffuse_colour_power_scaled_array[0].a) + specular, 1.0);
+    result = vec4(diffuseColour * RoR_LimitLight(diffuse) + specular, 1.0);
 }
 #endif

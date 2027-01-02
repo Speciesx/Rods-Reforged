@@ -225,9 +225,9 @@ void FFP_Lights(
 
 #ifndef USE_LINEAR_COLOURS
 	// RoR: OGRE ends the sum at 1 after each light, the sun of old maps lost a part of its light and its colour
-	vOutDiffuse = RoR_LimitLight(vOutDiffuse, LIGHT_DIFFUSE_COLOURS[0].a);
+	vOutDiffuse = RoR_LimitLight(vOutDiffuse);
 #ifdef USE_SPECULAR
-	vOutSpecular = RoR_LimitLight(vOutSpecular, LIGHT_DIFFUSE_COLOURS[0].a);
+	vOutSpecular = RoR_LimitLight(vOutSpecular);
 #endif
 #endif
 }

@@ -65,9 +65,6 @@ SAMPLER2D(bumpMap, 3);
 #define SNOW_COLOUR vec3(0.88, 0.91, 0.95) // See RoRLib_Water.glsl
 
 #ifdef LIGHTING
-#ifndef GRASS // It has to match the terrain
-#define LIGHT_LIMITED
-#endif
 #include "RoRLib_LightLimit.glsl"
 #endif
 #ifdef SKY_SHARE
@@ -253,7 +250,7 @@ MAIN_DECLARATION
     skyShare = RoR_PackSkyShare(lightAmbient.xyz, light);
 #endif
 #endif
-    colour.rgb *= RoR_LimitLight(light, lightDiffuseColour[0].a);
+    colour.rgb *= RoR_LimitLight(light);
 #else
     // Pictures of distant trees with Vulkan: the light is in their colour already
     colour.rgb = mix(colour.rgb, SNOW_COLOUR * saturate(2.2 * dot(colour.rgb, vec3(0.3, 0.6, 0.1))), 0.5 * lyingSnow);

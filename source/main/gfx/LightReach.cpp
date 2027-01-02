@@ -98,8 +98,7 @@ class LightReachStage: public SubRenderState
 public:
     const String& getType() const override { static const String type = STAGE_TYPE; return type; }
     int getExecutionOrder() const override { return FFP_LIGHTING - 2; }
-    void copyFrom(const SubRenderState& rhs) override { m_is_light_limited = static_cast<const LightReachStage&>(rhs).m_is_light_limited; }
-    void SetLightLimited(bool value) { m_is_light_limited = value; }
+    void copyFrom(const SubRenderState& rhs) override {}
 
     bool preAddToRenderState(const RenderState* render_state, Pass* src_pass, Pass* dst_pass) override
     {
@@ -113,18 +112,11 @@ public:
         Program* ps_program = program_set->getCpuProgram(GPT_FRAGMENT_PROGRAM);
         Function* ps_main = ps_program->getMain();
         ps_program->addDependency("RoRLib_LightReach");
-        if (m_is_light_limited)
-        {
-            ps_program->addPreprocessorDefines("LIGHT_LIMITED");
-        }
         ps_main->getStage(FFP_PS_COLOUR_BEGIN).callFunction("RoR_GetLights", {
             In(ps_program->resolveParameter(GpuProgramParameters::ACT_CUSTOM, static_cast<uint32>(LightReach::PARAMETER))),
             Out(ps_main->resolveLocalStructParameter("FroxelLights", "lights")) });
         return true;
     }
-
-private:
-    bool m_is_light_limited = false;
 };
 
 class LightReachStageFactory: public SubRenderStateFactory
@@ -137,7 +129,7 @@ protected:
 
 } // namespace
 
-void LightReach::AddShaderStage(RenderState* render_state, bool is_light_limited)
+void LightReach::AddShaderStage(RenderState* render_state)
 {
     if (!IsSupported())
         return;
@@ -149,8 +141,6 @@ void LightReach::AddShaderStage(RenderState* render_state, bool is_light_limited
     }
     if (render_state->getSubRenderState(STAGE_TYPE) == nullptr)
     {
-        LightReachStage* stage = static_cast<LightReachStage*>(shader_generator.createSubRenderState(STAGE_TYPE));
-        stage->SetLightLimited(is_light_limited);
-        render_state->addTemplateSubRenderState(stage);
+        render_state->addTemplateSubRenderState(shader_generator.createSubRenderState(STAGE_TYPE));
     }
 }

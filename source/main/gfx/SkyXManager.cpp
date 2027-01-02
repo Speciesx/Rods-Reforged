@@ -583,13 +583,7 @@ void SkyXManager::UpdateSceneLight()
 	// Below the horizon the sun lights nothing, only the sky (ambient) remains - otherwise everything facing down
 	// (two-sided foliage, overhangs) was lit from under the ground at night.
 	const float sunLight = sunOn ? this->GetDaylight() : 0.f;
-	Ogre::ColourValue sunColour = mSkyLightColour * sunLight;
-	// How bright the light may get, see RoRLib_LightLimit.glsl. Old maps are made for Caelum's sun, which is brighter than 1.
-	// Physically based ground isn't, snow and sand would only be white.
-	const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
-	TerrainGeometryManager* ground = (terrain != nullptr) ? terrain->getGeometryManager() : nullptr;
-	sunColour.a = (ground != nullptr && ground->HasPbrMaterial()) ? 1.f : 1000.f;
-	mLight1->setDiffuseColour(sunColour);
+	mLight1->setDiffuseColour(mSkyLightColour * sunLight);
 	mLight1->setSpecularColour(m.specular_multiplier * (skyLight * sunLight));
 	if (m.manage_ambient_light)
 	{
