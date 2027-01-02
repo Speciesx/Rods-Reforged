@@ -31,7 +31,9 @@
 #include "OgreImGuiOverlay.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <Ogre.h>
+#include <algorithm>
 
 using namespace RoR;
 
@@ -93,6 +95,52 @@ void OgreImGui::LoadSettings()
         RoR::LogFormat("[RoR|GUI] Error reading file '%s' (resource group '%s'), message: '%s'",
             IMGUI_SETTINGS_FILE, RGN_CONFIG, e.what());
     }
+}
+
+void OgreImGui::KeepWindowsOnScreen()
+{
+    // Positions are saved in pixels. ImGui itself only makes sure that a small edge of a window can still be seen.
+    // Each window is checked when it opens and when the display size changes; in between, the player may move it anywhere.
+    const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+    if (display_size.x <= 0.f || display_size.y <= 0.f) // Minimized
+        return;
+
+    if (display_size.x != m_checked_display_size.x || display_size.y != m_checked_display_size.y)
+    {
+        m_checked_display_size = display_size;
+        m_checked_windows.clear();
+    }
+
+    const ImVec2 padding = ImGui::GetStyle().DisplaySafeAreaPadding;
+    std::vector<ImGuiID> open_windows;
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+    {
+        if (!window->WasActive || (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)) != 0)
+            continue;
+
+        if (std::find(m_checked_windows.begin(), m_checked_windows.end(), window->ID) == m_checked_windows.end())
+        {
+            if (window->AutoFitFramesX > 0 || window->AutoFitFramesY > 0 || window->HiddenFramesCanSkipItems > 0 || window->HiddenFramesCannotSkipItems > 0)
+                continue; // It doesn't know its size yet
+
+            const ImVec2 max_size(display_size.x - 2.f * padding.x, display_size.y - 2.f * padding.y);
+            const ImVec2 size(std::min(window->Size.x, max_size.x), std::min(window->Size.y, max_size.y));
+            if (window->SizeFull.x > max_size.x || window->SizeFull.y > max_size.y)
+            {
+                ImGui::SetWindowSize(window, ImVec2(std::min(window->SizeFull.x, max_size.x), std::min(window->SizeFull.y, max_size.y)));
+            }
+            const ImVec2 pos(
+                std::max(padding.x, std::min(window->Pos.x, display_size.x - padding.x - size.x)),
+                std::max(padding.y, std::min(window->Pos.y, display_size.y - padding.y - size.y)));
+            if (pos.x != window->Pos.x || pos.y != window->Pos.y)
+            {
+                ImGui::SetWindowPos(window, pos);
+                ImGui::MarkIniSettingsDirty(window);
+            }
+        }
+        open_windows.push_back(window->ID);
+    }
+    m_checked_windows = open_windows;
 }
 
 void OgreImGui::SaveSettings()

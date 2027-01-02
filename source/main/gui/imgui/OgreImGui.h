@@ -32,6 +32,7 @@
 #include <imgui.h>
 #include <Ogre.h>
 #include <memory>
+#include <vector>
 
 // DearIMGUI math functions, copypasted from <imgui_internal.h>
 static inline ImVec2 operator*(const ImVec2& lhs, const float rhs)              { return ImVec2(lhs.x*rhs, lhs.y*rhs); }
@@ -56,6 +57,7 @@ class OgreImGui: public Ogre::RenderQueueListener
 public:
     void Init(float font_scale);
     void ReloadFonts(float font_scale); //!< Must not be called while an ImGui frame is in progress.
+    void KeepWindowsOnScreen(); //!< Moves windows back which are outside, such as after the resolution was changed. Call it once per frame.
     void SaveSettings(); //!< Writes window positions and sizes to 'imgui.ini' (config directory) when ImGui asks for it.
 
     // Input-injecting functions
@@ -76,4 +78,6 @@ private:
     static constexpr const char* IMGUI_SETTINGS_FILE = "imgui.ini";
 
     std::unique_ptr<Ogre::ImGuiOverlay> m_imgui_overlay;
+    ImVec2               m_checked_display_size = ImVec2(0.f, 0.f); //!< See `KeepWindowsOnScreen()`
+    std::vector<ImGuiID> m_checked_windows;                         //!< See `KeepWindowsOnScreen()`; the open ones
 };

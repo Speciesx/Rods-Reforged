@@ -368,6 +368,7 @@ void GUIManager::NewImGuiFrame(float dt)
     Ogre::FrameEvent ev;
     ev.timeSinceLastFrame = dt;
     Ogre::ImGuiOverlay::NewFrame(ev);
+    m_imgui.KeepWindowsOnScreen();
     m_imgui.SaveSettings(); // ImGui asks for it a few seconds after a window was moved or resized
 
     // Reset state
