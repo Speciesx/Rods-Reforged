@@ -6,9 +6,9 @@
 
 #include "RTSLib_Lighting.glsl"
 #include "RoRLib_Water.glsl"
+#include "RoRLib_LightLimit.glsl"
 #ifdef GROUND_PATCHES
 #include "RoRLib_GroundSurface.glsl"
-#include "RoRLib_LightLimit.glsl"
 #endif
 
 #ifdef OGRE_HLSL
@@ -23,10 +23,10 @@
 #define TERRAIN_REFLECTANCE 0.04    // Of anything that isn't metal
 #define TERRAIN_BUMP_LIGHT 3.0      // How much brighter than level ground a bump can be
 
-// The terrain editor compares two sets of textures: left of the line is the first one. `line` is X / distance in view space
-void RoR_TerrainSide(in f32vec3 viewPos, in float line, out float side)
+// The terrain editor compares two sets of textures: left of the line is the first one. `border` is X / distance in view space
+void RoR_TerrainSide(in f32vec3 viewPos, in float border, out float side)
 {
-    side = (viewPos.x < -viewPos.z * line) ? 0.0 : 1.0;
+    side = (viewPos.x < -viewPos.z * border) ? 0.0 : 1.0;
 }
 
 // `ground`: repetitions, position in the arrays, variation
