@@ -33,6 +33,8 @@ const float TACHO_SIZE = 92.f;
 const float GAP = 8.f;          // between buttons side by side
 const float LIMIT_STEP = 5.f;    // km/h
 const float LIMIT_MAX = 250.f;  // km/h, end of the lever if the locomotive has no limit of its own
+const float LIMITER_SLIP = 1.02f; // the speed limiter takes the wheels for 2% faster than the locomotive, see ActorManager::UpdateTruckFeatures()
+const float OVERSPEED = 2.f;    // km/h above what the limiter holds, from there on the locomotive is too fast
 const float PI_F = 3.14159265f;
 const int   MAX_COMMANDS = 84;
 const int   MAX_LIGHT_SWITCHES = 10; // TRUCK_LIGHTTOGGLE01..10
@@ -62,6 +64,7 @@ array<int> g_held_now;             // events held by buttons in this frame
 float g_pos_x = -1.f, g_pos_y = -1.f; // saved window position, -1 = default place
 bool  g_pos_dirty = false;
 LocalStorageClass@ g_storage;
+bool  g_is_too_fast = false;
 float g_scale = 1.f;
 float g_width = 0.f;               // of the window content in this frame
 float g_needed_width = 0.f;        // of the widest text line, for the next frame
@@ -281,6 +284,7 @@ void DrawStatus()
     const float kmh = thisActor.getSpeed() * 3.6f;
     const float limit_kmh = thisActor.getSpeedLimiterEnabled() ? thisActor.getSpeedLimit() * 3.6f : 0.f;
 
+    UpdateTooFast(kmh, limit_kmh);
     DrawTacho(kmh, limit_kmh);
     ImGui::SameLine();
 
@@ -341,6 +345,17 @@ void DrawTripReset()
     dl.PathStroke(COL_GRAB_EDGE_T, false, 1.5f * g_scale);
 }
 
+/// The speed limiter holds the locomotive right at the limit, so the speed always varies a little around it. Only what the
+/// limiter can't hold is too fast, like rolling downhill, and it stays so until the locomotive is back at the limit.
+void UpdateTooFast(float kmh, float limit_kmh)
+{
+    const float held_kmh = limit_kmh * LIMITER_SLIP;
+    if (limit_kmh <= 0.f || kmh <= held_kmh)
+        g_is_too_fast = false;
+    else if (kmh > held_kmh + OVERSPEED)
+        g_is_too_fast = true;
+}
+
 void DrawTacho(float kmh, float limit_kmh)
 {
     const float size = TACHO_SIZE * g_scale;
@@ -372,9 +387,8 @@ void DrawTacho(float kmh, float limit_kmh)
     dl.PathStroke(COL_DIAL_TRACK, false, thick);
     if (frac > 0.f)
     {
-        const bool over = (limit_kmh > 0.f) && (kmh > limit_kmh);
         dl.PathArcTo(c, track_r, a0, a0 + sweep * frac, 32);
-        dl.PathStroke(over ? COL_DIAL_OVER : COL_DIAL_OK, false, thick);
+        dl.PathStroke(g_is_too_fast ? COL_DIAL_OVER : COL_DIAL_OK, false, thick);
     }
     if (limit_kmh > 0.f) // limit tick
     {
