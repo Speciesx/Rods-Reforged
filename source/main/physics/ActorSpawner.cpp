@@ -103,15 +103,18 @@ const float LIGHT_RANGE_LOW_BEAM  = 140.f;
 const float LIGHT_RANGE_HIGH_BEAM = 300.f;
 const float LIGHT_RANGE_FOG       = 60.f;
 const float LIGHT_RANGE_REVERSE   = 25.f;
-const float LIGHT_RANGE_BRAKE     = 8.f;
-const float LIGHT_RANGE_SIGNAL    = 5.f;  // tail lights, blinkers, side lights
+const float LIGHT_RANGE_BRAKE     = 15.f;
+const float LIGHT_RANGE_BLINKER   = 15.f;
+const float LIGHT_RANGE_SIGNAL    = 5.f;  // tail lights, side lights
 const float LIGHT_RANGE_BEACON    = 30.f;
 
-// Brightness of the lights which are there to see by, see `SetLightRange()`
+// Brightness of the lights which must be seen on the road, see `SetLightRange()`
 const float LIGHT_POWER_LOW_BEAM  = 5.f;
 const float LIGHT_POWER_HIGH_BEAM = 8.f;
 const float LIGHT_POWER_FOG       = 4.f;
 const float LIGHT_POWER_REVERSE   = 2.f;
+const float LIGHT_POWER_BRAKE     = 4.f;
+const float LIGHT_POWER_BLINKER   = 6.f;
 
 } // namespace
 
@@ -2463,14 +2466,14 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
             flare.light=App::GetGfxScene()->GetSceneManager()->createLight(flare_name);
             flare.light->setDiffuseColour( Ogre::ColourValue(1.0, 0, 0));
             flare.light->setSpecularColour( Ogre::ColourValue(1.0, 0, 0));
-            SetLightRange(flare.light, LIGHT_RANGE_BRAKE);
+            SetLightRange(flare.light, LIGHT_RANGE_BRAKE, LIGHT_POWER_BRAKE);
         }
         else if (flare.fl_type == FlareType::BLINKER_LEFT || (flare.fl_type == FlareType::BLINKER_RIGHT))
         {
             flare.light=App::GetGfxScene()->GetSceneManager()->createLight(flare_name);
             flare.light->setDiffuseColour( Ogre::ColourValue(1, 1, 0));
             flare.light->setSpecularColour( Ogre::ColourValue(1, 1, 0));
-            SetLightRange(flare.light, LIGHT_RANGE_SIGNAL);
+            SetLightRange(flare.light, LIGHT_RANGE_BLINKER, LIGHT_POWER_BLINKER);
         }
         else if (flare.fl_type == FlareType::USER)
         {
