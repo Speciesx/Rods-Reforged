@@ -740,6 +740,19 @@ bool ActorManager::SaveScene(Ogre::String filename)
         j_entry.AddMember("nodes", j_nodes, j_doc.GetAllocator());
 
         // Beams
+        std::vector<float> beam_lengths(actor->ar_num_beams);
+        for (int i = 0; i < actor->ar_num_beams; i++)
+        {
+            beam_lengths[i] = actor->ar_beams[i].L;
+        }
+        for (int i = 0; i < actor->ar_num_wheels; i++) // Without `wheel_t::wh_shortening`, which isn't saved
+        {
+            const wheel_t& wheel = actor->ar_wheels[i];
+            for (int k = wheel.wh_beam_start; k < wheel.wh_beam_start + wheel.wh_num_beams; k++)
+            {
+                beam_lengths[k] /= (1.f - wheel.wh_shortening);
+            }
+        }
         rapidjson::Value j_beams(rapidjson::kArrayType);
         for (int i = 0; i < actor->ar_num_beams; i++)
         {
@@ -749,7 +762,7 @@ bool ActorManager::SaveScene(Ogre::String filename)
             j_beam.PushBack(actor->ar_beams[i].maxnegstress, j_doc.GetAllocator());
             j_beam.PushBack(actor->ar_beams[i].minmaxposnegstress, j_doc.GetAllocator());
             j_beam.PushBack(actor->ar_beams[i].strength, j_doc.GetAllocator());
-            j_beam.PushBack(actor->ar_beams[i].L, j_doc.GetAllocator());
+            j_beam.PushBack(beam_lengths[i], j_doc.GetAllocator());
             j_beam.PushBack(actor->ar_beams[i].bm_broken, j_doc.GetAllocator());
             j_beam.PushBack(actor->ar_beams[i].bm_disabled, j_doc.GetAllocator());
             j_beam.PushBack(actor->ar_beams[i].bm_inter_actor, j_doc.GetAllocator());
@@ -895,6 +908,7 @@ void ActorManager::RestoreSavedState(ActorPtr actor, rapidjson::Value const& j_e
             actor->m_skid_trails[i]->reset();
         }
         actor->ar_wheels[i].wh_is_detached = j_entry["wheels"][i].GetBool();
+        actor->ar_wheels[i].wh_shortening = 0.f;
     }
 
     for (int i = 0; i < actor->m_num_wheel_diffs; i++)

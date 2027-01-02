@@ -336,6 +336,35 @@ void Actor::CalcDifferentials()
     }
 }
 
+void Actor::UpdateWheelTension(wheel_t& wheel, float radius)
+{
+    // The steel in a tyre and a rim hardly lets a wheel grow as it spins. Beams are much softer, wheels of trucks became a tenth
+    // larger at 200 km/h. So the beams get shorter instead, until the centrifugal force stretches them to the right length.
+    // A force against it would do the same, but their tension is what keeps a fast wheel in shape.
+    const float FULL_UNTIL = 0.12f; // How much the wheel would grow. Above it the beams are too soft for this speed and the wheel
+    const float NONE_ABOVE = 0.2f;  // would start to wobble, so it may grow.
+    const float ADJUST_RATE = 20.f; // Per second
+
+    float target = 0.f;
+    if (std::abs(wheel.wh_speed) > 1.f && !wheel.wh_is_detached)
+    {
+        const float growth = radius / (wheel.wh_radius * ar_scale) - 1.f + wheel.wh_shortening;
+        target = (growth < FULL_UNTIL) ? std::max(0.f, growth) : std::max(0.f, FULL_UNTIL * (NONE_ABOVE - growth) / (NONE_ABOVE - FULL_UNTIL));
+    }
+    if (target == 0.f && wheel.wh_shortening < 1e-5f) // Standing still
+    {
+        return;
+    }
+
+    const float shortening = wheel.wh_shortening + (target - wheel.wh_shortening) * ADJUST_RATE * PHYSICS_DT;
+    const float factor = (1.f - shortening) / (1.f - wheel.wh_shortening);
+    for (int i = wheel.wh_beam_start; i < wheel.wh_beam_start + wheel.wh_num_beams; i++)
+    {
+        ar_beams[i].L *= factor;
+    }
+    wheel.wh_shortening = shortening;
+}
+
 void Actor::CalcWheels(bool doUpdate, int num_steps)
 {
     // driving aids traction control & anti-lock brake pulse
@@ -459,6 +488,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         ar_wheels[i].wh_speed = 0.0f;
 
         Real contact_counter = 0.0f;
+        Real radius_sum = 0.0f;
         bool touches_terrain = false;
         Vector3 slip = Vector3::ZERO;
         Vector3 force = Vector3::ZERO;
@@ -468,7 +498,9 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             node_t* inner_node = (j % 2) ? ar_wheels[i].wh_axis_node_1 : ar_wheels[i].wh_axis_node_0;
 
             Vector3 radius = outer_node->RelPosition - inner_node->RelPosition;
-            float inverted_rlen = 1.0f / radius.length();
+            const float rlen = radius.length();
+            float inverted_rlen = 1.0f / rlen;
+            radius_sum += rlen;
 
             if (ar_wheels[i].wh_propulsed == WheelPropulsion::BACKWARD)
             {
@@ -514,6 +546,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         }
 
         ar_wheels[i].wh_speed /= (Real)ar_wheels[i].wh_num_nodes;
+        this->UpdateWheelTension(ar_wheels[i], radius_sum / (Real)ar_wheels[i].wh_num_nodes);
         ar_wheels[i].wh_net_rp += (ar_wheels[i].wh_speed / ar_wheels[i].wh_radius) * PHYSICS_DT;
         // We overestimate the average speed on purpose in order to improve the quality of the braking force estimate
         ar_wheels[i].wh_avg_speed = ar_wheels[i].wh_avg_speed * 0.99 + ar_wheels[i].wh_speed * 0.1;

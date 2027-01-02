@@ -4671,6 +4671,7 @@ void ActorSpawner::ProcessFlexBodyWheel(RigDef::FlexBodyWheel & def)
     ); 
 
     // Commit the wheel
+    wheel.wh_num_beams = m_actor->ar_num_beams - wheel.wh_beam_start;
     ++m_actor->ar_num_wheels;
 }
 
@@ -4760,6 +4761,7 @@ void ActorSpawner::ProcessMeshWheel(RigDef::MeshWheel & meshwheel_def)
 
     this->CreateWheelSkidmarks(wheel_id);
 
+    m_actor->ar_wheels[wheel_id].wh_num_beams = m_actor->ar_num_beams - m_actor->ar_wheels[wheel_id].wh_beam_start;
     m_actor->ar_num_wheels++;
 }
 
@@ -4839,6 +4841,7 @@ void ActorSpawner::ProcessMeshWheel2(RigDef::MeshWheel2 & def)
 
     CreateWheelSkidmarks(wheel_id);
 
+    m_actor->ar_wheels[wheel_id].wh_num_beams = m_actor->ar_num_beams - m_actor->ar_wheels[wheel_id].wh_beam_start;
     m_actor->ar_num_wheels++;
 }
 
@@ -5107,6 +5110,7 @@ void ActorSpawner::ProcessWheel(RigDef::Wheel & wheel_def)
 
     CreateWheelSkidmarks(wheel_id);
 
+    m_actor->ar_wheels[wheel_id].wh_num_beams = m_actor->ar_num_beams - m_actor->ar_wheels[wheel_id].wh_beam_start;
     m_actor->ar_num_wheels++;
 }
 
@@ -5349,6 +5353,7 @@ void ActorSpawner::ProcessWheel2(RigDef::Wheel2 & wheel_2_def)
         /*rim_ratio:*/override_rim_radius / override_tire_radius
         );
 
+    m_actor->ar_wheels[wheel_id].wh_num_beams = m_actor->ar_num_beams - m_actor->ar_wheels[wheel_id].wh_beam_start;
     m_actor->ar_num_wheels++;
 }
 

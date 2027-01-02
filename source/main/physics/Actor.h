@@ -702,6 +702,7 @@ private:
     void              CalcTies();                          
     void              CalcTruckEngine(bool doUpdate);      
     void              CalcWheels(bool doUpdate, int num_steps); 
+    void              UpdateWheelTension(wheel_t& wheel, float radius); //!< `radius`: the average one now
 
     void              DetermineLinkedActors();
     void              calcNodeConnectivityGraph();

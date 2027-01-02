@@ -424,6 +424,8 @@ struct wheel_t
     float       wh_net_rp;
     float       wh_width;
     bool        wh_is_detached;
+    int         wh_num_beams;         //!< From `wh_beam_start` on
+    float       wh_shortening;        //!< Sim state; By how much the beams are shorter than they should be, see `Actor::UpdateWheelTension()`
 
     // Editing & Export (not used in simulation)
     RigDef::Keyword wh_arg_keyword;

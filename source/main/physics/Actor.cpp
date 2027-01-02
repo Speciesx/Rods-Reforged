@@ -2023,6 +2023,7 @@ void Actor::SyncReset(bool reset_position)
         ar_wheels[i].wh_torque = 0.0;
         ar_wheels[i].wh_avg_speed = 0.0;
         ar_wheels[i].wh_is_detached = false;
+        ar_wheels[i].wh_shortening = 0.f;
     }
 
     if (ar_engine)
