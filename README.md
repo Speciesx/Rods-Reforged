@@ -122,7 +122,7 @@ Besides that, many crashes, memory leaks and errors in physics, graphics, menus 
 
 ### Get and build Rods Reforged
 
-Test builds for Windows and Linux are on the **[releases page](https://github.com/Speciesx/Rods-Reforged/releases)**. The downloads and build guides further below are for the original Rigs of Rods.
+Test builds for Windows and Linux are on the **[releases page](https://github.com/Speciesx/Rods-Reforged/releases)**. They are made from time to time, while this README describes the current source code, so newer features may be missing in them. The downloads and build guides further below are for the original Rigs of Rods.
 
 To build it from source you need:
 * Visual Studio 2022 on Windows, or GCC 13 on Linux (C++20)
