@@ -90,19 +90,28 @@ namespace {
 
 /// Physically plausible falloff for vehicle lights: inverse square, down to 2 % at `range` (meters), where OGRE
 /// cuts the light off - a constant attenuation lit everything up to the range at full strength (headlights at 200 m).
-void SetLightRange(Ogre::Light* light, float range)
+/// `power` is the brightness at the lamp, 1 = like the sun. Headlights need more: they stand low, so the road ahead gets
+/// only a fraction (height of the lamp / distance) of what a wall at the same distance gets. Shaders limit the sum.
+void SetLightRange(Ogre::Light* light, float range, float power = 1.f)
 {
+    light->setPowerScale(power);
     light->setAttenuation(range, 1.f, 0.f, 49.f / (range * range));
 }
 
 // Reach of the vehicle lights, in meters
-const float LIGHT_RANGE_LOW_BEAM  = 75.f;
-const float LIGHT_RANGE_HIGH_BEAM = 200.f;
-const float LIGHT_RANGE_FOG       = 40.f;
-const float LIGHT_RANGE_REVERSE   = 15.f;
+const float LIGHT_RANGE_LOW_BEAM  = 140.f;
+const float LIGHT_RANGE_HIGH_BEAM = 300.f;
+const float LIGHT_RANGE_FOG       = 60.f;
+const float LIGHT_RANGE_REVERSE   = 25.f;
 const float LIGHT_RANGE_BRAKE     = 8.f;
 const float LIGHT_RANGE_SIGNAL    = 5.f;  // tail lights, blinkers, side lights
 const float LIGHT_RANGE_BEACON    = 30.f;
+
+// Brightness of the lights which are there to see by, see `SetLightRange()`
+const float LIGHT_POWER_LOW_BEAM  = 5.f;
+const float LIGHT_POWER_HIGH_BEAM = 8.f;
+const float LIGHT_POWER_FOG       = 4.f;
+const float LIGHT_POWER_REVERSE   = 2.f;
 
 } // namespace
 
@@ -2408,7 +2417,7 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
             flare.light->setType(Ogre::Light::LT_SPOTLIGHT);
             flare.light->setDiffuseColour( Ogre::ColourValue(1, 1, 1));
             flare.light->setSpecularColour( Ogre::ColourValue(1, 1, 1));
-            SetLightRange(flare.light, LIGHT_RANGE_LOW_BEAM);
+            SetLightRange(flare.light, LIGHT_RANGE_LOW_BEAM, LIGHT_POWER_LOW_BEAM);
             flare.light->setSpotlightRange( Ogre::Degree(35), Ogre::Degree(45) );
             flare.light->setCastShadows(false);
         }
@@ -2418,7 +2427,7 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
             flare.light->setType(Ogre::Light::LT_SPOTLIGHT);
             flare.light->setDiffuseColour(Ogre::ColourValue(1, 1, 1));
             flare.light->setSpecularColour(Ogre::ColourValue(1, 1, 1));
-            SetLightRange(flare.light, LIGHT_RANGE_HIGH_BEAM);
+            SetLightRange(flare.light, LIGHT_RANGE_HIGH_BEAM, LIGHT_POWER_HIGH_BEAM);
             flare.light->setSpotlightRange(Ogre::Degree(35), Ogre::Degree(45));
             flare.light->setCastShadows(false);
         }
@@ -2428,7 +2437,7 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
             flare.light->setType(Ogre::Light::LT_SPOTLIGHT);
             flare.light->setDiffuseColour(Ogre::ColourValue(1, 1, 1));
             flare.light->setSpecularColour(Ogre::ColourValue(1, 1, 1));
-            SetLightRange(flare.light, LIGHT_RANGE_FOG);
+            SetLightRange(flare.light, LIGHT_RANGE_FOG, LIGHT_POWER_FOG);
             flare.light->setSpotlightRange(Ogre::Degree(35), Ogre::Degree(45));
             flare.light->setCastShadows(false);
         }
@@ -2447,7 +2456,7 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
             flare.light=App::GetGfxScene()->GetSceneManager()->createLight(flare_name);
             flare.light->setDiffuseColour(Ogre::ColourValue(1, 1, 1));
             flare.light->setSpecularColour(Ogre::ColourValue(1, 1, 1));
-            SetLightRange(flare.light, LIGHT_RANGE_REVERSE);
+            SetLightRange(flare.light, LIGHT_RANGE_REVERSE, LIGHT_POWER_REVERSE);
         }
         else if (flare.fl_type == FlareType::BRAKE_LIGHT)
         {
