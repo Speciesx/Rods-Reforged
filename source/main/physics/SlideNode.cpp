@@ -67,6 +67,7 @@ SlideNode::SlideNode(Actor* actor, node_t* slidingNode):
     m_sliding_beam(NULL),
     m_initial_railgroup(NULL),
     m_cur_railgroup(NULL),
+    m_sliding_rail(NULL),
     m_cur_rail_seg(NULL),
     m_node_forces_ratio(0.0f),
     m_correction(Ogre::Vector3::ZERO),
@@ -173,7 +174,7 @@ void SlideNode::UpdatePosition()
     }
 
     // find which beam to use
-    const Ogre::Vector3 position = this->GetPositionNextTo(*m_cur_railgroup);
+    const Ogre::Vector3 position = this->GetPositionNextTo(*m_sliding_rail);
     m_cur_rail_seg = m_cur_rail_seg->CheckCurSlideSegment(position);
     m_sliding_beam = m_cur_rail_seg->rs_beam;
 
@@ -204,14 +205,10 @@ void SlideNode::ResetPositions()
 {
     if (m_cur_railgroup != nullptr)
     {
+        m_sliding_rail = m_cur_railgroup;
         m_cur_rail_seg = m_cur_railgroup->FindClosestSegment(this->GetPositionNextTo(*m_cur_railgroup));
         m_sliding_beam = (m_cur_rail_seg ? m_cur_rail_seg->rs_beam : nullptr);
         this->UpdatePosition();
-    }
-    else // Detached
-    {
-        m_cur_rail_seg = nullptr;
-        m_sliding_beam = nullptr;
     }
 }
 

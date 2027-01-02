@@ -4266,6 +4266,8 @@ void Actor::hookToggle(int group, ActorLinkingRequestType mode, NodeNum_t mousen
             // search new remote ropable to lock to
             float mindist = it->hk_lockrange;
             float distance = 100000000.0f;
+            node_t* nearest_node = nullptr;
+            ActorPtr nearest_actor = nullptr;
             // iterate over all actor_slots
             for (ActorPtr& actor : App::GetGameContext()->GetActorManager()->GetActors())
             {
@@ -4274,7 +4276,6 @@ void Actor::hookToggle(int group, ActorLinkingRequestType mode, NodeNum_t mousen
                 if (this == actor.GetRef() && !it->hk_selflock)
                     continue; // don't lock to self
 
-                node_t* nearest_node = nullptr;
                 for (int i = 0; i < actor->ar_num_nodes; i++)
                 {
                     // skip all nodes with lockgroup 9999 (deny lock)
@@ -4298,24 +4299,25 @@ void Actor::hookToggle(int group, ActorLinkingRequestType mode, NodeNum_t mousen
                             // located a node that is closer
                             distance = n2n_distance;
                             nearest_node = &actor->ar_nodes[i];
+                            nearest_actor = actor;
                         }
                     }
                 }
-                if (nearest_node)
+            }
+            if (nearest_node)
+            {
+                // we found a node, lock to it
+                it->hk_lock_node = nearest_node;
+                it->hk_locked_actor = nearest_actor;
+                it->hk_locked = PRELOCK;
+                //enable beam if not enabled yet between those 2 nodes
+                if (it->hk_beam->bm_disabled)
                 {
-                    // we found a node, lock to it
-                    it->hk_lock_node = nearest_node;
-                    it->hk_locked_actor = actor;
-                    it->hk_locked = PRELOCK;
-                    //enable beam if not enabled yet between those 2 nodes
-                    if (it->hk_beam->bm_disabled)
-                    {
-                        it->hk_beam->p2 = it->hk_lock_node;
-                        it->hk_beam->bm_inter_actor = (it->hk_locked_actor != nullptr);
-                        it->hk_beam->L = (it->hk_hook_node->AbsPosition - it->hk_lock_node->AbsPosition).length();
-                        it->hk_beam->bm_disabled = false;
-                        this->AddInterActorBeam(it->hk_beam, it->hk_locked_actor, mode); // OK to invoke here - hookToggle() - processing `MSG_SIM_ACTOR_LINKING_REQUESTED`
-                    }
+                    it->hk_beam->p2 = it->hk_lock_node;
+                    it->hk_beam->bm_inter_actor = (it->hk_locked_actor != nullptr);
+                    it->hk_beam->L = (it->hk_hook_node->AbsPosition - it->hk_lock_node->AbsPosition).length();
+                    it->hk_beam->bm_disabled = false;
+                    this->AddInterActorBeam(it->hk_beam, it->hk_locked_actor, mode); // OK to invoke here - hookToggle() - processing `MSG_SIM_ACTOR_LINKING_REQUESTED`
                 }
             }
         }

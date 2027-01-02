@@ -119,6 +119,7 @@ private:
     beam_t*        m_sliding_beam;        //!< Pointer to current beam sliding on
     RailGroup*     m_initial_railgroup;   //!< Initial Rail group on spawn
     RailGroup*     m_cur_railgroup;       //!< Current Rail group, used for attachments
+    RailGroup*     m_sliding_rail;        //!< The one with the current beam. Not the same if no rail was near when it was toggled: the node stays on its rail then
     RailSegment*   m_cur_rail_seg;        //!< Current rail segment we are sliding on
     float          m_node_forces_ratio;   //!< Ratio of length along the slide beam where the virtual node is "0.0f = p1, 1.0f = p2"
     Ogre::Vector3  m_correction;          //!< From where the node is to where it SHOULD be. (m)
@@ -145,7 +146,7 @@ public:
     {
         m_cur_railgroup = toAttach;
         this->ResetPositions();
-        m_cur_threshold = (m_sliding_beam ? getLenTo(m_sliding_beam, this->GetPositionNextTo(*m_cur_railgroup)) : m_initial_threshold);
+        m_cur_threshold = (m_sliding_beam ? getLenTo(m_sliding_beam, this->GetPositionNextTo(*m_sliding_rail)) : m_initial_threshold);
     }
 
     /**
