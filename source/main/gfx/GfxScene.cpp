@@ -61,6 +61,10 @@ using namespace RoR;
 
 static const Ogre::uint8 HEATHAZE_RENDER_QUEUE = 85; // between RENDER_QUEUE_8 (80) and RENDER_QUEUE_9 (90)
 
+/// After everything solid, before the god rays of Hydrax (81). Particles leave no depth behind: what is drawn later covers
+/// them, even if it's behind. And an effect for solid things only (ambient occlusion) fits in between.
+static const Ogre::uint8 PARTICLE_RENDER_QUEUE = Ogre::RENDER_QUEUE_8;
+
 /// Only the haze is needed in the second pass, looking for everything else again took longer than drawing it
 class HazeCulling: public CameraCulling
 {
@@ -134,38 +138,94 @@ static bool IsHeatHazeEnabled()
     return App::gfx_heathaze->getBool() && App::gfx_particles_mode->getInt() != 0;
 }
 
-void GfxScene::SetupFloatDepth()
+/// Compositors which render the scene get the same anti-aliasing as the window. OGRE could find it out on its own, but
+/// then it depends on which others are enabled at the moment when the textures are created.
+static void CopyWindowFsaa(Ogre::Viewport* vp, Ogre::String const& compositor_name)
 {
-    // From far to near, the depth is only more exact as a floating point number. Other render systems give one to the window, too.
-    Ogre::RenderSystem* const render_system = App::GetAppContext()->GetOgreRoot()->getRenderSystem();
-    Ogre::Viewport* const vp = App::GetAppContext()->GetViewport();
-    if (m_float_depth_compositor != nullptr || vp == nullptr || !render_system->isReverseDepthBufferEnabled()
-        || render_system->getName().find("OpenGL 3+") == Ogre::String::npos)
+    const uint fsaa = vp->getTarget()->getFSAA();
+    Ogre::CompositorPtr compositor = Ogre::CompositorManager::getSingleton().getByName(compositor_name);
+    if (compositor == nullptr)
     {
         return;
     }
 
-    m_float_depth_compositor = Ogre::CompositorManager::getSingleton().addCompositor(vp, "RoR/FloatDepth");
-    if (m_float_depth_compositor == nullptr)
+    compositor->load();
+    for (Ogre::CompositionTechnique::TextureDefinition* texture : compositor->getTechnique(0)->getTextureDefinitions())
     {
-        LOG("[RoR|FloatDepth] Compositor 'RoR/FloatDepth' not available, surfaces may flicker in the distance");
+        texture->fsaa = static_cast<Ogre::uint8>(fsaa > 1 ? fsaa : 0);
+    }
+
+    // See 'scene_texture.glsl'
+    if (fsaa > 1 && Ogre::Root::getSingleton().getRenderSystem()->getName().find("Direct3D11") != Ogre::String::npos)
+    {
+        for (const char* name : { "RoR/HeatHaze/Copy", "RoR/HeatHaze/Particle" })
+        {
+            Ogre::MaterialPtr mat = Ogre::MaterialManager::getSingleton().getByName(name);
+            if (mat != nullptr)
+            {
+                mat->getTechnique(0)->getPass(0)->setFragmentProgram(mat->getName() + "_PS_MS");
+            }
+        }
     }
 }
 
-void GfxScene::UpdateFloatDepth()
+static bool IsReadingPrevious(Ogre::CompositorInstance* compositor)
 {
-    if (m_float_depth_compositor == nullptr)
+    const auto& targets = compositor->getTechnique()->getTargetPasses();
+    return std::any_of(targets.begin(), targets.end(),
+        [](Ogre::CompositionTargetPass* t) { return t->getInputMode() == Ogre::CompositionTargetPass::IM_PREVIOUS; });
+}
+
+void GfxScene::SetupSceneCompositor()
+{
+    Ogre::RenderSystem* const render_system = App::GetAppContext()->GetOgreRoot()->getRenderSystem();
+    Ogre::Viewport* const vp = App::GetAppContext()->GetViewport();
+    if (m_scene_compositor != nullptr || vp == nullptr)
     {
         return;
     }
 
-    // All other compositors render the scene into a texture anyway
-    const auto& compositors = m_float_depth_compositor->getChain()->getCompositorInstances();
-    const bool is_needed = std::none_of(compositors.begin(), compositors.end(),
-        [this](Ogre::CompositorInstance* c) { return c != m_float_depth_compositor && c->getEnabled(); });
-    if (is_needed != m_float_depth_compositor->getEnabled())
+    // From far to near, the depth is only more exact as a floating point number. Other render systems give one to the window, too.
+    m_is_float_depth_needed = render_system->isReverseDepthBufferEnabled()
+        && render_system->getName().find("OpenGL 3+") != Ogre::String::npos;
+    if (!m_is_float_depth_needed && vp->getTarget()->getFSAA() <= 1)
     {
-        m_float_depth_compositor->setEnabled(is_needed);
+        return;
+    }
+
+    CopyWindowFsaa(vp, "RoR/Scene");
+    m_scene_compositor = Ogre::CompositorManager::getSingleton().addCompositor(vp, "RoR/Scene", /*addPosition=*/0);
+    if (m_scene_compositor == nullptr)
+    {
+        LOG("[RoR|Scene] Compositor 'RoR/Scene' not available");
+    }
+}
+
+void GfxScene::UpdateSceneCompositor()
+{
+    if (m_scene_compositor == nullptr)
+    {
+        return;
+    }
+
+    // What the other compositors need: those reading the previous picture have no anti-aliasing of their own.
+    // Without any, only the depth matters. Those which render the scene themselves don't need this one.
+    bool is_needed = m_is_float_depth_needed;
+    for (Ogre::CompositorInstance* compositor : m_scene_compositor->getChain()->getCompositorInstances())
+    {
+        if (compositor != m_scene_compositor && compositor->getEnabled())
+        {
+            is_needed = compositor != m_heathaze_compositor && IsReadingPrevious(compositor)
+                && App::GetAppContext()->GetViewport()->getTarget()->getFSAA() > 1;
+            if (!is_needed)
+            {
+                break; // The scene is rendered already
+            }
+        }
+    }
+    if (is_needed != m_scene_compositor->getEnabled())
+    {
+        m_scene_compositor->setEnabled(is_needed);
     }
 }
 
@@ -185,7 +245,9 @@ void GfxScene::SetupHeatHaze()
             LOG("[RoR|HeatHaze] Compositor 'RoR/HeatHaze' not found, heat haze disabled");
             return;
         }
-        m_heathaze_compositor = Ogre::CompositorManager::getSingleton().addCompositor(vp, "RoR/HeatHaze");
+        CopyWindowFsaa(vp, "RoR/HeatHaze");
+        // First, because it renders the scene: others work with the finished picture
+        m_heathaze_compositor = Ogre::CompositorManager::getSingleton().addCompositor(vp, "RoR/HeatHaze", /*addPosition=*/0);
         if (!m_heathaze_compositor)
         {
             LOG("[RoR|HeatHaze] Compositor 'RoR/HeatHaze' not supported, heat haze disabled");
@@ -207,6 +269,13 @@ void GfxScene::SetupHeatHaze()
     }
 }
 
+void GfxScene::SetupParticleSystem(Ogre::ParticleSystem* psys)
+{
+    psys->setRenderQueueGroup(PARTICLE_RENDER_QUEUE);
+    psys->setVisibilityFlags(DEPTHMAP_DISABLED); // not in the Hydrax depth map
+    psys->setCastShadows(false);
+}
+
 Ogre::ParticleSystem* GfxScene::CreateHeatHazeParticle(std::string const& name, std::string const& templ)
 {
     if (!m_heathaze_compositor || !IsHeatHazeEnabled())
@@ -222,9 +291,8 @@ Ogre::ParticleSystem* GfxScene::CreateHeatHazeParticle(std::string const& name, 
         LOG("[RoR|HeatHaze] Cannot create particle system '" + name + "': " + e.getDescription());
         return nullptr;
     }
+    this->SetupParticleSystem(psys);
     psys->setRenderQueueGroup(HEATHAZE_RENDER_QUEUE);
-    psys->setVisibilityFlags(DEPTHMAP_DISABLED); // not in the Hydrax depth map
-    psys->setCastShadows(false);
     m_heathaze_psys.push_back(psys);
     return psys;
 }
@@ -312,9 +380,9 @@ void GfxScene::ClearScene()
     m_heathaze_psys.clear();
     if (m_heathaze_compositor)
         m_heathaze_compositor->setEnabled(false);
-    if (m_float_depth_compositor)
+    if (m_scene_compositor)
     {
-        m_float_depth_compositor->setEnabled(false);
+        m_scene_compositor->setEnabled(false);
     }
 
     // Delete game elements
@@ -361,7 +429,7 @@ void GfxScene::UpdateScene(float dt)
     App::GetCameraManager()->GetCamera()->setLodBias(Ogre::Math::Clamp(App::gfx_lod_range->getFloat(), 0.1f, 10.f) * view_distance * view_distance);
 
     this->UpdateHeatHaze();
-    this->UpdateFloatDepth(); // After all other compositors
+    this->UpdateSceneCompositor(); // After all other compositors
 
     // Actors - start threaded tasks
     const Ogre::Vector3 last_camera_position = App::GetCameraManager()->GetCamera()->getDerivedPosition();

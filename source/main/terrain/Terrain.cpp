@@ -238,7 +238,7 @@ bool RoR::Terrain::initialize()
     this->LoadTelepoints(); // *.terrn2 file feature
 
     App::GetGfxScene()->CreateDustPools(); // Particle effects
-    App::GetGfxScene()->SetupFloatDepth();
+    App::GetGfxScene()->SetupSceneCompositor();
     App::GetGfxScene()->SetupHeatHaze(); // Exhaust heat haze compositor (gfx_heathaze)
 
     loading_window->SetProgress(92, _L("Initializing Overview Map Subsystem"));

@@ -94,9 +94,8 @@ void TurbojetVisual::SetupVisuals(RigDef::Turbojet & def, int num, std::string c
     m_smoke_particle = App::GetGfxScene()->GetSceneManager()->createParticleSystem("SmokeParticle-"+propname, "tracks/TurbopropSmoke");
     if (m_smoke_particle)
     {
-        m_smoke_particle->setVisibilityFlags(DEPTHMAP_DISABLED); // disable particles in depthmap
+        App::GetGfxScene()->SetupParticleSystem(m_smoke_particle);
         m_smoke_scenenode->attachObject(m_smoke_particle);
-        m_smoke_particle->setCastShadows(false);
     }
 
     //heat haze visual

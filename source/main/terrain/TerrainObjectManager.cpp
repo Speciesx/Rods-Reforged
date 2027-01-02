@@ -1071,8 +1071,7 @@ bool TerrainObjectManager::LoadTerrainObject(const Ogre::String& name, const Ogr
 
         // create particle system
         ParticleSystem* pParticleSys = App::GetGfxScene()->GetSceneManager()->createParticleSystem(paname, String(psys.template_name));
-        pParticleSys->setCastShadows(false);
-        pParticleSys->setVisibilityFlags(DEPTHMAP_DISABLED); // disable particles in depthmap
+        App::GetGfxScene()->SetupParticleSystem(pParticleSys);
 
         // Some affectors may need its instance name (e.g. for script feedback purposes)
 #ifdef USE_ANGELSCRIPT

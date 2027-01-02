@@ -22,7 +22,8 @@ compositor SkyX/PrecipitationCompositor
 {
     technique
     {
-        texture rt0 target_width target_height PF_A8R8G8B8
+        // RoR: with anti-aliasing, the compositor RoR/Scene comes first and does it
+        texture rt0 target_width target_height PF_A8R8G8B8 no_fsaa
 
         target rt0
         {

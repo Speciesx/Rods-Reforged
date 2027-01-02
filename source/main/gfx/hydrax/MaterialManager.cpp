@@ -3243,6 +3243,11 @@ namespace Hydrax
 		// Keep the texture in the compositor pool, so enabling the compositor (every dive) does not create a new
 		// full-screen render target each time.
 		TDef->pooled = true;
+		// RoR: on D3D11, shaders can't read a texture with anti-aliasing like others, the picture was black under water
+		if (Ogre::Root::getSingleton().getRenderSystem()->getName().find("Direct3D11") != Ogre::String::npos)
+		{
+			TDef->fsaa = 0;
+		}
 
 		// Render the original scene
         Ogre::CompositionTargetPass* CTPass = UnderWaterComp_Technique->createTargetPass();

@@ -55,8 +55,9 @@ public:
     /// @name Particles
     /// @{
     void           CreateDustPools();
-    void           SetupFloatDepth(); //!< OpenGL 3+: renders the main viewport into a texture, for gfx_reversed_z. Once.
+    void           SetupSceneCompositor(); //!< Renders the main viewport into a texture where it's needed. Once.
     void           SetupHeatHaze(); //!< Adds the heat haze compositor to the main viewport (gfx_heathaze), once.
+    void           SetupParticleSystem(Ogre::ParticleSystem* psys); //!< For every new particle system: drawn after everything solid, no shadows
     Ogre::ParticleSystem* CreateHeatHazeParticle(std::string const& name, std::string const& templ); //!< nullptr if heat haze is off
     Ogre::AxisAlignedBox GetHeatHazeBounds() const;
     DustPool*      GetDustPool(const char* name);
@@ -111,8 +112,9 @@ private:
     FlexbodyGpu*                      m_flexbody_gpu = nullptr; //!< Not deleted when quitting, OGRE is gone then
     bool                              m_was_flexbody_gpu_tried = false;
 
-    void                              UpdateFloatDepth();
-    Ogre::CompositorInstance*         m_float_depth_compositor = nullptr;
+    void                              UpdateSceneCompositor();
+    Ogre::CompositorInstance*         m_scene_compositor = nullptr;
+    bool                              m_is_float_depth_needed = false; //!< OpenGL 3+ with gfx_reversed_z
 
     // Heat haze (exhaust shimmer behind jet/turboprop engines):
     void                              UpdateHeatHaze();

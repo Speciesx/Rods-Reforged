@@ -6248,7 +6248,7 @@ void ActorSpawner::AddExhaust(
         AddMessage(Message::TYPE_ERROR, "Failed to create exhaust");
         return;
     }
-    exhaust.smoker->setVisibilityFlags(DEPTHMAP_DISABLED); // Disable particles in depthmap
+    App::GetGfxScene()->SetupParticleSystem(exhaust.smoker);
 
     Ogre::MaterialPtr mat = this->FindOrCreateCustomizedMaterial("tracks/Smoke", m_custom_resource_group);
     exhaust.smoker->setMaterialName(mat->getName(), mat->getGroup());
@@ -7487,7 +7487,7 @@ Ogre::ParticleSystem* ActorSpawner::CreateParticleSystem(std::string const & nam
     Ogre::MovableObject* obj = App::GetGfxScene()->GetSceneManager()->createMovableObject(
        name, Ogre::MOT_PARTICLE_SYSTEM, &params);
     Ogre::ParticleSystem* psys = static_cast<Ogre::ParticleSystem*>(obj);
-    psys->setVisibilityFlags(DEPTHMAP_DISABLED); // disable particles in depthmap
+    App::GetGfxScene()->SetupParticleSystem(psys);
 
     // Shut down the emitters
     for (size_t i = 0; i < psys->getNumEmitters(); i++)

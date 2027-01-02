@@ -1,6 +1,7 @@
 // Heat haze compositor (gfx_heathaze), added to the main viewport by GfxScene::SetupHeatHaze().
 // rt_scene and rt_final have the same size and depth pool, so they share one depth buffer:
 // the haze particles drawn into rt_final are hidden behind the geometry rendered into rt_scene.
+// Their anti-aliasing is the one of the window, set by GfxScene.
 
 compositor RoR/HeatHaze
 {

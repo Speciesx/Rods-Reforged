@@ -3,13 +3,14 @@ OGRE_NATIVE_GLSL_VERSION_DIRECTIVE
 // Unified shader (OgreUnifiedShader.h): GLSL (OpenGL), HLSL (D3D9/D3D11), GLSL via glslang (Vulkan).
 
 #include <OgreUnifiedShader.h>
+#include "scene_texture.glsl"
 
 OGRE_UNIFORMS(
     uniform float time;
     uniform float strength;
 )
 
-SAMPLER2D(sceneMap, 0);
+SCENE_TEXTURE(sceneMap, 0);
 SAMPLER2D(noiseMap, 1);
 
 MAIN_PARAMETERS
@@ -34,6 +35,6 @@ MAIN_DECLARATION
 #endif
 
     float amount = fall * vColour.a;
-    vec3 scene = texture2D(sceneMap, screen + n * strength * amount).rgb;
+    vec3 scene = sceneSmooth(sceneMap, screen + n * strength * amount).rgb;
     gl_FragColor = vec4(scene, saturate(amount * 3.0));
 }

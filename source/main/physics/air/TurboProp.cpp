@@ -162,9 +162,8 @@ Turboprop::Turboprop(
         smokePS = App::GetGfxScene()->GetSceneManager()->createParticleSystem(dename, "tracks/TurbopropSmoke");
         if (smokePS)
         {
-            smokePS->setVisibilityFlags(DEPTHMAP_DISABLED); // disable particles in depthmap
+            App::GetGfxScene()->SetupParticleSystem(smokePS);
             smokeNode->attachObject(smokePS);
-            smokePS->setCastShadows(false);
         }
     }
 

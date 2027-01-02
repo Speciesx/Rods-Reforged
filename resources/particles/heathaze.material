@@ -46,6 +46,27 @@ fragment_program RoR/HeatHaze/Copy_PS_UNI glsl hlsl glslang
     }
 }
 
+// Scene texture with anti-aliasing, see scene_texture.glsl
+fragment_program RoR/HeatHaze/Particle_PS_MS hlsl
+{
+    source heathaze_particle_fp.glsl
+    target ps_4_1
+    preprocessor_defines SCENE_MULTISAMPLED
+    default_params
+    {
+        param_named_auto time time_0_x 100
+        param_named strength float 0.02
+    }
+}
+
+// Scene texture with anti-aliasing, see scene_texture.glsl
+fragment_program RoR/HeatHaze/Copy_PS_MS hlsl
+{
+    source heathaze_quad_fp.glsl
+    target ps_4_1
+    preprocessor_defines SCENE_MULTISAMPLED
+}
+
 vertex_program RoR/HeatHaze/Particle_VS_HLSL hlsl
 {
     source heathaze.hlsl

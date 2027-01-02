@@ -55,8 +55,7 @@ DustPool::DustPool(Ogre::SceneManager* sm, const char* dname, int dsize, const s
         return;
     }
     parent_snode->attachObject(m_ps);
-    m_ps->setCastShadows(false);
-    m_ps->setVisibilityFlags(RoR::DEPTHMAP_DISABLED);
+    RoR::App::GetGfxScene()->SetupParticleSystem(m_ps);
     // The emitters move all over the map: keep the bounds following the particles (OGRE stops after 10 s by default)
     m_ps->setBoundsAutoUpdated(true, 0.f);
 

@@ -1,10 +1,11 @@
-// OpenGL 3+ with a reversed depth buffer (gfx_reversed_z), see GfxScene::SetupFloatDepth().
-// The window can't have a depth buffer with floating point numbers there, only a texture can.
+// The picture of the main viewport in a texture, see GfxScene::SetupSceneCompositor(). Always the first compositor.
+// It's only used where the window alone isn't enough, and never together with 'RoR/HeatHaze', which does the same.
 
-compositor RoR/FloatDepth
+compositor RoR/Scene
 {
     technique
     {
+        // The anti-aliasing is the one of the window, set by GfxScene
         texture rt_scene target_width target_height PF_A8R8G8B8
 
         target rt_scene
