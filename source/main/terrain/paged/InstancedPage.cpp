@@ -636,6 +636,7 @@ void InstancedTrees::_updateRenderQueue(RenderQueue* queue)
     const float tree_distance = detail_level->getFarRange() + 0.5f * detail_level->getTransition();
     const float dissolve_length = 0.25f * detail_level->getTransition();
     const float full_distance = is_shadow_map ? static_cast<float>(RoR::App::gfx_tree_shadow_distance->getInt()) : tree_distance;
+    m_lights.clear(); // They are from the last frame, some may be destroyed by now
     if (!is_shadow_map)
     {
         m_scene_manager->_populateLightList(viewer, tree_distance, m_lights);

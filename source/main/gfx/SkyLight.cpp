@@ -18,6 +18,8 @@
 
 #include "SkyLight.h"
 
+#include "FindLights.h"
+
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -160,6 +162,8 @@ void SkyLight::preRenderQueues()
 {
     if (m_active_camera == nullptr)
         return;
+
+    FindLights(m_scene_manager, m_active_camera);
 
     Ogre::VisibleObjectsBoundsInfo bounds;
     auto add = [this, &bounds](Ogre::SceneNode* node)

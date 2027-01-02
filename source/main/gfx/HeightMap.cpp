@@ -20,6 +20,7 @@
 
 #include "Application.h"
 #include "ExactShapes.h"
+#include "FindLights.h"
 
 using namespace RoR;
 
@@ -90,6 +91,7 @@ void HeightMap::Draw(Ogre::Vector3 const& centre, Ogre::Quaternion const& orient
 
 void HeightMap::preRenderQueues()
 {
+    FindLights(m_scene_manager, m_camera);
     (*m_queue_objects)(m_camera, m_scene_manager->getRenderQueue());
 }
 

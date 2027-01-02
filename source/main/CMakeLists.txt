@@ -38,6 +38,7 @@ set(SOURCE_FILES
         gfx/DustPool.{h,cpp}
         gfx/EnvironmentMap.{h,cpp}
         gfx/ExactShapes.h
+        gfx/FindLights.h
         gfx/GfxActor.{h,cpp}
         gfx/GfxData.{h,cpp}
         gfx/AmbientOcclusion.{h,cpp}
