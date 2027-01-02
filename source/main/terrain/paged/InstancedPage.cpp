@@ -462,8 +462,7 @@ static MaterialPtr GetMaterial(Material const& material, bool has_vertex_colours
 
 bool InstancedTrees::IsSupported()
 {
-    const String language = PagedD3D11::UnifiedShaderLanguage();
-    return !language.empty() && language != "glslang" // Not tried with Vulkan yet
+    return !PagedD3D11::UnifiedShaderLanguage().empty()
         && Root::getSingleton().getRenderSystem()->getCapabilities()->hasCapability(RSC_VERTEX_BUFFER_INSTANCE_DATA);
 }
 
