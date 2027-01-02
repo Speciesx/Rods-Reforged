@@ -105,8 +105,8 @@ Ogre::MaterialPtr Terrn2CustomMaterial::generate(const Ogre::Terrain* terrain)
     // Clone material
     if(m_clone_material)
     {
-        mat = mat->clone(matName);
-        m_material_name = matName;
+        mat = mat->clone(matName); // Always from the original, there may be several pages
+        KeepGroundBehindObjects(*mat);
     }
 
     // Add normalmap
@@ -602,8 +602,8 @@ void TerrainGeometryManager::configureTerrainDefaults()
     else
     {
         terrainOptions->setDefaultMaterialGenerator(Ogre::TerrainMaterialGeneratorPtr(m_spec->pbr_enabled
-            ? new TerrainPbrMaterial(*m_spec, terrainManager->getTerrainFileResourceGroup())
-            : new Ogre::TerrainMaterialGeneratorA()));
+            ? static_cast<Ogre::TerrainMaterialGeneratorA*>(new TerrainPbrMaterial(*m_spec, terrainManager->getTerrainFileResourceGroup()))
+            : new TerrainUsualMaterial()));
     }
     // Configure global
     // LOD range factor (gfx_lod_range): lower pixel error = full terrain detail reaches farther

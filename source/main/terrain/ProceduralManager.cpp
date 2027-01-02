@@ -96,13 +96,16 @@ MaterialPtr ProceduralManager::getRoadMaterial(MaterialPtr const& original, bool
         // Not shared between terrains, the shaders depend on their settings
         static int counter = 0;
         material = RTSSManager::CloneMaterial(*original, fmt::format("RoadSystem-Material-{}", counter++));
-        // The road is just a few cm above the ground: from an airplane, the depth buffer can't tell them apart. Markings are always in
-        // front of the tarmac.
-        for (Technique* technique : material->getTechniques())
+        // Markings are 1 cm above the tarmac. Only without reversed Z, the depth buffer can't tell them apart from an airplane.
+        // No other depth bias: it would hide what lies on the road, like zebra crossings. Also see `KeepGroundBehindObjects()`
+        if (is_marking && !Root::getSingleton().getRenderSystem()->isReverseDepthBufferEnabled())
         {
-            for (Pass* pass : technique->getPasses())
+            for (Technique* technique : material->getTechniques())
             {
-                pass->setDepthBias(pass->getDepthBiasConstant() + (is_marking ? 3.f : 1.f), pass->getDepthBiasSlopeScale() + (is_marking ? 4.f : 2.f));
+                for (Pass* pass : technique->getPasses())
+                {
+                    pass->setDepthBias(pass->getDepthBiasConstant() + 2.f, pass->getDepthBiasSlopeScale() + 2.f);
+                }
             }
         }
         App::GetGameContext()->GetTerrain()->getRTSSManager()->EnableRTSS(material);

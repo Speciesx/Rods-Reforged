@@ -578,6 +578,24 @@ void TerrainPbrMaterial::requestOptions(Ogre::Terrain* terrain)
     terrain->_setLightMapRequired(false);
 }
 
+void RoR::KeepGroundBehindObjects(Ogre::Material& material)
+{
+    for (Technique* technique : material.getTechniques())
+    {
+        for (Pass* pass : technique->getPasses())
+        {
+            pass->setDepthBias(pass->getDepthBiasConstant() - 1.f, pass->getDepthBiasSlopeScale() - 2.f);
+        }
+    }
+}
+
+Ogre::MaterialPtr TerrainUsualMaterial::generate(const Ogre::Terrain* terrain)
+{
+    MaterialPtr material = TerrainMaterialGeneratorA::generate(terrain);
+    if (material) { KeepGroundBehindObjects(*material); }
+    return material;
+}
+
 Ogre::MaterialPtr TerrainPbrMaterial::GenerateUsualMaterial(const Ogre::Terrain* terrain)
 {
     // OGRE only looks for the textures in the resource group of the terrain
@@ -603,7 +621,11 @@ Ogre::MaterialPtr TerrainPbrMaterial::GenerateUsualMaterial(const Ogre::Terrain*
     }
 
     MaterialPtr material = TerrainMaterialGeneratorA::generate(terrain);
-    if (material) { material->setSpecular(ColourValue::Black); } // The colour textures have no gloss in the alpha channel
+    if (material)
+    {
+        material->setSpecular(ColourValue::Black); // The colour textures have no gloss in the alpha channel
+        KeepGroundBehindObjects(*material);
+    }
     return material;
 }
 
@@ -669,6 +691,7 @@ Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
     }
     pass->getUserObjectBindings().setUserAny(TargetRenderState::UserKey, render_state);
     this->updateParams(material, terrain);
+    KeepGroundBehindObjects(*material);
     return material;
 }
 
