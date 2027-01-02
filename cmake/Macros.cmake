@@ -31,13 +31,15 @@ function(recursive_zip_folder in_dir out_dir)
                 list(APPEND ZIP_FILES_DEP ${ZIP_FILE})
             endif ()
         endforeach ()
-        file(WRITE "${TMP_FILE_DIR}/${ZIP_DIR}-filelist.txt" ${ZIP_FILES_TXT})
+        # Only written if it changes, and the archive depends on it: else a file which was deleted or moved would stay in the archive
+        set(ZIP_LIST "${TMP_FILE_DIR}/${ZIP_DIR}-filelist.txt")
+        file(GENERATE OUTPUT ${ZIP_LIST} CONTENT "${ZIP_FILES_TXT}")
 
         set(ZIP_NAME "${out_dir}/${ZIP_DIR}.zip")
         add_custom_command(
                 OUTPUT ${ZIP_NAME}
-                DEPENDS ${ZIP_FILES_DEP}
-                COMMAND ${CMAKE_COMMAND} -E tar c ${ZIP_NAME} --format=zip --files-from="${TMP_FILE_DIR}/${ZIP_DIR}-filelist.txt"
+                DEPENDS ${ZIP_FILES_DEP} ${ZIP_LIST}
+                COMMAND ${CMAKE_COMMAND} -E tar c ${ZIP_NAME} --format=zip --files-from="${ZIP_LIST}"
                 WORKING_DIRECTORY "${in_dir}/${ZIP_DIR}"
         )
         list(APPEND ALL_ZIPS ${ZIP_NAME})

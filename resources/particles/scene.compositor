@@ -1,4 +1,5 @@
 // The picture of the main viewport in a texture, see GfxScene::SetupSceneCompositor(). Always the first compositor.
+// It has to be in the folder of its material: OGRE reads one resource group after the other, and 'materials' comes first.
 // It's only used where the window alone isn't enough, and never together with 'RoR/HeatHaze', which does the same.
 
 compositor RoR/Scene
