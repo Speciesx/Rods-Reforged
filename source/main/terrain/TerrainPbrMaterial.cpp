@@ -797,7 +797,7 @@ Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
         render_state->setLightCount(settings.getLightCount());
         RenderState stages;
         stages.addTemplateSubRenderStates({ "TerrainTransform", SURFACE_TYPE, SRS_FOG });
-        LightReach::AddShaderStage(&stages);
+        LightReach::AddShaderStage(&stages, /*is_light_limited:*/false);
         SkyShare::AddShaderStage(&stages);
         if (has_shadows)
         {

@@ -306,7 +306,7 @@ void RTSSManager::SetupRTSS()
         // shader fails to assemble, elsewhere every change of the visible light count rebuilds the shaders.
         renderState->setLightCountAutoUpdate(false);
         renderState->setLightCount(LightSelection::GetMaxLights());
-        LightReach::AddShaderStage(renderState);
+        LightReach::AddShaderStage(renderState, /*is_light_limited:*/true);
         SkyShare::AddShaderStage(renderState);
 
         WetSurface::Install();

@@ -65,6 +65,9 @@ SAMPLER2D(bumpMap, 3);
 #define SNOW_COLOUR vec3(0.88, 0.91, 0.95) // See RoRLib_Water.glsl
 
 #ifdef LIGHTING
+#ifndef GRASS // It has to match the terrain
+#define LIGHT_LIMITED
+#endif
 #include "RoRLib_LightLimit.glsl"
 #endif
 #ifdef SKY_SHARE
