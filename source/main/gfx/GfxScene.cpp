@@ -24,6 +24,7 @@
 #include "AppContext.h"
 #include "Actor.h"
 #include "ActorManager.h"
+#include "AmbientOcclusion.h"
 #include "ApproxMath.h"
 #include "CameraCulling.h"
 #include "Console.h"
@@ -150,15 +151,18 @@ static void CopyWindowFsaa(Ogre::Viewport* vp, Ogre::String const& compositor_na
     }
 
     compositor->load();
-    for (Ogre::CompositionTechnique::TextureDefinition* texture : compositor->getTechnique(0)->getTextureDefinitions())
+    for (size_t i = 0; i < compositor->getNumTechniques(); i++)
     {
-        texture->fsaa = static_cast<Ogre::uint8>(fsaa > 1 ? fsaa : 0);
+        for (Ogre::CompositionTechnique::TextureDefinition* texture : compositor->getTechnique(i)->getTextureDefinitions())
+        {
+            texture->fsaa = static_cast<Ogre::uint8>(fsaa > 1 ? fsaa : 0);
+        }
     }
 
     // See 'scene_texture.glsl'
     if (fsaa > 1 && Ogre::Root::getSingleton().getRenderSystem()->getName().find("Direct3D11") != Ogre::String::npos)
     {
-        for (const char* name : { "RoR/HeatHaze/Copy", "RoR/HeatHaze/Particle" })
+        for (const char* name : { "RoR/HeatHaze/Copy", "RoR/HeatHaze/CopyWithDepth", "RoR/HeatHaze/Particle", "RoR/Ssao/Depth" })
         {
             Ogre::MaterialPtr mat = Ogre::MaterialManager::getSingleton().getByName(name);
             if (mat != nullptr)
@@ -188,17 +192,31 @@ void GfxScene::SetupSceneCompositor()
     // From far to near, the depth is only more exact as a floating point number. Other render systems give one to the window, too.
     m_is_float_depth_needed = render_system->isReverseDepthBufferEnabled()
         && render_system->getName().find("OpenGL 3+") != Ogre::String::npos;
-    if (!m_is_float_depth_needed && vp->getTarget()->getFSAA() <= 1)
-    {
-        return;
-    }
-
     CopyWindowFsaa(vp, "RoR/Scene");
     m_scene_compositor = Ogre::CompositorManager::getSingleton().addCompositor(vp, "RoR/Scene", /*addPosition=*/0);
     if (m_scene_compositor == nullptr)
     {
         LOG("[RoR|Scene] Compositor 'RoR/Scene' not available");
     }
+}
+
+/// Ambient occlusion must only darken the light of the sky, but the finished picture doesn't tell how much of it that is.
+/// So it's weaker while the sun shines: from 1 without sun down to 0.5.
+static float GetSkyLightShare(Ogre::SceneManager* scene_manager)
+{
+    const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
+    SkyXManager* skyx = (terrain != nullptr) ? terrain->getSkyXManager() : nullptr;
+    Ogre::Light* sun = (skyx != nullptr) ? skyx->getMainLight() : (terrain != nullptr) ? terrain->getMainLight() : nullptr;
+    if (sun == nullptr || !sun->getVisible())
+    {
+        return 1.f;
+    }
+
+    const Ogre::ColourValue& sky_light = scene_manager->getAmbientLight();
+    const Ogre::ColourValue& sunlight = sun->getDiffuseColour();
+    const float sky = sky_light.r + sky_light.g + sky_light.b;
+    const float total = sky + sunlight.r + sunlight.g + sunlight.b;
+    return (total > 0.f) ? std::max(0.5f, sky / total) : 1.f;
 }
 
 void GfxScene::UpdateSceneCompositor()
@@ -208,25 +226,50 @@ void GfxScene::UpdateSceneCompositor()
         return;
     }
 
+    // Ambient occlusion needs the depth of the scene as a texture, that's the second technique of both compositors
+    const bool is_ssao_on = App::gfx_ssao->getInt() > 0 && App::gfx_ssao_strength->getInt() > 0 && AmbientOcclusion::IsSupported();
+    const Ogre::String scheme = is_ssao_on ? AmbientOcclusion::SCENE_SCHEME : Ogre::BLANKSTRING;
+    m_scene_compositor->setScheme(scheme);
+    if (m_heathaze_compositor != nullptr)
+    {
+        m_heathaze_compositor->setScheme(scheme);
+    }
+
     // What the other compositors need: those reading the previous picture have no anti-aliasing of their own.
-    // Without any, only the depth matters. Those which render the scene themselves don't need this one.
-    bool is_needed = m_is_float_depth_needed;
+    // Without any, only the depth matters. Those which render the scene themselves (under water) don't need this one.
+    const bool is_heathaze_on = m_heathaze_compositor != nullptr && m_heathaze_compositor->getEnabled();
+    bool is_needed = m_is_float_depth_needed || is_ssao_on;
+    bool is_scene_replaced = false;
     for (Ogre::CompositorInstance* compositor : m_scene_compositor->getChain()->getCompositorInstances())
     {
         if (compositor != m_scene_compositor && compositor->getEnabled())
         {
-            is_needed = compositor != m_heathaze_compositor && IsReadingPrevious(compositor)
-                && App::GetAppContext()->GetViewport()->getTarget()->getFSAA() > 1;
-            if (!is_needed)
-            {
-                break; // The scene is rendered already
-            }
+            is_scene_replaced = is_scene_replaced || !IsReadingPrevious(compositor);
+            is_needed = is_ssao_on || App::GetAppContext()->GetViewport()->getTarget()->getFSAA() > 1;
         }
     }
+    is_needed = is_needed && !is_heathaze_on && !is_scene_replaced;
     if (is_needed != m_scene_compositor->getEnabled())
     {
         m_scene_compositor->setEnabled(is_needed);
     }
+
+    if (!is_ssao_on)
+    {
+        delete m_ssao;
+        m_ssao = nullptr;
+        return;
+    }
+    if (m_ssao == nullptr)
+    {
+        m_ssao = new AmbientOcclusion(m_scene_manager, PARTICLE_RENDER_QUEUE);
+    }
+    Ogre::CompositorInstance* scene = is_needed ? m_scene_compositor : nullptr;
+    if (is_heathaze_on && !is_scene_replaced)
+    {
+        scene = m_heathaze_compositor;
+    }
+    m_ssao->Update(scene, App::gfx_ssao->getInt(), 0.01f * App::gfx_ssao_strength->getInt() * GetSkyLightShare(m_scene_manager));
 }
 
 void GfxScene::SetupHeatHaze()
@@ -384,6 +427,8 @@ void GfxScene::ClearScene()
     {
         m_scene_compositor->setEnabled(false);
     }
+    delete m_ssao;
+    m_ssao = nullptr;
 
     // Delete game elements
     m_all_gfx_actors.clear();

@@ -1,0 +1,257 @@
+// Ambient occlusion (gfx_ssao): one material for each step, drawn by AmbientOcclusion.cpp, which sets the textures
+
+vertex_program RoR/Ssao/Quad_VS glsl hlsl glslang
+{
+    source heathaze_quad_vp.glsl
+    target vs_4_0
+    default_params
+    {
+        param_named_auto worldViewProj worldviewproj_matrix
+    }
+}
+
+fragment_program RoR/Ssao/Depth_PS glsl hlsl glslang
+{
+    source ssao_depth_fp.glsl
+    target ps_4_0
+    default_params
+    {
+        param_named sceneDepth int 0
+    }
+}
+
+// Scene texture with anti-aliasing, see scene_texture.glsl
+fragment_program RoR/Ssao/Depth_PS_MS hlsl
+{
+    source ssao_depth_fp.glsl
+    target ps_4_1
+    preprocessor_defines SCENE_MULTISAMPLED
+}
+
+fragment_program RoR/Ssao/Low_PS glsl hlsl glslang
+{
+    source ssao_fp.glsl
+    target ps_4_0
+    preprocessor_defines SLICES=1,STEPS=3
+    default_params
+    {
+        param_named distanceMap int 0
+    }
+}
+
+fragment_program RoR/Ssao/Medium_PS glsl hlsl glslang
+{
+    source ssao_fp.glsl
+    target ps_4_0
+    preprocessor_defines SLICES=2,STEPS=4
+    default_params
+    {
+        param_named distanceMap int 0
+    }
+}
+
+fragment_program RoR/Ssao/High_PS glsl hlsl glslang
+{
+    source ssao_fp.glsl
+    target ps_4_0
+    preprocessor_defines SLICES=3,STEPS=6
+    default_params
+    {
+        param_named distanceMap int 0
+    }
+}
+
+fragment_program RoR/Ssao/Blur_PS glsl hlsl glslang
+{
+    source ssao_blur_fp.glsl
+    target ps_4_0
+    default_params
+    {
+        param_named occlusionMap int 0
+        param_named distanceMap int 1
+    }
+}
+
+fragment_program RoR/Ssao/Apply_PS glsl hlsl glslang
+{
+    source ssao_apply_fp.glsl
+    target ps_4_0
+    default_params
+    {
+        param_named lightMap int 0
+    }
+}
+
+material RoR/Ssao/Depth
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+            depth_check off
+            depth_write off
+            cull_hardware none
+            fog_override true
+
+            vertex_program_ref RoR/Ssao/Quad_VS
+            {
+            }
+            fragment_program_ref RoR/Ssao/Depth_PS
+            {
+            }
+
+            texture_unit sceneDepth
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+        }
+    }
+}
+
+material RoR/Ssao/Low
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+            depth_check off
+            depth_write off
+            cull_hardware none
+            fog_override true
+
+            vertex_program_ref RoR/Ssao/Quad_VS
+            {
+            }
+            fragment_program_ref RoR/Ssao/Low_PS
+            {
+            }
+
+            texture_unit distanceMap
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+        }
+    }
+}
+
+material RoR/Ssao/Medium
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+            depth_check off
+            depth_write off
+            cull_hardware none
+            fog_override true
+
+            vertex_program_ref RoR/Ssao/Quad_VS
+            {
+            }
+            fragment_program_ref RoR/Ssao/Medium_PS
+            {
+            }
+
+            texture_unit distanceMap
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+        }
+    }
+}
+
+material RoR/Ssao/High
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+            depth_check off
+            depth_write off
+            cull_hardware none
+            fog_override true
+
+            vertex_program_ref RoR/Ssao/Quad_VS
+            {
+            }
+            fragment_program_ref RoR/Ssao/High_PS
+            {
+            }
+
+            texture_unit distanceMap
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+        }
+    }
+}
+
+material RoR/Ssao/Blur
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+            depth_check off
+            depth_write off
+            cull_hardware none
+            fog_override true
+
+            vertex_program_ref RoR/Ssao/Quad_VS
+            {
+            }
+            fragment_program_ref RoR/Ssao/Blur_PS
+            {
+            }
+
+            texture_unit occlusionMap
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+            texture_unit distanceMap
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+        }
+    }
+}
+
+material RoR/Ssao/Apply
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+            depth_check off
+            depth_write off
+            cull_hardware none
+            fog_override true
+            scene_blend modulate
+
+            vertex_program_ref RoR/Ssao/Quad_VS
+            {
+            }
+            fragment_program_ref RoR/Ssao/Apply_PS
+            {
+            }
+
+            texture_unit lightMap
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+        }
+    }
+}

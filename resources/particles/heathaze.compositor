@@ -47,4 +47,48 @@ compositor RoR/HeatHaze
             }
         }
     }
+
+    // With ambient occlusion: the depth of rt_scene is a texture, which can't be shared. It's copied with the picture.
+    technique
+    {
+        scheme SceneDepth
+
+        texture rt_scene target_width target_height PF_A8R8G8B8 PF_DEPTH32F
+        texture rt_final target_width target_height PF_A8R8G8B8
+
+        target rt_scene
+        {
+            input previous
+        }
+
+        target rt_final
+        {
+            input none
+            shadows off
+
+            pass render_quad
+            {
+                material RoR/HeatHaze/CopyWithDepth
+                input 0 rt_scene
+                input 1 rt_scene 1
+            }
+
+            pass render_scene
+            {
+                first_render_queue 85
+                last_render_queue 85
+            }
+        }
+
+        target_output
+        {
+            input none
+
+            pass render_quad
+            {
+                material RoR/HeatHaze/Copy
+                input 0 rt_final
+            }
+        }
+    }
 }

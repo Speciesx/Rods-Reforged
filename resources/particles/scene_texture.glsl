@@ -29,6 +29,15 @@ float4 sceneResolved(Texture2DMS<float4> tex, float2 uv)
     return sum / samples;
 }
 
+/// Only the first sample: a depth between two surfaces would be in the air
+float4 sceneSample(Texture2DMS<float4> tex, float2 uv)
+{
+    float2 size;
+    float samples;
+    tex.GetDimensions(size.x, size.y, samples);
+    return tex.Load(scenePixel(tex, uv * size), 0);
+}
+
 /// Between the pixels, like a bilinear filter
 float4 sceneSmooth(Texture2DMS<float4> tex, float2 uv)
 {
@@ -48,6 +57,7 @@ float4 sceneSmooth(Texture2DMS<float4> tex, float2 uv)
 
 #define SCENE_TEXTURE(name, reg) SAMPLER2D(name, reg)
 #define sceneResolved texture2D
+#define sceneSample texture2D
 #define sceneSmooth texture2D
 
 #endif

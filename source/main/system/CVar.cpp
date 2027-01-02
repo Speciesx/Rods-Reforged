@@ -187,6 +187,8 @@ void Console::cVarSetupBuiltins()
     App::gfx_polygon_mode        = this->cVarCreate("gfx_polygon_mode",        "Polygon mode",                              CVAR_TYPE_INT,     "1"/*(int)Ogre::PM_SOLID*/);
     App::gfx_shadow_type         = this->cVarCreate("gfx_shadow_type",         "Shadow technique",           CVAR_ARCHIVE | CVAR_TYPE_INT,     "1"/*(int)GfxShadowType::PSSM*/);
     App::gfx_shadow_quality      = this->cVarCreate("gfx_shadow_quality",      "Shadow quality",             CVAR_ARCHIVE | CVAR_TYPE_INT,     "2");
+    App::gfx_ssao                = this->cVarCreate("gfx_ssao",                "",                           CVAR_ARCHIVE | CVAR_TYPE_INT,     "0");
+    App::gfx_ssao_strength       = this->cVarCreate("gfx_ssao_strength",       "",                           CVAR_ARCHIVE | CVAR_TYPE_INT,     "100");
     App::gfx_tree_shadow_distance = this->cVarCreate("gfx_tree_shadow_distance", "Tree shadow distance",      CVAR_ARCHIVE | CVAR_TYPE_INT,     "100");
     App::gfx_extcam_mode         = this->cVarCreate("gfx_extcam_mode",         "External Camera Mode",       CVAR_ARCHIVE | CVAR_TYPE_INT,     "2"/*(int)GfxExtCamMode::PITCHING*/);
     App::gfx_sky_mode            = this->cVarCreate("gfx_sky_mode",            "Sky effects",                CVAR_ARCHIVE | CVAR_TYPE_INT,     "1"/*(int)GfxSkyMode::SKYX*/);

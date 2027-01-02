@@ -19,6 +19,7 @@
 
 #include "GUI_GameSettings.h"
 
+#include "AmbientOcclusion.h"
 #include "AppContext.h"
 #include "CacheSystem.h"
 #include "GameContext.h"
@@ -480,6 +481,20 @@ void GameSettings::DrawGraphicsSettings()
         {
             ImGui::SetTooltip("%s", _LC("GameSettings", "Trees further away have a coarser shadow, which is faster.\n"
                 "Trees which are only drawn as a picture have none, see 'LOD range factor'."));
+        }
+    }
+
+    if (AmbientOcclusion::IsSupported())
+    {
+        DrawGCombo(App::gfx_ssao, _LC("GameSettings", "Ambient occlusion"), "Off\0Low\0Medium\0High\0\0");
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("%s", _LC("GameSettings", "Darkens places which see little of the sky: under vehicles, in corners, between trees.\n"
+                "Applies immediately and needs a fast graphics card, low and medium less than high."));
+        }
+        if (App::gfx_ssao->getInt() > 0)
+        {
+            DrawGIntSlider(App::gfx_ssao_strength, _LC("GameSettings", "Ambient occlusion strength (%)"), 0, 150);
         }
     }
 

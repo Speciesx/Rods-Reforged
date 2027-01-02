@@ -67,6 +67,24 @@ fragment_program RoR/HeatHaze/Copy_PS_MS hlsl
     preprocessor_defines SCENE_MULTISAMPLED
 }
 
+fragment_program RoR/HeatHaze/CopyWithDepth_PS glsl hlsl glslang
+{
+    source scene_copy_depth_fp.glsl
+    target ps_4_0
+    default_params
+    {
+        param_named srcMap int 0
+        param_named depthMap int 1
+    }
+}
+
+fragment_program RoR/HeatHaze/CopyWithDepth_PS_MS hlsl
+{
+    source scene_copy_depth_fp.glsl
+    target ps_4_1
+    preprocessor_defines SCENE_MULTISAMPLED
+}
+
 vertex_program RoR/HeatHaze/Particle_VS_HLSL hlsl
 {
     source heathaze.hlsl
@@ -232,6 +250,39 @@ material RoR/HeatHaze/Copy
             {
             }
 
+            texture_unit
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+        }
+    }
+}
+
+material RoR/HeatHaze/CopyWithDepth
+{
+    receive_shadows off
+    technique
+    {
+        pass
+        {
+            lighting off
+            depth_func always_pass
+            cull_hardware none
+            fog_override true
+
+            vertex_program_ref RoR/HeatHaze/Copy_VS
+            {
+            }
+            fragment_program_ref RoR/HeatHaze/CopyWithDepth_PS
+            {
+            }
+
+            texture_unit
+            {
+                tex_address_mode clamp
+                filtering none
+            }
             texture_unit
             {
                 tex_address_mode clamp

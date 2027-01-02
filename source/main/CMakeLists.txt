@@ -39,6 +39,7 @@ set(SOURCE_FILES
         gfx/ExactShapes.h
         gfx/GfxActor.{h,cpp}
         gfx/GfxData.{h,cpp}
+        gfx/AmbientOcclusion.{h,cpp}
         gfx/GfxScene.{h,cpp}
         gfx/FlexbodyGpu.{h,cpp}
         gfx/ShaderSchemeListener.{h,cpp}

@@ -24,4 +24,28 @@ compositor RoR/Scene
             }
         }
     }
+
+    // With ambient occlusion: the depth is a texture, too. See AmbientOcclusion.cpp
+    technique
+    {
+        scheme SceneDepth
+
+        texture rt_scene target_width target_height PF_A8R8G8B8 PF_DEPTH32F
+
+        target rt_scene
+        {
+            input previous
+        }
+
+        target_output
+        {
+            input none
+
+            pass render_quad
+            {
+                material RoR/HeatHaze/Copy
+                input 0 rt_scene
+            }
+        }
+    }
 }

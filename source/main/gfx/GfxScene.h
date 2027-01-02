@@ -39,6 +39,7 @@
 
 namespace RoR {
 
+class AmbientOcclusion;
 class HeatHazeListener;
 
 /// @addtogroup Gfx
@@ -115,6 +116,7 @@ private:
     void                              UpdateSceneCompositor();
     Ogre::CompositorInstance*         m_scene_compositor = nullptr;
     bool                              m_is_float_depth_needed = false; //!< OpenGL 3+ with gfx_reversed_z
+    AmbientOcclusion*                 m_ssao = nullptr; //!< Only while it's on (gfx_ssao). Not deleted when quitting, OGRE is gone then
 
     // Heat haze (exhaust shimmer behind jet/turboprop engines):
     void                              UpdateHeatHaze();
