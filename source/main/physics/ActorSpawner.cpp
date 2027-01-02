@@ -103,19 +103,19 @@ const float LIGHT_RANGE_LOW_BEAM  = 140.f;
 const float LIGHT_RANGE_HIGH_BEAM = 300.f;
 const float LIGHT_RANGE_FOG       = 60.f;
 const float LIGHT_RANGE_REVERSE   = 25.f;
-const float LIGHT_RANGE_BRAKE     = 15.f;
-const float LIGHT_RANGE_BLINKER   = 15.f;
-const float LIGHT_RANGE_SIGNAL    = 8.f;  // tail lights, side lights
+const float LIGHT_RANGE_BRAKE     = 10.f;
+const float LIGHT_RANGE_BLINKER   = 10.f;
+const float LIGHT_RANGE_SIGNAL    = 6.f;  // tail lights, side lights
 const float LIGHT_RANGE_BEACON    = 40.f;
 
-// Brightness of the lights which must be seen on the road, see `SetLightRange()`
+// Brightness at night of the lights which must be seen on the road, see `SetLightRange()` and `GfxScene::GetLampVisibility()`
 const float LIGHT_POWER_LOW_BEAM  = 5.f;
 const float LIGHT_POWER_HIGH_BEAM = 8.f;
 const float LIGHT_POWER_FOG       = 4.f;
 const float LIGHT_POWER_REVERSE   = 2.f;
-const float LIGHT_POWER_BRAKE     = 4.f;
-const float LIGHT_POWER_BLINKER   = 6.f;
-const float LIGHT_POWER_SIGNAL    = 2.f;
+const float LIGHT_POWER_BRAKE     = 2.5f;
+const float LIGHT_POWER_BLINKER   = 2.5f;
+const float LIGHT_POWER_SIGNAL    = 0.5f;
 const float LIGHT_POWER_BEACON    = 4.f;
 
 } // namespace
@@ -2497,8 +2497,21 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
     if (flare.light != nullptr)
     {
         flare.light->setType(Ogre::Light::LT_SPOTLIGHT);
-        flare.light->setSpotlightRange( Ogre::Degree(35), Ogre::Degree(45) );
+        switch (flare.fl_type)
+        {
+        case FlareType::TAIL_LIGHT:
+        case FlareType::BRAKE_LIGHT:
+        case FlareType::BLINKER_LEFT:
+        case FlareType::BLINKER_RIGHT:
+        case FlareType::SIDELIGHT:
+            // To be seen from all sides: no beam, it would only meet the ground some meters away
+            flare.light->setSpotlightRange(Ogre::Degree(100), Ogre::Degree(175));
+            break;
+        default:
+            flare.light->setSpotlightRange(Ogre::Degree(35), Ogre::Degree(45));
+        }
         flare.light->setCastShadows(false);
+        flare.light_power = flare.light->getPowerScale();
 
         Ogre::SceneNode* snode = App::GetGfxScene()->GetSceneManager()->getRootSceneNode()->createChildSceneNode();
         snode->attachObject(flare.light);
@@ -7146,6 +7159,14 @@ void ActorSpawner::FinalizeGfxSetup()
     for (auto& managed_material: m_managed_materials)
     {
         m_actor->m_gfx_actor->RegisterGlass(managed_material.second);
+    }
+
+    for (Prop& prop: m_actor->m_gfx_actor->m_props)
+    {
+        if (prop.pp_beacon_light[0] != nullptr)
+        {
+            prop.pp_beacon_light_power = prop.pp_beacon_light[0]->getPowerScale();
+        }
     }
 }
 

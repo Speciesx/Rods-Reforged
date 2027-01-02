@@ -82,6 +82,7 @@ public:
 
     void           DrawNetLabel(Ogre::Vector3 pos, float cam_dist, std::string const& nick, int colornum);
     void           UpdateScene(float dt);
+    float          GetLampVisibility(); //!< Daylight outshines the lamps of vehicles: 1 at night, little by day
     void           ClearScene();
     void           RegisterGfxActor(RoR::GfxActor* gfx_actor);
     void           RemoveGfxActor(RoR::GfxActor* gfx_actor);

@@ -608,6 +608,7 @@ struct flare_t
     Ogre::SceneNode *snode = nullptr;
     Ogre::BillboardSet *bbs = nullptr; //!< This remains `nullptr` if removed via `addonpart_unwanted_flare` or Tuning UI.
     Ogre::Light *light = nullptr;
+    float light_power = 1.f; //!< Brightness at night, see `GfxScene::GetLampVisibility()`
     FlareType fl_type;
     int controlnumber; //!< Only 'u' type flares, valid values 0-9, maps to EV_TRUCK_LIGHTTOGGLE01 to 10.
     int dashboard_link; //!< Only 'd' type flares, valid values are DD_*

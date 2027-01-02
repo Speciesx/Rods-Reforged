@@ -458,6 +458,14 @@ void GfxScene::Init()
     m_skidmark_conf.LoadDefaultSkidmarkDefs();
 }
 
+float GfxScene::GetLampVisibility()
+{
+    const float BY_DAY = 0.15f;
+    const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
+    SkyXManager* skyx = (terrain != nullptr) ? terrain->getSkyXManager() : nullptr;
+    return (skyx != nullptr) ? Ogre::Math::lerp(1.f, BY_DAY, skyx->GetDaylight()) : BY_DAY;
+}
+
 void GfxScene::UpdateScene(float dt)
 {
     // NOTE: The `dt` parameter here is simulation time (0 when paused), not real time!

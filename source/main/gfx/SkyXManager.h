@@ -89,6 +89,7 @@ public:
 	/// Call after the terrain configured the fog.
 	void CommitFogDefaults();
 	float GetDarkness(); //!< At this time of day: 0 as long as the sun is up, 1 at night
+	float GetDaylight();  //!< 1 while the sun is well above the horizon, 0 once it is gone
 	static float GetNightWeight(float point); //!< 0 by day, 1 at night; point = (sun height + 1) / 2
 	float GetNightScale(float point) const;   //!< CVar gfx_sky_night_brightness, scales the sun and the ambient light at night only
 

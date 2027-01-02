@@ -2512,6 +2512,14 @@ void RoR::GfxActor::UpdateBeaconFlare(Prop & prop, float dt, bool is_player_acto
     bool enableAll = !((App::gfx_flares_mode->getEnum<GfxFlaresMode>() == GfxFlaresMode::CURR_VEHICLE_HEAD_ONLY) && !is_player_actor);
     NodeSB* nodes = this->GetSimNodeBuffer();
 
+    for (Ogre::Light* light: prop.pp_beacon_light)
+    {
+        if (light != nullptr)
+        {
+            light->setPowerScale(prop.pp_beacon_light_power * App::GetGfxScene()->GetLampVisibility());
+        }
+    }
+
     if (prop.pp_beacon_type == 'b')
     {
         // Get data
@@ -3663,6 +3671,7 @@ void RoR::GfxActor::UpdateFlares(float dt, bool is_player)
     // ------------------------------------------------------------------------------------------
 
     NodeSB* nodes = this->GetSimNodeBuffer();
+    const float lamp_visibility = App::GetGfxScene()->GetLampVisibility();
 
     int num_flares = static_cast<int>(m_actor->ar_flares.size());
     for (int i=0; i<num_flares; ++i)
@@ -3693,6 +3702,7 @@ void RoR::GfxActor::UpdateFlares(float dt, bool is_player)
         if (flare.light)
         {
             flare.light->setVisible(flare.intensity > 0 && ShouldEnableLightSource(flare.fl_type, is_player));
+            flare.light->setPowerScale(flare.light_power * lamp_visibility);
         }
 
         Ogre::Vector3 normal = (nodes[flare.nodey].AbsPosition - nodes[flare.noderef].AbsPosition).crossProduct(nodes[flare.nodex].AbsPosition - nodes[flare.noderef].AbsPosition);

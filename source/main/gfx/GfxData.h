@@ -185,6 +185,7 @@ struct Prop
     Ogre::BillboardSet*   pp_beacon_bbs[4]        = {};
     Ogre::SceneNode*      pp_beacon_scene_node[4] = {};
     Ogre::Light*          pp_beacon_light[4]      = {};
+    float                 pp_beacon_light_power   = 1.f;                 //!< Brightness at night, see `GfxScene::GetLampVisibility()`
     Ogre::SceneNode*      pp_beacon_light_snode[4] = {};
     float                 pp_beacon_rot_rate[4]   = {};                  //!< Radians per second
     float                 pp_beacon_rot_angle[4]  = {};                  //!< Radians
