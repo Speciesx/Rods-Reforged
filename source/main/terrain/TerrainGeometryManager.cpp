@@ -381,6 +381,7 @@ bool TerrainGeometryManager::InitTerrain(std::string otc_filename)
     if (terrain == nullptr)
         return true;
 
+    this->LowerVisibleGround();
     mHeightData = terrain->getHeightData();
     mSize = terrain->getSize();
     const float world_size = terrain->getWorldSize();
@@ -431,6 +432,25 @@ bool TerrainGeometryManager::InitTerrain(std::string otc_filename)
 
     m_ogre_terrain_group->freeTemporaryResources();
     return true;
+}
+
+void TerrainGeometryManager::LowerVisibleGround()
+{
+    // Heights are stored in steps, 1.5 cm on a map with 1000 m of height. The ground may be half a step higher than it was made, and
+    // what lies level with it, like a concrete slab, would be below it. The depth bias only hides that some meters from the camera,
+    // see KeepGroundBehindObjects(). Physics knows nothing of this.
+    const float HEIGHT_STEPS = 65535.f;
+    const float MIN_DISTANCE = 0.005f;
+    const float distance = std::max(MIN_DISTANCE, 0.5f * m_spec->world_size_y / HEIGHT_STEPS);
+
+    for (OTCPage& page : m_spec->pages)
+    {
+        Ogre::Terrain* terrain = m_ogre_terrain_group->getTerrain(page.pos_x, page.pos_z);
+        if (terrain != nullptr)
+        {
+            terrain->_getRootSceneNode()->setPosition(terrain->getPosition() - Ogre::Vector3(0.f, distance, 0.f));
+        }
+    }
 }
 
 void TerrainGeometryManager::NotifyHeightsEdited()

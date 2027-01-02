@@ -105,6 +105,7 @@ private:
     bool getTerrainImage(int x, int y, Ogre::Image& img);
     bool loadTerrainConfig(Ogre::String filename);
     void configureTerrainDefaults();
+    void LowerVisibleGround();
     void ConfigureMaterial();
     TerrainPbrMaterial* getPbrMaterial(); //!< Null if the terrain has another one
     void SetupGeometry(RoR::OTCPage& page, bool flat=false);

@@ -229,7 +229,7 @@ public:
         max_change = GroundDeformation::MAX_DEPTH;
 
         node = terrain->getSceneManager()->getRootSceneNode()->createChildSceneNode(
-            Vector3(x * GroundDeformation::TILE_SIZE, terrain->getPosition().y, z * GroundDeformation::TILE_SIZE));
+            Vector3(x * GroundDeformation::TILE_SIZE, terrain->_getRootSceneNode()->getPosition().y, z * GroundDeformation::TILE_SIZE));
         node->attachObject(this);
     }
 
