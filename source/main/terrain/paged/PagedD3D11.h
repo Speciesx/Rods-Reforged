@@ -28,6 +28,7 @@
 
 #include "SceneFog.h"
 #include "SceneSnow.h"
+#include "SkyShare.h"
 
 #include <Ogre.h>
 
@@ -338,10 +339,15 @@ inline Ogre::HighLevelGpuProgramPtr GetUnifiedProgram(const Ogre::String& name, 
 
 /// The unified pixel shader (texture * vertex colour, lighting, alpha test, fog) for a PagedGeometry pass.
 /// `defines`: ALPHA_TEST, LIGHTING (see Default_fp.glsl); for the latter also call `PagedLighting::SetParameters()`.
+/// Set the blending of the pass before.
 /// The fog follows the scene's fog mode at runtime.
 inline bool ApplyUnifiedFragmentProgram(Ogre::Pass* pass, Ogre::String defines)
 {
     using namespace Ogre;
+    if (RoR::SkyShare::IsPossible(*pass))
+    {
+        defines += "SKY_SHARE,";
+    }
     HighLevelGpuProgramPtr fp = GetUnifiedProgram("Paged_Unified_fp_" + defines, "Default_fp.glsl", defines, GPT_FRAGMENT_PROGRAM);
     if (!fp)
         return false;

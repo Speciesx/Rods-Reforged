@@ -58,10 +58,11 @@ AmbientOcclusion::~AmbientOcclusion()
     this->DestroyTargets();
 }
 
-void AmbientOcclusion::Update(Ogre::CompositorInstance* scene, int quality, float strength)
+void AmbientOcclusion::Update(Ogre::CompositorInstance* scene, int quality, float strength, float sky_share)
 {
     m_scene = scene;
     m_strength = strength;
+    m_sky_share = sky_share;
     if (scene == nullptr)
     {
         return;
@@ -191,7 +192,7 @@ void AmbientOcclusion::SetConstants(Ogre::Camera* camera)
         params->setNamedConstant("projection", Ogre::Vector4(1.f / projection[0][0], 1.f / projection[1][1], projection[2][2], 1.f / projection[2][3]));
         params->setNamedConstant("depthRange", Ogre::Vector4(is_clip_symmetric ? 2.f : 1.f, is_clip_symmetric ? -1.f : 0.f,
             0.5f * height * projection[1][1], 0.f));
-        params->setNamedConstant("fade", Ogre::Vector4(FADE_START, FADE_END, m_strength, 0.f));
+        params->setNamedConstant("fade", Ogre::Vector4(FADE_START, FADE_END, m_strength, m_sky_share));
         params->setNamedConstant("fog", fog);
     }
 }
@@ -212,9 +213,10 @@ void AmbientOcclusion::renderQueueStarted(Ogre::uint8 queue, const Ogre::String&
     }
 
     m_distance_pass->getTextureUnitState(0)->setTexture(m_scene->getTextureInstance("rt_scene", 1));
+    m_blur_pass->getTextureUnitState(2)->setTexture(m_scene->getTextureInstance("rt_scene", 0));
     this->SetConstants(viewport->getCamera());
 
-    // With anti-aliasing, OpenGL has the depth in the texture only after this
+    // With anti-aliasing, OpenGL has the picture in the textures only after this
     target->swapBuffers();
 
     this->Draw(m_distance_pass, m_distance.viewport);

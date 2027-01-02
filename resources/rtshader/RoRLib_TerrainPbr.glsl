@@ -7,6 +7,7 @@
 #include "RTSLib_Lighting.glsl"
 #include "RoRLib_Water.glsl"
 #include "RoRLib_LightLimit.glsl"
+#include "RoRLib_SkyShare.glsl"
 #ifdef GROUND_PATCHES
 #include "RoRLib_GroundSurface.glsl"
 #endif
@@ -206,7 +207,8 @@ void RoR_TerrainLighting(
                 in f32vec3 groundNormal,
                 in f32vec3 viewPos,
                 in vec4 ambient,
-                out vec4 result)
+                out vec4 result,
+                out float skyShare)
 {
     vec3 albedo = colour.rgb / max(colour.a, TERRAIN_MIN_COVERAGE);
     vec3 surface = orm / max(colour.a, TERRAIN_MIN_COVERAGE); // Occlusion, roughness, metal
@@ -225,6 +227,8 @@ void RoR_TerrainLighting(
     vec3 surroundings = ambient.rgb;
 #endif
     vec3 specular = surroundings * surface.x * RoR_EnvironmentReflectance(f0, roughness, NoV);
+    vec3 diffuseColour = albedo * (1.0 - surface.z);
+    vec3 fromSky = diffuseColour * diffuse + specular;
 
     for (int n = 0; n < CURRENT_LIGHT_COUNT; ++n)
     {
@@ -262,6 +266,7 @@ void RoR_TerrainLighting(
             specular += min(incoming, vec3_splat(NoL * atten)) * RoR_Highlight(normal, view, light, NoL, NoV, a2, f0);
         }
     }
-    result = vec4(albedo * (1.0 - surface.z) * RoR_LimitLight(diffuse, light_diffuse_colour_power_scaled_array[0].a) + specular, 1.0);
+    skyShare = RoR_PackSkyShare(fromSky, diffuseColour * diffuse + specular);
+    result = vec4(diffuseColour * RoR_LimitLight(diffuse, light_diffuse_colour_power_scaled_array[0].a) + specular, 1.0);
 }
 #endif

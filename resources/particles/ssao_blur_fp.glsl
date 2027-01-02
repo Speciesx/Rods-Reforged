@@ -1,12 +1,16 @@
 OGRE_NATIVE_GLSL_VERSION_DIRECTIVE
 // Ambient occlusion, step 3: average of 4x4 pixels, in the size of the scene.
+// Only the light of the sky gets darker, see RoRLib_SkyShare.glsl. Transparent things in front can change that value a bit.
 // The weight is the distance to the surface, not the difference in depth: on flat ground that changes from row to row.
 
 #include <OgreUnifiedShader.h>
+#include "scene_texture.glsl"
+#include "RoRLib_SkyShare.glsl"
 #include "ssao_common.glsl"
 
 SAMPLER2D(occlusionMap, 0);
 SAMPLER2D(distanceMap, 1);
+SCENE_TEXTURE(sceneColour, 2);
 
 vec3 positionAt(vec2 pixel)
 {
@@ -46,7 +50,7 @@ MAIN_DECLARATION
         }
 
         float clear = exp(-dist * fog.x) * exp(-dist * dist * fog.y * fog.y) * clamp((fog.z - dist) * fog.w, 0.0, 1.0);
-        float amount = fade.z * clear * clamp((fade.y - dist) / (fade.y - fade.x), 0.0, 1.0);
+        float amount = fade.z * RoR_UnpackSkyShare(sceneSample(sceneColour, vUV).a, fade.w) * clear * clamp((fade.y - dist) / (fade.y - fade.x), 0.0, 1.0);
         light = 1.0 - (1.0 - min(sum / weights, 1.0)) * amount;
     }
 

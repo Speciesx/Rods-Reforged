@@ -5,7 +5,7 @@ OGRE_UNIFORMS(
     uniform vec4 aoSize;        // Size of the occlusion in pixels, pixels of the scene per pixel of the occlusion
     uniform vec4 projection;    // 1 / proj[0][0], 1 / proj[1][1], proj[2][2], 1 / proj[2][3]
     uniform vec4 depthRange;    // Scale and offset from the depth texture to clip space; pixels per meter at 1 m distance
-    uniform vec4 fade;          // Start and end of the fading (m), strength
+    uniform vec4 fade;          // Start and end of the fading (m), strength, share of the sky's light where it's unknown
     uniform vec4 fog;           // Density (exp), density (exp2), end and 1 / (end - start) (linear)
 )
 

@@ -67,6 +67,9 @@ SAMPLER2D(bumpMap, 3);
 #ifdef LIGHTING
 #include "RoRLib_LightLimit.glsl"
 #endif
+#ifdef SKY_SHARE
+#include "RoRLib_SkyShare.glsl"
+#endif
 #if defined(LIGHTING) && !defined(IMPOSTOR) // Pictures only get the sun
 #define PAGED_SKIP_FAR_LIGHTS
 #include "RoRLib_LightReach.glsl"
@@ -241,6 +244,12 @@ MAIN_DECLARATION
     }
 #endif
     light += lightAmbient.xyz;
+    float skyShare = 0.0;
+#ifdef SKY_SHARE
+#ifndef GRASS // Upright pictures: for ambient occlusion each is a wall which stands on the ground, and would be dark all over
+    skyShare = RoR_PackSkyShare(lightAmbient.xyz, light);
+#endif
+#endif
     colour.rgb *= RoR_LimitLight(light, lightDiffuseColour[0].a);
 #else
     // Pictures of distant trees with Vulkan: the light is in their colour already
@@ -263,6 +272,13 @@ MAIN_DECLARATION
         fogf = (fogParams.z - dist) * fogParams.w;
     }
     colour.rgb = mix(fogColour.rgb, colour.rgb, saturate(fogf));
+#if defined(SKY_SHARE) && (defined(ALPHA_TEST) || defined(DISSOLVE)) // All others fade with their alpha
+#ifdef LIGHTING
+    colour.a = skyShare;
+#else
+    colour.a = SKY_SHARE_UNKNOWN;
+#endif
+#endif
     gl_FragColor = colour;
 #endif
 }

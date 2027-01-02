@@ -27,6 +27,7 @@
 #include "LightReach.h"
 #include "RainShelter.h"
 #include "SkyLight.h"
+#include "SkyShare.h"
 #include "SkyXManager.h"
 #include "SnowTracks.h"
 #include "Terrain.h"
@@ -310,6 +311,7 @@ public:
             ps_program->resolveParameter(type, m_light_count); // The function finds them by name
         }
         lighting.push_back(Out(ps_main->resolveOutputParameter(Parameter::SPC_COLOR_DIFFUSE)));
+        lighting.push_back(Out(ps_main->resolveLocalParameter(GCT_FLOAT1, SkyShare::LOCAL_PARAMETER)));
         stage.callFunction("RoR_TerrainLighting", lighting);
         return true;
     }
@@ -796,6 +798,7 @@ Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
         RenderState stages;
         stages.addTemplateSubRenderStates({ "TerrainTransform", SURFACE_TYPE, SRS_FOG });
         LightReach::AddShaderStage(&stages);
+        SkyShare::AddShaderStage(&stages);
         if (has_shadows)
         {
             SubRenderState* shadows = shader_generator.createSubRenderState(SRS_SHADOW_MAPPING);

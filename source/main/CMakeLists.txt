@@ -49,6 +49,7 @@ set(SOURCE_FILES
         gfx/GroundDepth.h
         gfx/IGfxWater.h
         gfx/LightReach.{h,cpp}
+        gfx/SkyShare.{h,cpp}
         gfx/LightSelection.h
         gfx/MovableText.{h,cpp}
         gfx/RTSSManager.{h,cpp}

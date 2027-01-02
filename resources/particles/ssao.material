@@ -69,7 +69,16 @@ fragment_program RoR/Ssao/Blur_PS glsl hlsl glslang
     {
         param_named occlusionMap int 0
         param_named distanceMap int 1
+        param_named sceneColour int 2
     }
+}
+
+// Scene texture with anti-aliasing
+fragment_program RoR/Ssao/Blur_PS_MS hlsl
+{
+    source ssao_blur_fp.glsl
+    target ps_4_1
+    preprocessor_defines SCENE_MULTISAMPLED
 }
 
 fragment_program RoR/Ssao/Apply_PS glsl hlsl glslang
@@ -219,6 +228,11 @@ material RoR/Ssao/Blur
                 filtering none
             }
             texture_unit distanceMap
+            {
+                tex_address_mode clamp
+                filtering none
+            }
+            texture_unit sceneColour
             {
                 tex_address_mode clamp
                 filtering none

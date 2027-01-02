@@ -162,7 +162,7 @@ static void CopyWindowFsaa(Ogre::Viewport* vp, Ogre::String const& compositor_na
     // See 'scene_texture.glsl'
     if (fsaa > 1 && Ogre::Root::getSingleton().getRenderSystem()->getName().find("Direct3D11") != Ogre::String::npos)
     {
-        for (const char* name : { "RoR/HeatHaze/Copy", "RoR/HeatHaze/CopyWithDepth", "RoR/HeatHaze/Particle", "RoR/Ssao/Depth" })
+        for (const char* name : { "RoR/HeatHaze/Copy", "RoR/HeatHaze/CopyWithDepth", "RoR/HeatHaze/Particle", "RoR/Ssao/Depth", "RoR/Ssao/Blur" })
         {
             Ogre::MaterialPtr mat = Ogre::MaterialManager::getSingleton().getByName(name);
             if (mat != nullptr)
@@ -200,8 +200,8 @@ void GfxScene::SetupSceneCompositor()
     }
 }
 
-/// Ambient occlusion must only darken the light of the sky, but the finished picture doesn't tell how much of it that is.
-/// So it's weaker while the sun shines: from 1 without sun down to 0.5.
+/// Ambient occlusion must only darken the light of the sky. This is for shaders which don't tell how much of it that is, see `SkyShare`:
+/// from 1 without sun down to 0.5.
 static float GetSkyLightShare(Ogre::SceneManager* scene_manager)
 {
     const TerrainPtr& terrain = App::GetGameContext()->GetTerrain();
@@ -269,7 +269,7 @@ void GfxScene::UpdateSceneCompositor()
     {
         scene = m_heathaze_compositor;
     }
-    m_ssao->Update(scene, App::gfx_ssao->getInt(), 0.01f * App::gfx_ssao_strength->getInt() * GetSkyLightShare(m_scene_manager));
+    m_ssao->Update(scene, App::gfx_ssao->getInt(), 0.01f * App::gfx_ssao_strength->getInt(), GetSkyLightShare(m_scene_manager));
 }
 
 void GfxScene::SetupHeatHaze()

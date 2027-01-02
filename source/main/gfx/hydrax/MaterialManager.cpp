@@ -943,7 +943,7 @@ namespace Hydrax
 						}
 
 						FragmentProgramData +=
-								"oColor = float4(lerp(refraction,reflection,fresnel),1);\n";
+								"oColor = float4(lerp(refraction,reflection,fresnel),0);\n"; // No ambient occlusion, see RoRLib_SkyShare.glsl
 
 						if (cSun)
 						{

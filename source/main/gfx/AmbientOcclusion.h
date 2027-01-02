@@ -47,7 +47,8 @@ public:
     /// @param scene   The compositor which renders the scene now, or nullptr
     /// @param quality 1 to MAX_QUALITY
     /// @param strength 1 = as computed
-    void Update(Ogre::CompositorInstance* scene, int quality, float strength);
+    /// @param sky_share Part of the light which comes from the sky, for shaders which don't tell it. See `SkyShare`
+    void Update(Ogre::CompositorInstance* scene, int quality, float strength, float sky_share);
 
     // Ogre::RenderQueueListener
     void renderQueueStarted(Ogre::uint8 queue, const Ogre::String& invocation, bool& skip) override;
@@ -70,6 +71,7 @@ private:
     Ogre::CompositorInstance* m_scene = nullptr;
     int                       m_quality = 0;
     float                     m_strength = 1.f;
+    float                     m_sky_share = 1.f;
 
     Target m_distance;  //!< Distance from the camera in meters
     Target m_occlusion; //!< Before blurring, half the size except with the best quality

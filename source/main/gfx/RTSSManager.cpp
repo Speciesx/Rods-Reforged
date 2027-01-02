@@ -24,6 +24,7 @@
 #include "CameraManager.h"
 #include "GfxScene.h"
 #include "LightReach.h"
+#include "SkyShare.h"
 #include "LightSelection.h"
 #include "AppContext.h"
 #include "SnowCover.h"
@@ -306,6 +307,7 @@ void RTSSManager::SetupRTSS()
         renderState->setLightCountAutoUpdate(false);
         renderState->setLightCount(LightSelection::GetMaxLights());
         LightReach::AddShaderStage(renderState);
+        SkyShare::AddShaderStage(renderState);
 
         WetSurface::Install();
         SnowCover::Install();
