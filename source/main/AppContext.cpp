@@ -40,6 +40,7 @@
 #include "Language.h"
 #include "PlatformUtils.h"
 #include "RoRVersion.h"
+#include "CabinView.h"
 #include "SceneFog.h"
 #include "SceneSnow.h"
 #include "SceneWind.h"
@@ -268,6 +269,7 @@ bool AppContext::SetUpRendering()
     RoR::SceneFog::CreateSharedParameters(); // before any material script refers to it
     RoR::SceneSnow::CreateSharedParameters();
     RoR::SceneWind::CreateSharedParameters();
+    RoR::CabinView::CreateSharedParameters();
 
     // OGRE 14.6 only loads mesh format 1.8+ by default; many mods still ship older meshes
     // (e.g. "[MeshSerializer_v1.41]") which OGRE 14.1 still accepted.

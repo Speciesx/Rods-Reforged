@@ -28,6 +28,7 @@ set(SOURCE_FILES
         gameplay/TyrePressure.{h,cpp}
         gameplay/VehicleAI.{h,cpp}
         gfx/AdvancedScreen.h
+        gfx/CabinView.h
         gfx/CaelumSkyXConverter.{h,cpp}
         gfx/CgSceneFog.h
         gfx/CameraCulling.h

@@ -186,6 +186,13 @@ void reflect_nicemetal_vp(
    oViewDirection = mul((float3x3)world, position.xyz - camPosition);
 } 
 
+// The cube map shows the world without the vehicle. What is near the camera in the cabin would mirror the ground outside, but it only
+// sees the dark cabin. 'cabinReach' is 0 for all other cameras, see CabinView.h. Returns 0 - 1
+float cabinReflection(float3 viewDirection, float cabinReach)
+{
+   return cabinReach > 0.0 ? saturate(length(viewDirection) - cabinReach) : 1.0;
+}
+
 void reflect_nicemetal_fp(
        float2 uv       : TEXCOORD0,
        float3   viewDirection   : TEXCOORD1,
@@ -194,6 +201,7 @@ void reflect_nicemetal_fp(
 
    out      float4   oColor      : COLOR,
 
+   uniform   float   cabinReach,
    uniform sampler2D speculartex: register(s0),
    uniform   samplerCUBE   cubeMap: register(s1))
 {
@@ -204,7 +212,7 @@ void reflect_nicemetal_fp(
    float4 reflectedColor = texCUBE(cubeMap, R);
    float4 emissiveColor = tex2D(speculartex, uv)+incol.b/3-incol.a/2;
 
-   oColor = reflectedColor*emissiveColor;
+   oColor = reflectedColor*emissiveColor*cabinReflection(viewDirection, cabinReach);
    oColor.a=1;
 } 
 
@@ -215,6 +223,7 @@ void reflect_nicemetal_nocolor_fp(
 
    out      float4   oColor      : COLOR,
 
+   uniform   float   cabinReach,
    uniform sampler2D speculartex: register(s0),
    uniform   samplerCUBE   cubeMap: register(s1))
 {
@@ -225,7 +234,7 @@ void reflect_nicemetal_nocolor_fp(
    float4 reflectedColor = texCUBE(cubeMap, R);
    float4 emissiveColor = tex2D(speculartex, uv);
 
-   oColor = reflectedColor*emissiveColor;
+   oColor = reflectedColor*emissiveColor*cabinReflection(viewDirection, cabinReach);
    oColor.a=1;
 } 
 

@@ -38,6 +38,7 @@
 #include "OverlayWrapper.h"
 #include "LightReach.h"
 #include "LightSelection.h"
+#include "CabinView.h"
 #include "SceneFog.h"
 #include "SceneWind.h"
 #include "SkyXManager.h"
@@ -573,6 +574,7 @@ void GfxScene::UpdateScene(float dt)
        skyx_man->update(dt, audio_paused ? 0.f : dt); // Light update
     }
     SceneWind::Update(skyx_man != nullptr ? skyx_man->GetWind() : Ogre::Vector3::ZERO, paused ? 0.f : dt);
+    CabinView::Update(App::GetCameraManager()->GetCurrentBehavior() == CameraManager::CAMERA_BEHAVIOR_VEHICLE_CINECAM);
     App::GetGameContext()->GetTerrain()->UpdateRivers();
     App::GetGameContext()->GetTerrain()->UpdateGround(App::GetCameraManager()->GetCameraNode()->_getDerivedPosition());
 

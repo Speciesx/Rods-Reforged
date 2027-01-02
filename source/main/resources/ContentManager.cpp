@@ -55,6 +55,7 @@
 #include <OgreFileSystem.h>
 #include <OgreHighLevelGpuProgramManager.h>
 #include <OgreScriptCompiler.h>
+#include "CabinView.h"
 #include "CgSceneFog.h"
 #include "CgToGlsl.h"
 #include "D3D11ShaderFix.h"
@@ -468,6 +469,7 @@ void ContentManager::resourceGroupScriptingEnded(const Ogre::String& groupName)
         GetCgViaGlslVersion());
 
     SceneFog::AttachToMaterials(groupName);
+    CabinView::AttachToMaterials(groupName);
 }
 
 /// In the order in which they must be parsed
