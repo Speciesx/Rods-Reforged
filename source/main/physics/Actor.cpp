@@ -3998,8 +3998,14 @@ void Actor::DisjoinInterActorBeams()
     // Remove any possible links from other actors to this actor.
     for (ActorPtr& other_actor : App::GetGameContext()->GetActorManager()->GetActors())
     {
-        if (other_actor->ar_state != ActorState::LOCAL_SIMULATED)
+        // Sleeping ones, too: they would wake up connected to nodes which don't exist anymore.
+        if (other_actor->ar_state == ActorState::DISPOSED)
             continue;
+
+        if (other_actor != this)
+        {
+            other_actor->DetachSlideNodesFrom(this);
+        }
 
         // Use the new `unlock_filter` param to only unlock the links to this actor (brute force but safe approach).
         other_actor->hookToggle(-1, ActorLinkingRequestType::HOOK_RESET, NODENUM_INVALID, /*unlock_filter:*/ar_instance_id); // OK to be invoked here - DisjoinInterActorBeams() - `processing MSG_SIM_MODIFY/DELETE_ACTOR_REQUESTED`

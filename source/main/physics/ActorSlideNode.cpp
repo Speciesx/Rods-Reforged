@@ -48,7 +48,7 @@ void Actor::toggleSlideNodeLock()
 
         if (m_slidenodes_locked)
         {
-            itNode->AttachToRail(NULL);
+            itNode->ReturnToOwnRail();
             continue;
         }
 
@@ -64,7 +64,14 @@ void Actor::toggleSlideNodeLock()
                 closest = current;
         } // this many
 
-        itNode->AttachToRail(closest.first);
+        if (closest.first != nullptr)
+        {
+            itNode->AttachToRail(closest.first);
+        }
+        else
+        {
+            itNode->ReturnToOwnRail();
+        }
     } // nests
 
     m_slidenodes_locked = !m_slidenodes_locked;
@@ -125,6 +132,17 @@ void Actor::resetSlideNodes()
     for (std::vector<SlideNode>::iterator it = m_slidenodes.begin(); it != m_slidenodes.end(); ++it)
     {
         it->ResetSlideNode();
+    }
+}
+
+void Actor::DetachSlideNodesFrom(Actor const* other)
+{
+    for (SlideNode& slidenode : m_slidenodes)
+    {
+        if (slidenode.IsAttachedTo(other))
+        {
+            slidenode.ReturnToOwnRail();
+        }
     }
 }
 

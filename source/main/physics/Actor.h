@@ -711,6 +711,7 @@ private:
     void              calcNodeConnectivityGraph();
     void              AddInterActorBeam(beam_t* beam, ActorPtr other, ActorLinkingRequestType type);  //!< Do not call directly - use `MSG_SIM_ACTOR_LINKING_REQUESTED`
     void              RemoveInterActorBeam(beam_t* beam, ActorLinkingRequestType type);  //!< Do not call directly - use `MSG_SIM_ACTOR_LINKING_REQUESTED`
+    void              DetachSlideNodesFrom(Actor const* other); //!< They return to their own rails
     void              DisjoinInterActorBeams();            //!< Helper for `MSG_` handlers, do not invoke by hand.
     void              autoBlinkReset();                    //!< Resets the turn signal when the steering wheel is turned back.
     void              ResetAngle(float rot);
