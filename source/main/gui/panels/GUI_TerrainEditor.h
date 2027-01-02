@@ -55,6 +55,9 @@ public:
 private:
     void DrawToolbar();
     void DrawShapeWindow();
+    void DrawGroundConverter();
+    void DrawGroundWarnings();   //!< Questions of `DrawGroundConverter()`
+    void DrawGroundLine();       //!< Before and after
     void DrawLandscapeWindow();
     void DrawLandscapeArea();    //!< On the ground
     void DrawRiverWindow();
@@ -151,12 +154,15 @@ private:
     char                    m_tree_search[100] = {};
     bool                    m_is_hovered = false;
 
-    enum class Dialog { NONE, SAVE, SAVE_AS, WATER, EXPORT };
+    enum class Dialog { NONE, SAVE, SAVE_AS, WATER, EXPORT, GROUND_PICTURE, GROUND_APPLY };
     Dialog                   m_dialog = Dialog::NONE;
     TerrainEditorMapSelector m_map_selector;
     TerrainPackage           m_package;
     TerrainExportRequest     m_export;
     char                     m_zip_name[100] = {};
+    int                      m_picture_row = -1;      //!< Of `TerrainGroundConverter`, for the question about it
+    std::string              m_picture_ground;
+    bool                     m_is_line_dragged = false;
 };
 
 } // namespace GUI

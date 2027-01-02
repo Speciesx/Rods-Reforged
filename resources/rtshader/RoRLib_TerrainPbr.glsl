@@ -23,9 +23,23 @@
 #define TERRAIN_REFLECTANCE 0.04    // Of anything that isn't metal
 #define TERRAIN_BUMP_LIGHT 3.0      // How much brighter than level ground a bump can be
 
+// The terrain editor compares two sets of textures: left of the line is the first one. `line` is X / distance in view space
+void RoR_TerrainSide(in f32vec3 viewPos, in float line, out float side)
+{
+    side = (viewPos.x < -viewPos.z * line) ? 0.0 : 1.0;
+}
+
+// `ground`: repetitions, position in the arrays, variation
+void RoR_TerrainPick(in float side, in float uvMul1, in float layer1, in float variation1,
+                     in float uvMul2, in float layer2, in float variation2, out f32vec3 ground)
+{
+    ground = (side < 0.5) ? f32vec3(uvMul1, layer1, variation1) : f32vec3(uvMul2, layer2, variation2);
+}
+
+// `variation`: 0 for a texture which must stay as it is, like one picture of the whole map. Otherwise 1
 // From the top layer down: `rest` is what the layers above leave visible. Hidden layers cost nothing.
 void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, in sampler2DArray ormTex,
-                      in f32vec2 uv0, in float uvMul, in float layer, in float coverage,
+                      in f32vec2 uv0, in float uvMul, in float layer, in float variation, in float coverage,
                       inout float rest, inout vec4 colour, inout vec3 normal, inout vec3 orm)
 {
     float weight = rest * coverage;
@@ -41,12 +55,12 @@ void RoR_TerrainLayer(in sampler2DArray colourTex, in sampler2DArray normalTex, 
         float patchValue = (0.6 * RoR_ValueNoise(pos * 0.83) + 0.4 * RoR_ValueNoise(pos * 2.1 + 7.3)) * 8.0;
         float index = floor(patchValue);
         // In steps of a quarter, so that slabs and furrows go on from one patch to the next
-        f32vec3 uv1 = f32vec3(pos + floor(sin(vec2(3.0, 7.0) * (index + layer)) * 4.0 + 0.5) * 0.25, layer);
-        f32vec3 uv2 = f32vec3(pos + floor(sin(vec2(3.0, 7.0) * (index + 1.0 + layer)) * 4.0 + 0.5) * 0.25, layer);
+        f32vec3 uv1 = f32vec3(pos + floor(sin(vec2(3.0, 7.0) * (index + layer)) * 4.0 + 0.5) * 0.25 * variation, layer);
+        f32vec3 uv2 = f32vec3(pos + floor(sin(vec2(3.0, 7.0) * (index + 1.0 + layer)) * 4.0 + 0.5) * 0.25 * variation, layer);
         vec3 colour1 = TERRAIN_SAMPLE(colourTex, uv1, dx, dy).rgb;
         vec3 colour2 = TERRAIN_SAMPLE(colourTex, uv2, dx, dy).rgb;
         float blend = smoothstep(0.25, 0.75, patchValue - index - 0.25 * dot(colour1 - colour2, vec3_splat(1.0))); // Along the pattern
-        float brightness = 0.86 + 0.28 * (0.6 * RoR_ValueNoise(pos * 0.11 + layer) + 0.4 * RoR_ValueNoise(pos * 0.37));
+        float brightness = mix(1.0, 0.86 + 0.28 * (0.6 * RoR_ValueNoise(pos * 0.11 + layer) + 0.4 * RoR_ValueNoise(pos * 0.37)), variation);
 
         vec2 n = mix(TERRAIN_SAMPLE(normalTex, uv1, dx, dy).xy, TERRAIN_SAMPLE(normalTex, uv2, dx, dy).xy, blend) * 2.0 - 1.0;
         colour += vec4(mix(colour1, colour2, blend) * brightness, 1.0) * weight;

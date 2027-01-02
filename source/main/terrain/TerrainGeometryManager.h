@@ -32,12 +32,22 @@
 #include <Terrain/OgreTerrain.h>
 #include <Terrain/OgreTerrainGroup.h>
 
+#include <list>
+#include <vector>
+
 namespace RoR {
 
 /// @addtogroup Terrain
 /// @{
 
 class TerrainPbrMaterial;
+
+/// The layers of all pages, in their order
+struct TerrainGrounds
+{
+    bool is_physically_based = false;
+    std::vector<std::list<OTCLayer>> pages;
+};
 
 /// this class handles all interactions with the Ogre Terrain system
 class TerrainGeometryManager
@@ -78,6 +88,12 @@ public:
     /// Above the others and invisible until it's painted. The materials must be generated again afterwards. False if its textures can't be used.
     bool AddGround(RoR::OTCLayer const& layer);
     void RemoveLastGround(); //!< Same here
+    TerrainGrounds GetGrounds() const;
+    /// Other textures and maybe another kind of material for the layers there are, what was painted stays. The materials must be generated
+    /// again afterwards. False if it isn't possible, nothing is changed then.
+    /// @param before To be seen left of the line, see `SetCompareLine()`. Only for physically based ones, may be null
+    bool SetGrounds(TerrainGrounds const& grounds, TerrainGrounds const* before);
+    void SetCompareLine(float line); //!< X / distance in view space
     /// Recomputes the light map (terrain shadows from the main light) and with it the composite map.
     /// `synchronous`: done when the call returns (map loading), otherwise in the background.
     void updateLightMap(bool synchronous = false);
@@ -89,6 +105,7 @@ private:
     bool getTerrainImage(int x, int y, Ogre::Image& img);
     bool loadTerrainConfig(Ogre::String filename);
     void configureTerrainDefaults();
+    void ConfigureMaterial();
     TerrainPbrMaterial* getPbrMaterial(); //!< Null if the terrain has another one
     void SetupGeometry(RoR::OTCPage& page, bool flat=false);
     void SetupBlendMaps(RoR::OTCPage& page, Ogre::Terrain* t);

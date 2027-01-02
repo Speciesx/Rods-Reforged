@@ -571,6 +571,67 @@ void TerrainGeometryManager::RemoveLastGround()
     }
 }
 
+TerrainGrounds TerrainGeometryManager::GetGrounds() const
+{
+    TerrainGrounds grounds;
+    grounds.is_physically_based = m_spec->pbr_enabled;
+    for (OTCPage const& page : m_spec->pages) { grounds.pages.push_back(page.layers); }
+    return grounds;
+}
+
+bool TerrainGeometryManager::SetGrounds(TerrainGrounds const& grounds, TerrainGrounds const* before)
+{
+    if (!terrainManager->GetDef()->custom_material_name.empty() || grounds.pages.size() != m_spec->pages.size())
+        return false;
+
+    std::vector<Ogre::Terrain*> terrains;
+    TerrainPbrMaterial::Comparison comparison;
+    size_t page_idx = 0;
+    for (OTCPage const& page : m_spec->pages)
+    {
+        Ogre::Terrain* terrain = m_ogre_terrain_group->getTerrain(page.pos_x, page.pos_z);
+        if (terrain == nullptr || !terrain->isLoaded() || terrain->getLayerCount() != grounds.pages[page_idx].size())
+            return false;
+        // It writes to the light map, which may go away below
+        while (terrain->isDerivedDataUpdateInProgress()) { Ogre::Root::getSingleton().getWorkQueue()->processMainThreadTasks(); }
+        terrains.push_back(terrain);
+        if (before != nullptr) { comparison[terrain].assign(before->pages[page_idx].begin(), before->pages[page_idx].end()); }
+        page_idx++;
+    }
+
+    const TerrainGrounds old_grounds = this->GetGrounds();
+    auto set_spec = [this](TerrainGrounds const& new_grounds)
+    {
+        m_spec->pbr_enabled = new_grounds.is_physically_based;
+        auto layers = new_grounds.pages.begin();
+        for (OTCPage& page : m_spec->pages) { page.layers = *layers++; }
+    };
+    set_spec(grounds);
+    TerrainPbrMaterial* material = static_cast<TerrainPbrMaterial*>(TerrainGlobalOptions::getSingleton().getDefaultMaterialGenerator().get());
+    try
+    {
+        material->Configure(*m_spec, terrainManager->getTerrainFileResourceGroup(), comparison);
+    }
+    catch (std::exception const& e) // Also OGRE's
+    {
+        LOG(fmt::format("[RoR|Terrain] The grounds can't be changed: {}", e.what()));
+        set_spec(old_grounds);
+        return false;
+    }
+
+    this->ConfigureMaterial();
+    page_idx = 0;
+    for (OTCPage& page : m_spec->pages) { this->SetupLayers(page, terrains[page_idx++]); }
+    material->_markChanged(); // The composite map is made with it at once
+    for (Ogre::Terrain* terrain : terrains) { material->requestOptions(terrain); }
+    return true;
+}
+
+void TerrainGeometryManager::SetCompareLine(float line)
+{
+    if (TerrainPbrMaterial* material = this->getPbrMaterial()) { material->SetCompareLine(line); }
+}
+
 void TerrainGeometryManager::UpdateMainLightPosition()
 {
     Light* light = terrainManager->getMainLight();
@@ -601,9 +662,8 @@ void TerrainGeometryManager::configureTerrainDefaults()
     }
     else
     {
-        terrainOptions->setDefaultMaterialGenerator(Ogre::TerrainMaterialGeneratorPtr(m_spec->pbr_enabled
-            ? static_cast<Ogre::TerrainMaterialGeneratorA*>(new TerrainPbrMaterial(*m_spec, terrainManager->getTerrainFileResourceGroup()))
-            : new TerrainUsualMaterial()));
+        terrainOptions->setDefaultMaterialGenerator(Ogre::TerrainMaterialGeneratorPtr(
+            new TerrainPbrMaterial(*m_spec, terrainManager->getTerrainFileResourceGroup())));
     }
     // Configure global
     // LOD range factor (gfx_lod_range): lower pixel error = full terrain detail reaches farther
@@ -639,10 +699,7 @@ void TerrainGeometryManager::configureTerrainDefaults()
         matProfile = static_cast<TerrainMaterialGeneratorA::SM2Profile*>(terrainOptions->getDefaultMaterialGenerator()->getActiveProfile());
         if (matProfile)
         {
-            matProfile->setLightmapEnabled(m_spec->lightmap_enabled && !m_spec->pbr_enabled);
-            matProfile->setLayerNormalMappingEnabled(m_spec->norm_map_enabled);
-            matProfile->setLayerSpecularMappingEnabled(m_spec->spec_map_enabled && !m_spec->pbr_enabled);
-            matProfile->setLayerParallaxMappingEnabled(m_spec->parallax_enabled);
+            this->ConfigureMaterial();
          // REMOVED from OGRE14   matProfile->setGlobalColourMapEnabled(m_spec->global_colormap_enabled);
          // REMOVED from OGRE14   matProfile->setReceiveDynamicShadowsDepth(m_spec->recv_dyn_shadows_depth);
             matProfile->setReceiveDynamicShadowsPSSM(App::GetGameContext()->GetTerrain()->getRTSSManager()->pssmSetup);
@@ -701,6 +758,16 @@ void TerrainGeometryManager::configureTerrainDefaults()
     {
         this->SetupLayers(*m_spec->pages.begin(), nullptr);
     }
+}
+
+void TerrainGeometryManager::ConfigureMaterial()
+{
+    TerrainMaterialGeneratorA::SM2Profile* profile = static_cast<TerrainMaterialGeneratorA::SM2Profile*>(
+        TerrainGlobalOptions::getSingleton().getDefaultMaterialGenerator()->getActiveProfile());
+    profile->setLightmapEnabled(m_spec->lightmap_enabled && !m_spec->pbr_enabled);
+    profile->setLayerNormalMappingEnabled(m_spec->norm_map_enabled);
+    profile->setLayerSpecularMappingEnabled(m_spec->spec_map_enabled && !m_spec->pbr_enabled);
+    profile->setLayerParallaxMappingEnabled(m_spec->parallax_enabled);
 }
 
 // if terrain is set, we operate on the already loaded terrain

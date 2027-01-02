@@ -263,10 +263,11 @@ Picture Decode(BlockFormat const& format, uint8 const* blocks, uint32 width, uin
     return picture;
 }
 
-void Encode(BlockFormat const& format, Picture const& picture, Bytes& out)
+/// @param encode_block Gets 4x4 RGBA texels and where to write the block
+void Encode(size_t block_size, std::function<void(uint8 const*, uint8*)> const& encode_block, Picture const& picture, Bytes& out)
 {
     const size_t start = out.size();
-    out.resize(start + format.GetSize(picture.width, picture.height));
+    out.resize(start + size_t((picture.width + 3) / 4) * ((picture.height + 3) / 4) * block_size);
     const uint32 blocks_per_row = (picture.width + 3) / 4;
     Parallelize((picture.height + 3) / 4, [&](uint32 first_row, uint32 end_row)
     {
@@ -280,10 +281,26 @@ void Encode(BlockFormat const& format, Picture const& picture, Bytes& out)
                     std::memcpy(texels + i * 4, picture.At(
                         std::min(column * 4 + i % 4, picture.width - 1), std::min(row * 4 + i / 4, picture.height - 1)), 4);
                 }
-                EncodeBlock(format, texels, &out[start + (size_t(row) * blocks_per_row + column) * format.size]);
+                encode_block(texels, &out[start + (size_t(row) * blocks_per_row + column) * block_size]);
             }
         }
     });
+}
+
+void Encode(BlockFormat const& format, Picture const& picture, Bytes& out)
+{
+    Encode(format.size, [&format](uint8 const* rgba, uint8* block) { EncodeBlock(format, rgba, block); }, picture, out);
+}
+
+void EncodeNormalBlock(uint8 const* rgba, uint8* block)
+{
+    uint8 normals[16 * 2];
+    for (int i = 0; i < 16; i++)
+    {
+        normals[i * 2] = rgba[i * 4];
+        normals[i * 2 + 1] = rgba[i * 4 + 1];
+    }
+    stb_compress_bc5_block(block, normals);
 }
 
 /// Every new texel is the average of the area it covers
@@ -450,6 +467,48 @@ bool DecompressDxt(Image const& src, Image& dst)
     const Picture picture = Decode(format, src.getData(), src.getWidth(), src.getHeight());
     dst.create(PF_BYTE_RGBA, picture.width, picture.height);
     std::memcpy(dst.getData(), picture.rgba.data(), picture.rgba.size());
+    return true;
+}
+
+bool CompressPicture(Image const& src, uint32 width, uint32 height, PixelFormat format, Image& dst)
+{
+    Image rgba;
+    if (!DecompressDxt(src, rgba))
+    {
+        if (PixelUtil::isCompressed(src.getFormat()))
+            return false;
+
+        rgba.create(PF_BYTE_RGBA, src.getWidth(), src.getHeight());
+        PixelUtil::bulkPixelConversion(src.getPixelBox(), rgba.getPixelBox());
+    }
+    if (rgba.getWidth() < width || rgba.getHeight() < height) // `Resize()` would show the texels as squares
+    {
+        Image larger(PF_BYTE_RGBA, std::max(width, rgba.getWidth()), std::max(height, rgba.getHeight()));
+        Image::scale(rgba.getPixelBox(), larger.getPixelBox(), Image::FILTER_BILINEAR);
+        rgba = larger;
+    }
+
+    Picture picture(rgba.getWidth(), rgba.getHeight());
+    std::memcpy(picture.rgba.data(), rgba.getData(), picture.rgba.size());
+    for (size_t i = 3; i < picture.rgba.size(); i += 4) { picture.rgba[i] = 255; } // Gloss or height, DXT1 would cut holes there
+    if (picture.width != width || picture.height != height) { picture = Resize(picture, width, height, /*is_cutout:*/false); }
+
+    const uint32 num_mipmaps = Bitwise::mostSignificantBitSet(std::min(width, height)) - 2;
+    const BlockFormat dxt1('1');
+    Bytes blocks;
+    for (uint32 mipmap = 0; mipmap <= num_mipmaps; mipmap++)
+    {
+        if (mipmap > 0) { picture = Resize(picture, picture.width / 2, picture.height / 2, /*is_cutout:*/false); }
+        if (format == PF_BC5_UNORM)
+            Encode(16, EncodeNormalBlock, picture, blocks);
+        else
+            Encode(dxt1, picture, blocks);
+    }
+    dst.create(format, width, height, 1, 1, num_mipmaps);
+    if (dst.getSize() != blocks.size())
+        return false;
+
+    std::memcpy(dst.getData(), blocks.data(), blocks.size());
     return true;
 }
 

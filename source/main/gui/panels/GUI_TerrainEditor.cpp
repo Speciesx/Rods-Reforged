@@ -31,6 +31,7 @@
 #include "Terrain.h"
 #include "TerrainEditor.h"
 #include "TerrainGeometryManager.h"
+#include "TerrainGroundConverter.h"
 #include "TerrainLandscaper.h"
 #include "TerrainObjectManager.h"
 #include "TerrainObjectPlacer.h"
@@ -245,6 +246,7 @@ void TerrainEditorPanel::Draw()
     {
     case TerrainEditorMode::SHAPE:   this->DrawShapeWindow(); break;
     case TerrainEditorMode::LANDSCAPE: this->DrawLandscapeWindow(); this->DrawLandscapeArea(); break;
+    case TerrainEditorMode::GROUNDS: this->DrawGroundConverter(); break;
     case TerrainEditorMode::RIVER:   this->DrawRiverWindow(); this->DrawRiverSection(); break;
     case TerrainEditorMode::LAKE:    this->DrawLakeWindow(); this->DrawLakeCut(); break;
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
@@ -273,6 +275,8 @@ void TerrainEditorPanel::Draw()
     case Dialog::SAVE_AS: this->DrawSaveDialog(); break;
     case Dialog::WATER:   this->DrawWaterDialog(); break;
     case Dialog::EXPORT:  this->DrawExportDialog(); break;
+    case Dialog::GROUND_PICTURE:
+    case Dialog::GROUND_APPLY: this->DrawGroundWarnings(); break;
     default:              break;
     }
     m_map_selector.Draw();
@@ -366,7 +370,7 @@ void TerrainEditorPanel::DrawToolbar()
         editor->SetMode(TerrainEditorMode::LAKE);
         editor->GetRiverBuilder().ChooseLayers();
     }
-    if (Toggle(_LC("TerrainEditor", "Paint"), mode == TerrainEditorMode::PAINT, size))
+    if (Toggle(_LC("TerrainEditor", "Paint"), mode == TerrainEditorMode::PAINT || mode == TerrainEditorMode::GROUNDS, size))
         editor->SetMode(TerrainEditorMode::PAINT);
     if (Toggle(_LC("TerrainEditor", "Objects"), mode == TerrainEditorMode::OBJECTS, size))
         editor->SetMode(TerrainEditorMode::OBJECTS);
@@ -971,6 +975,10 @@ void TerrainEditorPanel::DrawPaintWindow()
     if (this->BeginToolWindow(_LC("TerrainEditor", "Brush: paint texture"), 1.f, 20.f, /*from_right:*/true))
     {
         const std::vector<std::string> layers = painter.GetLayerNames();
+        if (GetEditor()->GetGroundConverter().CanConvert() && Toggle(_LC("TerrainEditor", "Change the grounds to PBR ..."), true, ImVec2(-1.f, 0.f)))
+        {
+            GetEditor()->SetMode(TerrainEditorMode::GROUNDS);
+        }
         if (layers.size() < 2)
         {
             ImGui::TextWrapped("%s", _LC("TerrainEditor", "This terrain has no texture layers to paint."));
@@ -1040,6 +1048,248 @@ void TerrainEditorPanel::DrawPaintWindow()
             painter.picking = !painter.picking;
     }
     this->EndWindow();
+}
+
+static void BeginWarning(const char* id, float height)
+{
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.29f, 0.23f, 0.05f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.85f, 0.65f, 0.13f, 1.f));
+    ImGui::BeginChild(id, ImVec2(0.f, height), true, ImGuiWindowFlags_NoScrollbar);
+}
+
+static void EndWarning()
+{
+    ImGui::EndChild();
+    ImGui::PopStyleColor(2);
+}
+
+void TerrainEditorPanel::DrawGroundConverter()
+{
+    TerrainEditor* editor = GetEditor();
+    TerrainGroundConverter& converter = editor->GetGroundConverter();
+    if (!converter.Open())
+    {
+        editor->SetMode(TerrainEditorMode::PAINT);
+        return;
+    }
+
+    this->DrawGroundLine();
+    const float em = ImGui::GetFontSize();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Change the grounds to PBR"), 1.f, 36.f, /*from_right:*/true))
+    {
+        std::vector<TerrainGroundConverter::Row> const rows = converter.GetRows(); // A copy, they may change below
+        ImGui::TextDisabled(_LC("TerrainEditor", "This map has %d grounds without PBR. The suggestions go by their names."), static_cast<int>(rows.size()));
+        const float swatch = em * 3.f;
+        auto draw_swatch = [this, swatch](std::string const& texture_name)
+        {
+            const ImVec2 min = ImGui::GetCursorScreenPos(), max(min.x + swatch, min.y + swatch);
+            if (Ogre::TexturePtr texture = m_thumbnails.GetSwatch(texture_name))
+                ImGui::GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(texture->getHandle()), min, max);
+            ImGui::GetWindowDrawList()->AddRect(min, max, IM_COL32(120, 120, 120, 255));
+            ImGui::Dummy(ImVec2(swatch, swatch));
+        };
+        const float left = ImGui::GetCursorPosX();
+        for (int i = 0; i < static_cast<int>(rows.size()); i++)
+        {
+            TerrainGroundConverter::Row const& row = rows[i];
+            ImGui::PushID(i);
+            draw_swatch(row.texture);
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            ImGui::TextUnformatted(LayerName(row.texture).c_str());
+            ImGui::TextDisabled(_LC("TerrainEditor", "%.0f %% of the map"), row.share * 100.f);
+            ImGui::EndGroup();
+            ImGui::SameLine(left + em * 15.5f);
+            ImGui::BeginGroup();
+            ImGui::Dummy(ImVec2(0.f, em * 0.8f));
+            ImGui::TextDisabled("->");
+            ImGui::EndGroup();
+            ImGui::SameLine(left + em * 17.f);
+            const std::string new_texture = row.ground.empty() ? row.texture : fmt::format("pbr_{}.dds", row.ground);
+            draw_swatch(new_texture);
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            ImGui::PushItemWidth(-1.f);
+            const std::string keep = _LC("TerrainEditor", "Keep the old texture");
+            if (ImGui::BeginCombo("##ground", row.ground.empty() ? keep.c_str() : row.ground.c_str()))
+            {
+                if (ImGui::Selectable(keep.c_str(), row.ground.empty())) { converter.SetGround(i, ""); }
+                for (GameGround const& ground : GetGameGrounds())
+                {
+                    if (ImGui::Selectable(ground.name.c_str(), ground.name == row.ground) && ground.name != row.ground)
+                    {
+                        if (row.is_picture && row.ground.empty())
+                        {
+                            m_picture_row = i;
+                            m_picture_ground = ground.name;
+                            m_dialog = Dialog::GROUND_PICTURE;
+                        }
+                        else
+                        {
+                            converter.SetGround(i, ground.name);
+                        }
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopItemWidth();
+            if (row.is_picture && row.ground.empty())
+                ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "One big picture, better keep it"));
+            else if (converter.IsShared(i))
+                ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "! Used twice, the edge vanishes"));
+            else if (row.sinking == TerrainGroundConverter::Sinking::ALWAYS)
+                ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "! Wheels sink in deeper"));
+            else if (row.sinking == TerrainGroundConverter::Sinking::IF_WET)
+                ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "! Wheels sink in when it's wet"));
+            else if (row.ground.empty())
+                ImGui::TextDisabled("%s", _LC("TerrainEditor", "gets a plain surface"));
+            ImGui::EndGroup();
+            ImGui::Separator();
+            ImGui::PopID();
+        }
+
+        BeginWarning("##notes", em * 6.6f);
+        ImGui::TextColored(COLOR_SELECTION, "%s", _LC("TerrainEditor", "Please note"));
+        ImGui::BulletText("%s", _LC("TerrainEditor", "The colours and the mood of the map change"));
+        ImGui::BulletText("%s", _LC("TerrainEditor", "Only Rods Reforged shows PBR grounds"));
+        ImGui::BulletText("%s", _LC("TerrainEditor", "An installed map stays as it is, saving makes a project"));
+        EndWarning();
+        ImGui::TextDisabled("%s", _LC("TerrainEditor", "How the grounds blend into each other stays as it was painted."));
+
+        const ImVec2 third(ColumnWidth(3), 0.f);
+        if (ImGui::Button(_LC("TerrainEditor", "Reset suggestions"), third))
+            converter.UseSuggestions();
+        ImGui::SameLine();
+        const bool is_cancelled = ImGui::Button(_LC("TerrainEditor", "Cancel"), third);
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Change ..."), true, third))
+            m_dialog = Dialog::GROUND_APPLY;
+        if (is_cancelled)
+            editor->SetMode(TerrainEditorMode::PAINT);
+    }
+    this->EndWindow();
+
+    if (m_dialog == Dialog::GROUND_APPLY && !App::sim_editor_pbr_warning->getBool())
+    {
+        m_dialog = Dialog::NONE;
+        if (converter.Apply()) { editor->SetMode(TerrainEditorMode::PAINT); }
+    }
+}
+
+void TerrainEditorPanel::DrawGroundWarnings()
+{
+    TerrainEditor* editor = GetEditor();
+    TerrainGroundConverter& converter = editor->GetGroundConverter();
+    const float em = ImGui::GetFontSize();
+    std::vector<TerrainGroundConverter::Row> const& rows = converter.GetRows();
+    if (!converter.IsOpen() || (m_dialog == Dialog::GROUND_PICTURE && m_picture_row >= static_cast<int>(rows.size())))
+    {
+        m_dialog = Dialog::NONE;
+        return;
+    }
+
+    if (m_dialog == Dialog::GROUND_PICTURE)
+    {
+        const bool open = this->BeginDialog(_LC("TerrainEditor", "! This ground is one big picture"), 44.f);
+        const float width = ColumnWidth(2), height = width * 0.6f;
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        ImDrawList* drawlist = ImGui::GetWindowDrawList();
+        if (Ogre::TexturePtr picture = m_thumbnails.GetSwatch(rows[m_picture_row].texture))
+            drawlist->AddImage(reinterpret_cast<ImTextureID>(picture->getHandle()), start, ImVec2(start.x + width, start.y + height));
+        if (Ogre::TexturePtr ground = m_thumbnails.GetSwatch(fmt::format("pbr_{}.dds", m_picture_ground)))
+        {
+            const float tile = height / 3.f, x = start.x + width + ImGui::GetStyle().ItemSpacing.x;
+            drawlist->PushClipRect(ImVec2(x, start.y), ImVec2(x + width, start.y + height), true);
+            for (int i = 0; i < 18; i++)
+            {
+                const ImVec2 min(x + (i % 6) * tile, start.y + (i / 6) * tile);
+                drawlist->AddImage(reinterpret_cast<ImTextureID>(ground->getHandle()), min, ImVec2(min.x + tile, min.y + tile));
+            }
+            drawlist->PopClipRect();
+        }
+        ImGui::Dummy(ImVec2(width, height));
+        ImGui::Columns(2, nullptr, false);
+        ImGui::TextWrapped("%s", _LC("TerrainEditor", "Now: roads, fields and woods may be painted into it"));
+        ImGui::NextColumn();
+        ImGui::TextWrapped("%s", _LC("TerrainEditor", "Replaced: all of that is gone"));
+        ImGui::Columns(1);
+        BeginWarning("##keep", em * 3.f);
+        ImGui::TextColored(COLOR_SELECTION, "%s", _LC("TerrainEditor", "Better keep the old picture. It can be painted over with PBR grounds later."));
+        EndWarning();
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        const bool is_replaced = ImGui::Button(_LC("TerrainEditor", "Replace it anyway"), half);
+        ImGui::SameLine();
+        const bool is_kept = Toggle(_LC("TerrainEditor", "Keep the old picture"), true, half);
+        this->EndWindow();
+        if (is_replaced || is_kept || !open) { m_dialog = Dialog::NONE; }
+        if (is_replaced) { converter.SetGround(m_picture_row, m_picture_ground); }
+        return;
+    }
+
+    const bool open = this->BeginDialog(_LC("TerrainEditor", "! Change the grounds?"), 32.f);
+    const int num_kept = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](TerrainGroundConverter::Row const& row) { return row.ground.empty(); }));
+    ImGui::Text(_LC("TerrainEditor", "%d textures are replaced, %d stay."), static_cast<int>(rows.size()) - num_kept, num_kept);
+    std::vector<std::string> notes = { _LC("TerrainEditor", "The map looks different afterwards") };
+    for (int i = 0; i < static_cast<int>(rows.size()); i++)
+    {
+        if (rows[i].sinking == TerrainGroundConverter::Sinking::ALWAYS)
+            notes.push_back(fmt::format("{}: {}", rows[i].ground, std::string(_LC("TerrainEditor", "vehicles sink in deeper there"))));
+        else if (rows[i].sinking == TerrainGroundConverter::Sinking::IF_WET)
+            notes.push_back(fmt::format("{}: {}", rows[i].ground, std::string(_LC("TerrainEditor", "vehicles sink in there when it's wet"))));
+        if (rows[i].is_picture && !rows[i].ground.empty())
+            notes.push_back(fmt::format("{}: {}", LayerName(rows[i].texture), std::string(_LC("TerrainEditor", "what is painted on it gets lost"))));
+    }
+    notes.push_back(_LC("TerrainEditor", "Only Rods Reforged shows the new grounds"));
+    std::sort(notes.begin() + 1, notes.end() - 1);
+    notes.erase(std::unique(notes.begin(), notes.end()), notes.end());
+    BeginWarning("##changes", ImGui::GetTextLineHeightWithSpacing() * notes.size() + em * 1.2f);
+    for (std::string const& note : notes) { ImGui::BulletText("%s", note.c_str()); }
+    EndWarning();
+    ImGui::TextWrapped("%s", _LC("TerrainEditor", "It's one undo step. An installed map stays as it is, saving makes a project."));
+    bool is_hidden = !App::sim_editor_pbr_warning->getBool();
+    if (ImGui::Checkbox(_LC("TerrainEditor", "Don't show this again"), &is_hidden)) { App::sim_editor_pbr_warning->setVal(!is_hidden); }
+    const ImVec2 half(ColumnWidth(2), 0.f);
+    const bool is_cancelled = ImGui::Button(_LC("TerrainEditor", "Cancel"), half);
+    ImGui::SameLine();
+    const bool is_applied = Toggle(_LC("TerrainEditor", "Change"), true, half);
+    this->EndWindow();
+    if (is_cancelled || is_applied || !open) { m_dialog = Dialog::NONE; }
+    if (is_applied && converter.Apply()) { editor->SetMode(TerrainEditorMode::PAINT); }
+}
+
+void TerrainEditorPanel::DrawGroundLine()
+{
+    static const float GRAB_DISTANCE = 14.f; // Pixels
+
+    TerrainGroundConverter& converter = GetEditor()->GetGroundConverter();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize, mouse = ImGui::GetIO().MousePos;
+    const float em = ImGui::GetFontSize();
+    const float x = converter.line * screen.x;
+    const bool is_near = std::abs(mouse.x - x) < GRAB_DISTANCE && !ImGui::GetIO().WantCaptureMouse && !this->IsDialogOpen();
+    if (is_near && ImGui::IsMouseClicked(0)) { m_is_line_dragged = true; }
+    if (!ImGui::IsMouseDown(0)) { m_is_line_dragged = false; }
+    if (m_is_line_dragged) { converter.line = Ogre::Math::Clamp(mouse.x / screen.x, 0.02f, 0.98f); }
+
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainGroundLine");
+    const ImU32 white = IM_COL32(255, 255, 255, 255), dark = IM_COL32(20, 20, 20, 225);
+    const ImVec2 handle(x, screen.y * 0.55f);
+    const float radius = (is_near || m_is_line_dragged) ? em * 1.3f : em * 1.1f;
+    drawlist->AddLine(ImVec2(x, 0.f), ImVec2(x, screen.y), white, 3.f);
+    drawlist->AddCircleFilled(handle, radius, white, 32);
+    for (float side : { -1.f, 1.f })
+    {
+        drawlist->AddTriangleFilled(ImVec2(handle.x + side * em * 0.75f, handle.y), ImVec2(handle.x + side * em * 0.2f, handle.y - em * 0.4f),
+            ImVec2(handle.x + side * em * 0.2f, handle.y + em * 0.4f), dark);
+    }
+    auto draw_label = [&](std::string const& text, bool is_left)
+    {
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        const ImVec2 min(is_left ? x - size.x - em * 2.f : x + em, screen.y - em * 7.f);
+        drawlist->AddRectFilled(min, ImVec2(min.x + size.x + em, min.y + size.y + em * 0.8f), dark);
+        drawlist->AddText(ImVec2(min.x + em * 0.5f, min.y + em * 0.4f), white, text.c_str());
+    };
+    draw_label(_LC("TerrainEditor", "Before"), true);
+    draw_label(_LC("TerrainEditor", "With PBR grounds"), false);
 }
 
 /// A preview with its name below; returns true when clicked
@@ -2798,6 +3048,9 @@ void TerrainEditorPanel::DrawHintBar()
             Hint(_LC("TerrainEditor", "Middle mouse"), _LC("TerrainEditor", "close or deselect lake"));
         }
         break;
+    case TerrainEditorMode::GROUNDS:
+        Hint(_LC("TerrainEditor", "Drag the line"), _LC("TerrainEditor", "compare before and after"), true);
+        break;
     case TerrainEditorMode::PAINT:
         Hint(lmb.c_str(), _LC("TerrainEditor", "paint"), true);
         Hint("Shift", _LC("TerrainEditor", "erase"));
@@ -3155,7 +3408,7 @@ void TerrainEditorPanel::DrawCursorOutline()
         || (mode == TerrainEditorMode::VEHICLES && !editor->GetPlacer().vehicle_name.empty())
         || (mode == TerrainEditorMode::RAILS && editor->GetPlacer().IsRailInHand()))
         return;
-    if (mode == TerrainEditorMode::LANDSCAPE && editor->GetLandscaper().is_whole_map)
+    if ((mode == TerrainEditorMode::LANDSCAPE && editor->GetLandscaper().is_whole_map) || mode == TerrainEditorMode::GROUNDS)
         return;
     if ((mode == TerrainEditorMode::ROADS || mode == TerrainEditorMode::RAILWAY) && editor->GetRoadBuilder().IsMouseOnRoad())
         return;

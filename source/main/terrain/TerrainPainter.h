@@ -75,6 +75,7 @@ public:
     typedef std::pair<Ogre::Terrain*, int> MapKey; //!< Page and layer (1 and up)
     std::set<MapKey> const& GetUnsavedMaps() const { return m_unsaved; }
     void MarkSaved() { m_unsaved.clear(); }
+    void MarkGroundsUnsaved(); //!< The layers of the map were changed
 
     struct Pixel { int index; float value; }; //!< Of a blend map, row by row
     typedef std::map<MapKey, std::vector<Pixel>> Changes;
@@ -93,7 +94,6 @@ private:
 
     bool InsertGround(OTCLayer const& ground); //!< Above the others
     void RemoveLastGround();
-    void MarkGroundsUnsaved();
     void ApplyBrush(Ogre::Vector3 const& center, bool invert, float dt);
     void PickLayer(Ogre::Vector3 const& position);
     void WriteMaps(std::vector<MapEdit> const& edits, std::vector<float> MapEdit::* values);

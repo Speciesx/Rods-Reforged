@@ -261,6 +261,7 @@ set(SOURCE_FILES
         terrain/SurveyMapEntity.h
         terrain/TerrainEditor.{h,cpp}
         terrain/TerrainHeightBlocks.{h,cpp}
+        terrain/TerrainGroundConverter.{h,cpp}
         terrain/TerrainHeightWriter.{h,cpp}
         terrain/GroundDeformation.{h,cpp}
         terrain/TerrainSculptor.{h,cpp}

@@ -123,6 +123,7 @@ public:
     void                    SetWater(bool has_water, float height); //!< Adds, removes or moves the water; it may still be switched off in the settings
     bool                    AddGround(OTCLayer const& layer); //!< See `TerrainGeometryManager::AddGround()`
     void                    RemoveLastGround();
+    bool                    SetGrounds(TerrainGrounds const& grounds, TerrainGrounds const* before = nullptr); //!< See `TerrainGeometryManager::SetGrounds()`
     float                   getGravity() const            { return m_cur_gravity; }
     Ogre::Vector3           GetNormalAt(float x, float y, float z);
     /// Vehicles leave tracks (`sim_ground_deformation`). If switched off, those below vehicles stay until they have left.

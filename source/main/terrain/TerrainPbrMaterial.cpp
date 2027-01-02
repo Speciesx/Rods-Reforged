@@ -31,6 +31,7 @@
 #include "Terrain.h"
 
 #include <Ogre.h>
+#include <OgreBitwise.h>
 #include <RTShaderSystem/OgreRTShaderSystem.h>
 #include <RTShaderSystem/OgreShaderFFPRenderState.h>
 #include <RTShaderSystem/OgreShaderFunction.h>
@@ -207,12 +208,41 @@ public:
         {
             m_uv_multipliers.push_back(ps_program->resolveParameter(GCT_FLOAT4, "uvMul"));
         }
+        const bool is_comparing = m_material->IsComparing();
+        ParameterPtr side;
+        m_uv_multipliers_before.clear();
+        if (is_comparing)
+        {
+            for (size_t i = 0; i < m_uv_multipliers.size(); i++)
+            {
+                m_uv_multipliers_before.push_back(ps_program->resolveParameter(GCT_FLOAT4, "uvMulBefore"));
+            }
+            m_compare_line = ps_program->resolveParameter(GCT_FLOAT1, "compareLine");
+            side = ps_main->resolveLocalParameter(GCT_FLOAT1, "compareSide");
+            stage.callFunction("RoR_TerrainSide", { In(view_position), In(m_compare_line), Out(side) });
+        }
         for (int layer = num_layers - 1; layer >= 0; layer--)
         {
+            const int slice = m_material->GetSlice(m_terrain->getLayerTextureName(static_cast<uint8>(layer), 0));
+            const float variation = m_material->HasVariation(slice) ? 1.f : 0.f;
+            const Operand uv_multiplier = In(m_uv_multipliers[layer / 4]).mask(CHANNELS[layer % 4]);
+            ParameterPtr ground;
+            if (is_comparing)
+            {
+                const int slice_before = m_material->GetSlice(m_material->GetLayersBefore(m_terrain)[layer].diffusespecular_filename);
+                ground = ps_main->resolveLocalParameter(GCT_FLOAT3, "ground" + std::to_string(layer));
+                ground->setHighP(true);
+                stage.callFunction("RoR_TerrainPick", { In(side), In(m_uv_multipliers_before[layer / 4]).mask(CHANNELS[layer % 4]),
+                    In(static_cast<float>(slice_before)), In(m_material->HasVariation(slice_before) ? 1.f : 0.f),
+                    uv_multiplier, In(static_cast<float>(slice)), In(variation), Out(ground) });
+            }
+
             // Each layer covers those below it, the first one is everywhere
             const Operand coverage = (layer == 0) ? In(1.f) : In(weights[(layer - 1) / 4]).mask(CHANNELS[(layer - 1) % 4]);
             stage.callFunction("RoR_TerrainLayer", { In(colour_array), In(normal_array), In(orm_array), In(uv),
-                In(m_uv_multipliers[layer / 4]).mask(CHANNELS[layer % 4]), In(static_cast<float>(m_material->GetSlice(m_terrain, layer))),
+                ground ? In(ground).mask(Operand::OPM_X) : uv_multiplier,
+                ground ? In(ground).mask(Operand::OPM_Y) : In(static_cast<float>(slice)),
+                ground ? In(ground).mask(Operand::OPM_Z) : In(variation),
                 coverage, InOut(rest), InOut(colour), InOut(layer_normal), InOut(orm) });
         }
 
@@ -289,6 +319,7 @@ public:
         {
             m_ground.Update(renderable);
         }
+        if (m_compare_line) { m_compare_line->setGpuParameter(m_material->GetCompareLine()); }
         TerrainPtr const& terrain = App::GetGameContext()->GetTerrain();
         if (!m_has_sky || terrain == nullptr || terrain->getSkyXManager() == nullptr)
             return;
@@ -321,6 +352,16 @@ public:
                 multipliers[channel] = m_terrain->getLayerUVMultiplier(static_cast<uint8>(i * 4 + channel));
             }
             m_uv_multipliers[i]->setGpuParameter(multipliers);
+        }
+        for (size_t i = 0; i < m_uv_multipliers_before.size(); i++)
+        {
+            std::vector<OTCLayer> const& layers = m_material->GetLayersBefore(m_terrain);
+            Vector4 multipliers = Vector4::ZERO;
+            for (size_t channel = 0; channel < 4 && i * 4 + channel < layers.size(); channel++)
+            {
+                multipliers[channel] = m_terrain->getWorldSize() / layers[i * 4 + channel].world_size;
+            }
+            m_uv_multipliers_before[i]->setGpuParameter(multipliers);
         }
     }
 
@@ -372,6 +413,8 @@ private:
     UniformParameterPtr              m_vs_snow_height, m_vs_shelter_area, m_vs_ground_water; //!< For the vertex shader
     UniformParameterPtr              m_vs_grid, m_vs_tracks_area; //!< The same, see RoRLib_SnowHeight.glsl
     std::vector<UniformParameterPtr> m_uv_multipliers; //!< Repetitions per terrain page, 4 layers each
+    std::vector<UniformParameterPtr> m_uv_multipliers_before; //!< Only for a comparison
+    UniformParameterPtr              m_compare_line; //!< Same here
 };
 
 class TerrainPbrSurfaceFactory: public SubRenderStateFactory
@@ -400,95 +443,117 @@ static int FindMaxLayers(int num_other_textures)
 
 TerrainPbrMaterial::TerrainPbrMaterial(OTCDocument const& spec, std::string const& resource_group)
 {
-    this->setLightmapEnabled(false);
-    this->setCompositeMapEnabled(false);
     try
     {
-        this->LoadLayers(spec, resource_group);
-        LOG(fmt::format("[RoR|Terrain] Physically based ground with {} textures of each kind", m_layers.size()));
+        this->Configure(spec, resource_group, {});
     }
     catch (std::exception const& e) // Also OGRE's
     {
         LOG(fmt::format("[RoR|Terrain] Physically based ground not possible, using the usual material: {}", e.what()));
+        m_is_enabled = true;
         m_has_failed = true;
+        this->setLightmapEnabled(false);
+        this->setCompositeMapEnabled(false);
     }
 }
 
-void TerrainPbrMaterial::LoadLayers(OTCDocument const& spec, std::string const& resource_group)
+void TerrainPbrMaterial::Configure(OTCDocument const& spec, std::string const& resource_group, Comparison const& before)
 {
-    if (!Root::getSingleton().getRenderSystem()->getCapabilities()->hasCapability(RSC_TEXTURE_2D_ARRAY))
+    std::vector<LayerTextures> layers;
+    if (spec.pbr_enabled)
     {
-        throw std::runtime_error("the render system has no texture arrays");
-    }
-
-    // Maps of the terrain editor use the ground textures of the game
-    App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::TERRAIN_EDITOR);
-
-    for (OTCPage const& page : spec.pages)
-    {
-        if (CountTextures(page.num_layers) > OGRE_MAX_TEXTURE_LAYERS)
+        if (!Root::getSingleton().getRenderSystem()->getCapabilities()->hasCapability(RSC_TEXTURE_2D_ARRAY))
         {
-            throw std::runtime_error(fmt::format("{} layers are too many", page.num_layers));
+            throw std::runtime_error("the render system has no texture arrays");
         }
-        for (OTCLayer const& layer : page.layers) { this->AddLayerTextures(layer); }
+
+        // Maps of the terrain editor use the ground textures of the game
+        App::GetContentManager()->AddResourcePack(ContentManager::ResourcePack::TERRAIN_EDITOR);
+
+        for (OTCPage const& page : spec.pages)
+        {
+            if (CountTextures(page.num_layers) > OGRE_MAX_TEXTURE_LAYERS)
+            {
+                throw std::runtime_error(fmt::format("{} layers are too many", page.num_layers));
+            }
+            for (OTCLayer const& layer : page.layers) { AddLayerTextures(layers, layer); }
+        }
+        if (layers.empty())
+        {
+            throw std::runtime_error("the terrain has no layers");
+        }
+        for (auto const& page : before)
+        {
+            for (OTCLayer const& layer : page.second) { AddLayerTextures(layers, layer); }
+        }
     }
-    if (m_layers.empty())
-    {
-        throw std::runtime_error("the terrain has no layers");
-    }
-    for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++)
-    {
-        this->SetArray(static_cast<TextureKind>(kind), this->LoadArray(static_cast<TextureKind>(kind), resource_group));
-    }
+    if (!(layers == m_layers)) { this->SetLayers(layers, resource_group); }
+
+    m_is_enabled = spec.pbr_enabled;
+    m_has_failed = false;
+    m_before = before;
+    this->setCompositeMapEnabled(!m_is_enabled);
+    this->setLightmapEnabled(spec.lightmap_enabled && !m_is_enabled);
+    if (m_is_enabled) { LOG(fmt::format("[RoR|Terrain] Physically based ground with {} textures of each kind", m_layers.size())); }
 }
 
-bool TerrainPbrMaterial::AddLayerTextures(OTCLayer const& layer)
+bool TerrainPbrMaterial::AddLayerTextures(std::vector<LayerTextures>& layers, OTCLayer const& layer)
 {
     const LayerTextures textures = { { layer.diffusespecular_filename, layer.normalheight_filename, layer.orm_filename } };
-    if (std::any_of(std::begin(textures.files), std::end(textures.files), [](std::string const& file) { return file.empty(); }))
+    if (textures.files[COLOUR].empty())
     {
-        throw std::runtime_error(fmt::format("layer '{}' needs a colour, normal and occlusion/roughness/metal texture", textures.files[COLOUR]));
+        throw std::runtime_error("a layer has no colour texture");
     }
-    const bool is_known = std::any_of(m_layers.begin(), m_layers.end(),
+    const bool is_known = std::any_of(layers.begin(), layers.end(),
         [&textures](LayerTextures const& other) { return other.files[COLOUR] == textures.files[COLOUR]; });
-    if (!is_known) { m_layers.push_back(textures); }
+    if (!is_known) { layers.push_back(textures); }
     return !is_known;
 }
 
 void TerrainPbrMaterial::AddTextures(OTCLayer const& layer, std::string const& resource_group)
 {
-    if (!this->AddLayerTextures(layer))
-        return;
-
-    TexturePtr arrays[TEXTURE_KIND_COUNT];
-    try
-    {
-        for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++)
-        {
-            arrays[kind] = this->LoadArray(static_cast<TextureKind>(kind), resource_group);
-        }
-    }
-    catch (...) // Keep what works
-    {
-        for (TexturePtr const& texture : arrays)
-        {
-            if (texture) { TextureManager::getSingleton().remove(texture); }
-        }
-        m_layers.pop_back();
-        throw;
-    }
-    for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++) { this->SetArray(static_cast<TextureKind>(kind), arrays[kind]); }
+    std::vector<LayerTextures> layers = m_layers;
+    if (AddLayerTextures(layers, layer)) { this->SetLayers(layers, resource_group); }
 }
 
-void TerrainPbrMaterial::SetArray(TextureKind kind, TexturePtr const& texture)
+TerrainPbrMaterial::TextureArrays TerrainPbrMaterial::LoadArrays(std::vector<LayerTextures> const& layers, std::string const& resource_group)
 {
-    if (m_arrays[kind] && TextureManager::getSingletonPtr()) { TextureManager::getSingleton().remove(m_arrays[kind]); }
-    m_arrays[kind] = texture;
+    TextureArrays arrays;
+    if (layers.empty())
+        return arrays;
+
+    try
+    {
+        for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++) { arrays[kind] = LoadArray(layers, static_cast<TextureKind>(kind), resource_group); }
+    }
+    catch (...)
+    {
+        RemoveArrays(arrays);
+        throw;
+    }
+    return arrays;
+}
+
+void TerrainPbrMaterial::RemoveArrays(TextureArrays& arrays)
+{
+    for (TexturePtr& texture : arrays)
+    {
+        if (texture && TextureManager::getSingletonPtr()) { TextureManager::getSingleton().remove(texture); }
+        texture.reset();
+    }
+}
+
+void TerrainPbrMaterial::SetLayers(std::vector<LayerTextures> const& layers, std::string const& resource_group)
+{
+    TextureArrays arrays = LoadArrays(layers, resource_group); // Else keep what works
+    RemoveArrays(m_arrays);
+    m_arrays = arrays;
+    m_layers = layers;
 }
 
 TerrainPbrMaterial::~TerrainPbrMaterial()
 {
-    for (int kind = 0; kind < TEXTURE_KIND_COUNT; kind++) { this->SetArray(static_cast<TextureKind>(kind), TexturePtr()); }
+    RemoveArrays(m_arrays);
 }
 
 /// The terrain's own textures come first, the others are part of the game
@@ -506,40 +571,106 @@ static void LoadGroundImage(Image& image, std::string const& file, std::string c
     image.load(CompleteDxtTexture(stream, MIP_UNLIMITED), extension);
 }
 
-Ogre::TexturePtr TerrainPbrMaterial::LoadArray(TextureKind kind, std::string const& resource_group) const
+/// For a layer which doesn't have this texture
+static void MakePlainImage(Image& image, TerrainPbrMaterial::TextureKind kind)
 {
-    std::vector<Image> images(m_layers.size());
-    for (size_t i = 0; i < m_layers.size(); i++)
-    {
-        std::string const& file = m_layers[i].files[kind];
-        LoadGroundImage(images[i], file, resource_group);
+    static const ColourValue LEVEL(0.5f, 0.5f, 1.f), ROUGH(1.f, 0.9f, 0.f);
 
-        Image const& first = images[0];
-        const bool is_compressed = PixelUtil::isCompressed(images[i].getFormat());
-        if (is_compressed != PixelUtil::isCompressed(first.getFormat())
-            || (is_compressed && (images[i].getFormat() != first.getFormat() || images[i].getWidth() != first.getWidth()
-                || images[i].getHeight() != first.getHeight() || images[i].getNumMipmaps() != first.getNumMipmaps())))
+    image.create(PF_BYTE_RGBA, 4, 4);
+    image.setTo(kind == TerrainPbrMaterial::NORMAL ? LEVEL : ROUGH);
+}
+
+/// All textures of an array need the same size and format. Those of the game have them; the others are converted.
+static void MatchGroundImages(std::vector<Image>& images, std::vector<std::string> const& files, TerrainPbrMaterial::TextureKind kind)
+{
+    static const uint32 MAX_SIZE = 4096;
+
+    auto is_same = [](Image const& a, Image const& b)
+    {
+        return a.getFormat() == b.getFormat() && a.getWidth() == b.getWidth() && a.getHeight() == b.getHeight() && a.getNumMipmaps() == b.getNumMipmaps();
+    };
+    const bool is_any_compressed = std::any_of(images.begin(), images.end(), [](Image const& image) { return PixelUtil::isCompressed(image.getFormat()); });
+    if (is_any_compressed && std::all_of(images.begin(), images.end(), [&](Image const& image) { return is_same(image, images[0]); }))
+        return;
+
+    uint32 width = 4, height = 4;
+    for (Image const& image : images)
+    {
+        width = std::max(width, image.getWidth());
+        height = std::max(height, image.getHeight());
+    }
+    if (!is_any_compressed)
+    {
+        for (Image& image : images)
         {
-            throw std::runtime_error(fmt::format("'{}' has another size, format or number of mipmaps than '{}'", file, m_layers[0].files[kind]));
+            if (image.getWidth() != width || image.getHeight() != height) { image.resize(static_cast<ushort>(width), static_cast<ushort>(height)); }
         }
-        if (!is_compressed && (images[i].getWidth() != first.getWidth() || images[i].getHeight() != first.getHeight()))
+        return;
+    }
+
+    width = std::min(Bitwise::firstPO2From(width), MAX_SIZE);
+    height = std::min(Bitwise::firstPO2From(height), MAX_SIZE);
+    const PixelFormat format = (kind == TerrainPbrMaterial::NORMAL) ? PF_BC5_UNORM : PF_DXT1;
+    const uint32 num_mipmaps = Bitwise::mostSignificantBitSet(std::min(width, height)) - 2; // Like `CompressPicture()`
+    for (size_t i = 0; i < images.size(); i++)
+    {
+        Image const& image = images[i];
+        if (image.getFormat() == format && image.getWidth() == width && image.getHeight() == height && image.getNumMipmaps() >= num_mipmaps)
+            continue;
+
+        Image converted;
+        if (!CompressPicture(image, width, height, format, converted))
         {
-            images[i].resize(static_cast<ushort>(first.getWidth()), static_cast<ushort>(first.getHeight()));
+            throw std::runtime_error(fmt::format("the format of '{}' doesn't fit to the other textures", files[i]));
+        }
+        images[i] = converted;
+    }
+}
+
+Ogre::TexturePtr TerrainPbrMaterial::LoadArray(std::vector<LayerTextures> const& layers, TextureKind kind, std::string const& resource_group)
+{
+    std::vector<Image> images(layers.size());
+    std::vector<std::string> files;
+    for (size_t i = 0; i < layers.size(); i++)
+    {
+        files.push_back(layers[i].files[kind]);
+        if (files[i].empty())
+        {
+            MakePlainImage(images[i], kind);
+            continue;
+        }
+        try
+        {
+            LoadGroundImage(images[i], files[i], resource_group);
+        }
+        catch (Ogre::Exception const& e)
+        {
+            const bool is_simple = layers[i].files[OCCLUSION_ROUGHNESS_METAL].empty();
+            if (kind != NORMAL || !is_simple)
+                throw;
+            LOG(fmt::format("[RoR|Terrain] Ground without relief, '{}' not loaded: {}", files[i], e.getDescription()));
+            MakePlainImage(images[i], kind);
         }
     }
+    MatchGroundImages(images, files, kind);
 
     // Compressed textures bring their mipmaps along, see `LoadGroundImage()`
     Image const& first = images[0];
     const bool is_compressed = PixelUtil::isCompressed(first.getFormat());
+    uint32 num_mipmaps = 0;
+    if (is_compressed)
+    {
+        num_mipmaps = std::min_element(images.begin(), images.end(), [](Image const& a, Image const& b) { return a.getNumMipmaps() < b.getNumMipmaps(); })->getNumMipmaps();
+    }
     static int counter = 0;
     TexturePtr array = TextureManager::getSingleton().createManual(
         fmt::format("RoR/TerrainPbr/{}", counter++), RGN_DEFAULT, TEX_TYPE_2D_ARRAY,
         first.getWidth(), first.getHeight(), static_cast<uint>(images.size()),
-        is_compressed ? static_cast<int>(first.getNumMipmaps()) : static_cast<int>(MIP_UNLIMITED),
+        is_compressed ? static_cast<int>(num_mipmaps) : static_cast<int>(MIP_UNLIMITED),
         is_compressed ? first.getFormat() : PF_BYTE_RGBA,
         is_compressed ? TU_STATIC_WRITE_ONLY : (TU_STATIC_WRITE_ONLY | TU_AUTOMIPMAP));
 
-    const uint32 num_mipmaps = is_compressed ? std::min(array->getNumMipmaps(), first.getNumMipmaps()) : 0;
+    num_mipmaps = std::min(array->getNumMipmaps(), num_mipmaps);
     for (uint32 mipmap = 0; mipmap <= num_mipmaps; mipmap++)
     {
         HardwarePixelBufferSharedPtr const& buffer = array->getBuffer(0, mipmap);
@@ -551,19 +682,18 @@ Ogre::TexturePtr TerrainPbrMaterial::LoadArray(TextureKind kind, std::string con
     return array;
 }
 
-int TerrainPbrMaterial::GetSlice(const Ogre::Terrain* terrain, int layer) const
+int TerrainPbrMaterial::GetSlice(std::string const& colour_texture) const
 {
-    std::string const& file = terrain->getLayerTextureName(static_cast<uint8>(layer), 0);
     for (size_t i = 0; i < m_layers.size(); i++)
     {
-        if (m_layers[i].files[COLOUR] == file) { return static_cast<int>(i); }
+        if (m_layers[i].files[COLOUR] == colour_texture) { return static_cast<int>(i); }
     }
     return 0;
 }
 
 Ogre::uint8 TerrainPbrMaterial::getMaxLayers(const Ogre::Terrain* terrain) const
 {
-    return static_cast<Ogre::uint8>(FindMaxLayers(0));
+    return m_is_enabled ? static_cast<Ogre::uint8>(FindMaxLayers(0)) : TerrainMaterialGeneratorA::getMaxLayers(terrain);
 }
 
 int TerrainPbrMaterial::GetMaxEditedLayers()
@@ -574,6 +704,9 @@ int TerrainPbrMaterial::GetMaxEditedLayers()
 void TerrainPbrMaterial::requestOptions(Ogre::Terrain* terrain)
 {
     TerrainMaterialGeneratorA::requestOptions(terrain);
+    if (!m_is_enabled)
+        return;
+
     terrain->_setCompositeMapRequired(false);
     terrain->_setLightMapRequired(false);
 }
@@ -589,11 +722,14 @@ void RoR::KeepGroundBehindObjects(Ogre::Material& material)
     }
 }
 
-Ogre::MaterialPtr TerrainUsualMaterial::generate(const Ogre::Terrain* terrain)
+Ogre::MaterialPtr TerrainPbrMaterial::generateForCompositeMap(const Ogre::Terrain* terrain)
 {
-    MaterialPtr material = TerrainMaterialGeneratorA::generate(terrain);
-    if (material) { KeepGroundBehindObjects(*material); }
-    return material;
+    return m_is_enabled ? MaterialPtr() : TerrainMaterialGeneratorA::generateForCompositeMap(terrain);
+}
+
+void TerrainPbrMaterial::updateParamsForCompositeMap(const Ogre::MaterialPtr& material, const Ogre::Terrain* terrain)
+{
+    if (!m_is_enabled) { TerrainMaterialGeneratorA::updateParamsForCompositeMap(material, terrain); }
 }
 
 Ogre::MaterialPtr TerrainPbrMaterial::GenerateUsualMaterial(const Ogre::Terrain* terrain)
@@ -631,6 +767,12 @@ Ogre::MaterialPtr TerrainPbrMaterial::GenerateUsualMaterial(const Ogre::Terrain*
 
 Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
 {
+    if (!m_is_enabled)
+    {
+        MaterialPtr material = TerrainMaterialGeneratorA::generate(terrain);
+        if (material) { KeepGroundBehindObjects(*material); }
+        return material;
+    }
     if (m_has_failed)
         return this->GenerateUsualMaterial(terrain);
 
@@ -645,6 +787,7 @@ Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
     if (!material) { material = MaterialManager::getSingleton().getByName(terrain->getMaterialName()); }
     if (!material) { material = MaterialManager::getSingleton().create(terrain->getMaterialName(), terrain->_getDerivedResourceGroup()); }
     material->removeAllTechniques();
+    material->setLodLevels({}); // The usual material has one for the distance
 
     PSSMShadowCameraSetup* pssm = static_cast<SM2Profile*>(this->getActiveProfile())->getReceiveDynamicShadowsPSSM();
     const bool has_shadows = pssm && this->getReceiveDynamicShadowsEnabled() && terrain->getSceneManager()->isShadowTechniqueTextureBased();
@@ -697,7 +840,7 @@ Ogre::MaterialPtr TerrainPbrMaterial::generate(const Ogre::Terrain* terrain)
 
 void TerrainPbrMaterial::updateParams(const Ogre::MaterialPtr& material, const Ogre::Terrain* terrain)
 {
-    if (m_has_failed)
+    if (!m_is_enabled || m_has_failed)
     {
         TerrainMaterialGeneratorA::updateParams(material, terrain);
         return;

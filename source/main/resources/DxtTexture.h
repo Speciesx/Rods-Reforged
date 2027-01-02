@@ -40,4 +40,10 @@ Ogre::DataStreamPtr CompleteDxtTexture(Ogre::DataStreamPtr const& stream, Ogre::
 /// @return false if it is no DXT
 bool DecompressDxt(Ogre::Image const& src, Ogre::Image& dst);
 
+/// Scales a picture and compresses it, with mipmaps down to 4x4 texels. An alpha channel is left out.
+/// @param width, height Powers of two, at least 4
+/// @param format PF_DXT1, or PF_BC5_UNORM for a normal map: just red and green
+/// @return false if it can't read the format of `src`
+bool CompressPicture(Ogre::Image const& src, Ogre::uint32 width, Ogre::uint32 height, Ogre::PixelFormat format, Ogre::Image& dst);
+
 } // namespace RoR

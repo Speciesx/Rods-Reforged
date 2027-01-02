@@ -696,6 +696,28 @@ void RoR::Terrain::RemoveLastGround()
     this->addHydraxDepthTechniques();
 }
 
+bool RoR::Terrain::SetGrounds(TerrainGrounds const& grounds, TerrainGrounds const* before)
+{
+    App::GetGameContext()->GetActorManager()->SyncWithSimThread();
+
+    const TerrainGrounds old_grounds = m_geometry_manager->GetGrounds();
+    this->removeHydraxDepthTechniques();
+    bool is_changed = m_geometry_manager->SetGrounds(grounds, before);
+    if (is_changed)
+    {
+        m_geometry_manager->RegenerateMaterials();
+        if (grounds.is_physically_based && !m_geometry_manager->HasPbrMaterial()) // The shader doesn't work
+        {
+            m_geometry_manager->SetGrounds(old_grounds, nullptr);
+            m_geometry_manager->RegenerateMaterials();
+            is_changed = false;
+        }
+    }
+    this->addHydraxDepthTechniques();
+    if (!m_geometry_manager->HasPbrMaterial()) { m_geometry_manager->updateLightMap(); } // Was left out meanwhile
+    return is_changed;
+}
+
 bool RoR::Terrain::isGroundDeformationWanted() const
 {
     // In multiplayer, each player would drive on another ground

@@ -38,6 +38,7 @@
 #include "TerrainEditorTool.h"
 #include "TerrainExporter.h"
 #include "TerrainGeometryManager.h"
+#include "TerrainGroundConverter.h"
 #include "TerrainHeightWriter.h"
 #include "TerrainLandscaper.h"
 #include "TerrainObjectManager.h"
@@ -77,6 +78,7 @@ TerrainEditor::TerrainEditor():
     m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
     m_river_builder = std::make_unique<TerrainRiverBuilder>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_tree_painter);
     m_landscaper = std::make_unique<TerrainLandscaper>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_river_builder);
+    m_ground_converter = std::make_unique<TerrainGroundConverter>(*m_history, *m_brush, *m_painter);
     m_landscaper->undo = [this]
     {
         this->RequestUndo();
@@ -449,6 +451,7 @@ TerrainTool* TerrainEditor::GetActiveTool() const
     {
     case TerrainEditorMode::SHAPE:   return m_sculptor.get();
     case TerrainEditorMode::LANDSCAPE: return m_landscaper.get();
+    case TerrainEditorMode::GROUNDS: return m_ground_converter.get();
     case TerrainEditorMode::RIVER:
     case TerrainEditorMode::LAKE:    return m_river_builder.get();
     case TerrainEditorMode::PAINT:   return m_painter.get();

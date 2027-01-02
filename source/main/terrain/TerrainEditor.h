@@ -39,6 +39,7 @@ namespace RoR {
 class TerrainEditHistory;
 class TerrainGrassPainter;
 class TerrainLandscaper;
+class TerrainGroundConverter;
 class TerrainObjectPlacer;
 class TerrainPainter;
 class TerrainRiverBuilder;
@@ -54,7 +55,7 @@ struct TerrainSelection;
 struct TObjTreeInstance;
 
 /// Rails: single pieces. Railway: laid like a road, with the same tool
-enum class TerrainEditorMode { SELECT, SHAPE, LANDSCAPE, RIVER, LAKE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, GRASS, ROADS, RAILWAY };
+enum class TerrainEditorMode { SELECT, SHAPE, LANDSCAPE, GROUNDS, RIVER, LAKE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, GRASS, ROADS, RAILWAY };
 
 /// For `TerrainEditor::CreateFlatMap()`
 struct NewMapRequest
@@ -196,6 +197,7 @@ public:
     TerrainBrush& GetBrush() { return *m_brush; }
     TerrainEditHistory& GetHistory() { return *m_history; }
     TerrainSculptor& GetSculptor() { return *m_sculptor; }
+    TerrainGroundConverter& GetGroundConverter() { return *m_ground_converter; }
     TerrainLandscaper& GetLandscaper() { return *m_landscaper; }
     TerrainPainter& GetPainter() { return *m_painter; }
     TerrainObjectPlacer& GetPlacer() { return *m_placer; }
@@ -263,6 +265,7 @@ private:
     std::unique_ptr<TerrainRoadBuilder>  m_road_builder;
     std::unique_ptr<TerrainRiverBuilder> m_river_builder;
     std::unique_ptr<TerrainLandscaper>   m_landscaper;
+    std::unique_ptr<TerrainGroundConverter> m_ground_converter;
 
     TerrainEditorMode   m_mode = TerrainEditorMode::SHAPE;
     bool                m_is_select_requested = false;

@@ -125,7 +125,36 @@ static bool IsLayerLine(std::string const& line)
     return !text.empty() && text[0] != ';' && text[0] != '/';
 }
 
-/// Grounds added or taken back in the editor are the last ones; the other lines stay as they are
+/// Other textures for a layer; what's behind them stays, like the blend map
+static void SetLayerTextures(std::string& line, OTCLayer const& layer)
+{
+    std::string text = line;
+    Ogre::StringUtil::trim(text);
+    Ogre::StringVector args = Ogre::StringUtil::split(text, ",");
+    for (std::string& arg : args) { Ogre::StringUtil::trim(arg); }
+    args.resize(std::max<size_t>(3, args.size()));
+    const std::string orm_filename = (args.size() > 6) ? args[6] : "";
+    if (std::abs(Ogre::StringConverter::parseReal(args[0]) - layer.world_size) < 0.001f && args[1] == layer.diffusespecular_filename
+        && args[2] == layer.normalheight_filename && orm_filename == layer.orm_filename)
+        return;
+
+    args[0] = fmt::format("{}", layer.world_size);
+    args[1] = layer.diffusespecular_filename;
+    args[2] = layer.normalheight_filename;
+    if (args.size() > 6 || !layer.orm_filename.empty())
+    {
+        if (args.size() < 5) { args.resize(5); }
+        if (args[4].empty()) { args[4] = "R"; }
+        if (args.size() < 6) { args.push_back("1.0"); }
+        args.resize(std::max<size_t>(7, args.size()));
+        args[6] = layer.orm_filename;
+    }
+    line = args[0];
+    for (size_t i = 1; i < args.size(); i++) { line += ", " + args[i]; }
+    line += "\n";
+}
+
+/// Grounds added or taken back in the editor are the last ones
 static void SetLayers(std::vector<std::string>& lines, OTCPage const& page)
 {
     lines.resize(std::max<size_t>(2, lines.size()), "\n"); // The heightmap and the layer count
@@ -136,6 +165,12 @@ static void SetLayers(std::vector<std::string>& lines, OTCPage const& page)
             lines.erase(lines.begin() + i);
         else
             i++;
+    }
+    size_t line = 2;
+    for (OTCLayer const& layer : page.layers)
+    {
+        while (line < lines.size() && !IsLayerLine(lines[line])) { line++; }
+        if (line < lines.size()) { SetLayerTextures(lines[line++], layer); }
     }
     if (num_lines == page.num_layers)
         return;
@@ -291,6 +326,8 @@ bool RoR::WriteTerrainData(std::string const& resource_group, bool write_heights
             }
             WriteFile(page.pageconf_filename, resource_group, page_config.data(), page_config.size());
         }
+
+        if (!painted_maps.empty()) { master_values.push_back({"PhysicallyBasedLayers", spec->pbr_enabled ? "1" : "0"}); } // See `TerrainGroundConverter`
 
         const std::string master_filename = terrain->GetDef()->ogre_ter_conf_filename;
         const std::string master_config = SetConfigValues(ReadTextFile(master_filename, resource_group), master_values);

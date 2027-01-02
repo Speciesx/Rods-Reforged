@@ -164,6 +164,7 @@ namespace RoR
     class  OgreSubsystem;
     struct OTCDocument;
     struct OTCLayer;
+    struct TerrainGrounds;
     struct PlatformUtils;
     class  PointColDetector;
     class  ProceduralManager;
