@@ -303,7 +303,7 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
             }
             else if (entry.clears_vegetation)
             {
-                this->SetClearsVegetation(m_editor_objects.back());
+                this->SetClearsVegetation(m_editor_objects.back(), true);
             }
         }
         catch (...)
@@ -1573,6 +1573,22 @@ bool TerrainObjectManager::AddObjectFootprint(RoadFootprint& footprint, TerrainE
     static const float MARGIN = 0.2f;            // Of the grass
     static const float MAX_TREE_CLEARANCE = 4.f; // The branches must not grow into a house
 
+    // A box around a curved track would reach far beside it
+    const std::vector<TerrainRoadBuilder::Segment> rails = TerrainRoadBuilder::GetKitSegments(object);
+    if (!rails.empty())
+    {
+        bool is_on_ground = false;
+        for (TerrainRoadBuilder::Segment const& rail : rails)
+        {
+            const Vector3 middle = (rail.start + rail.end) * 0.5f;
+            if (middle.y - terrainManager->getHeightAt(middle.x, middle.z) > MAX_HEIGHT)
+                continue;
+            footprint.AddStrip(rail.start, rail.end, rail.half_width, rail.GetTreeClearance());
+            is_on_ground = true;
+        }
+        return is_on_ground;
+    }
+
     if (!object->mesh_box.isFinite())
         return false;
 
@@ -1587,10 +1603,11 @@ bool TerrainObjectManager::AddObjectFootprint(RoadFootprint& footprint, TerrainE
     return true;
 }
 
-void TerrainObjectManager::SetClearsVegetation(TerrainEditorObjectPtr const& object)
+void TerrainObjectManager::SetClearsVegetation(TerrainEditorObjectPtr const& object, bool clears_vegetation)
 {
-    object->clears_vegetation = true;
-    if (!object->mesh_box.isNull()) { m_clearing_objects.push_back(object); }
+    object->clears_vegetation = clears_vegetation;
+    m_clearing_objects.erase(std::remove(m_clearing_objects.begin(), m_clearing_objects.end(), object), m_clearing_objects.end());
+    if (clears_vegetation && !object->mesh_box.isNull()) { m_clearing_objects.push_back(object); }
 }
 
 void TerrainObjectManager::ClearRoads()

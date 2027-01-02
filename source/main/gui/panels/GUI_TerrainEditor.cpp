@@ -2301,6 +2301,17 @@ void TerrainEditorPanel::DrawSelectionSettings()
     if (editor->HasSelection())
     {
         ImGui::TextWrapped("%s: %s", _LC("TerrainEditor", "Selected"), editor->GetSelectionName().c_str());
+        std::vector<TerrainEditorObjectPtr> objects = editor->GetSelectedObjects();
+        objects.erase(std::remove_if(objects.begin(), objects.end(),
+            [](TerrainEditorObjectPtr const& object) { return !TerrainObjectPlacer::CanClearVegetation(object); }), objects.end());
+        if (!objects.empty())
+        {
+            bool clears_vegetation = std::all_of(objects.begin(), objects.end(), [](TerrainEditorObjectPtr const& object) { return object->clears_vegetation; });
+            if (ImGui::Checkbox(_LC("TerrainEditor", "Remove trees and grass there"), &clears_vegetation))
+            {
+                editor->SetSelectionClearsVegetation(clears_vegetation);
+            }
+        }
         TerrainSelection const& group = editor->GetGroup();
         if (!group.road_pieces.empty() || !group.waters.empty())
         {

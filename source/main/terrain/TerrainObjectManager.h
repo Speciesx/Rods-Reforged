@@ -95,7 +95,7 @@ public:
     /// Returns false if the object isn't available (reported)
     bool           RestoreEditorObject(int tobj_cache_id, const std::string& name, const Ogre::Vector3& pos, const Ogre::Vector3& rot,
                        const std::string& instancename, const std::string& type, const std::string& comments, float rendering_distance);
-    void           SetClearsVegetation(TerrainEditorObjectPtr const& object); //!< Grass and trees of the .tobj files aren't shown where it stands
+    void           SetClearsVegetation(TerrainEditorObjectPtr const& object, bool clears_vegetation); //!< Grass and trees of the .tobj files aren't shown where it stands
     /// The base of an object's bounding box, in order around it
     static std::array<Ogre::Vector3, 4> GetGroundCorners(Ogre::AxisAlignedBox const& mesh_box, bool mode_standard, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation);
     /// Of a mesh as an object without rotation, Y is up. Three corners each

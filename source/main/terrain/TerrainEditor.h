@@ -171,6 +171,8 @@ public:
     /// @{
     bool IsSelecting() const; //!< A click selects: with the tool for that, or the one for objects if none is in hand
     bool HasSelection() const;
+    std::vector<TerrainEditorObjectPtr> GetSelectedObjects(); //!< Without trees
+    void SetSelectionClearsVegetation(bool clears_vegetation);
     bool IsGroupSelected() const; //!< They turn only about the Y axis, around their middle
     TerrainSelection const& GetGroup() const { return *m_group; }
     bool CanMoveSelection() const; //!< Roads and water can only be deleted
@@ -238,7 +240,6 @@ private:
     void Select(TerrainSelection const& selection);
     TerrainSelection GetSelection(); //!< Also a single object or tree
     void PruneGroup();         //!< Takes out what isn't on the map anymore
-    std::vector<TerrainEditorObjectPtr> GetSelectedObjects(); //!< Without trees
     void PlaceTrees(bool is_final);
     void HandleRequests();
     void SelectTree(int id);

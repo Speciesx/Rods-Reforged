@@ -62,6 +62,7 @@ public:
         float GetTreeClearance() const { return is_railway ? RAIL_TREE_CLEARANCE : TREE_CLEARANCE; }
     };
     static std::vector<Segment> GetSegments(ProceduralObjectPtr road);
+    static std::vector<Segment> GetKitSegments(TerrainEditorObjectPtr const& object); //!< Of a piece of the rail kit; empty for other objects
 
     /// A point which can be picked with the mouse: the ends of all roads and every point of the current one
     struct Handle
@@ -322,7 +323,6 @@ private:
     };
     std::vector<Turnout> FindTurnouts(ProceduralObjectPtr const& road, Ogre::Vector3 const& place) const; //!< At the nearest straight part: both sides and directions
     void InsertTurnout(ProceduralObjectPtr road, Turnout const& turnout);
-    static std::vector<Segment> GetKitSegments(TerrainEditorObjectPtr const& object); //!< Of a piece of the rail kit; empty for other objects
     static TerrainEditorObjectPtr FindKitPiece(TerrainEditorInput const& input); //!< Under the mouse
     void DeleteKitPiece(TerrainEditorObjectPtr object);
     Handle FindRailwayEnd(Ogre::Vector3 const& position) const;

@@ -79,6 +79,31 @@ struct TerrainObjectPlacer::PlaceCommand: public TerrainEditCommand
     bool                 removal;
 };
 
+struct TerrainObjectPlacer::VegetationCommand: public TerrainEditCommand
+{
+    VegetationCommand(std::string const& name, bool clears): instance_name(name), clears_vegetation(clears) {}
+
+    void Undo() override { this->Apply(!clears_vegetation); }
+    void Redo() override { this->Apply(clears_vegetation); }
+
+    void Apply(bool clears)
+    {
+        // By name: deleting an object and undoing that makes a new one
+        TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+        for (TerrainEditorObjectPtr const& object : objects->GetEditorObjects())
+        {
+            if (object->instance_name == instance_name)
+            {
+                objects->SetClearsVegetation(object, clears);
+                return;
+            }
+        }
+    }
+
+    std::string instance_name;
+    bool        clears_vegetation;
+};
+
 std::vector<std::string> const& TerrainObjectPlacer::GetRailNames()
 {
     static const std::vector<std::string> names = []
@@ -1026,6 +1051,7 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     {
         placement = this->SnapRail(input.cursor);
         m_is_rail_snapped = placement.is_snapped;
+        placement.clears_vegetation = true;
     }
     else if (vehicles)
     {
@@ -1105,6 +1131,7 @@ void TerrainObjectPlacer::PlaceObject(std::string const& odef_name, Vector3 cons
     placement.tobj_cache_id = objects->GetEditorTobjIndex();
     placement.position = position;
     placement.rotation = rotation;
+    placement.clears_vegetation = clear_vegetation || IsRail(odef_name);
     this->PlaceUndoable(placement);
 }
 
@@ -1130,6 +1157,29 @@ void TerrainObjectPlacer::PlaceUndoable(Placement placement)
         m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/false));
     }
     m_history.EndGroup();
+}
+
+void TerrainObjectPlacer::SetClearsVegetation(std::vector<TerrainEditorObjectPtr> const& changed, bool clears_vegetation)
+{
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    m_history.BeginGroup();
+    for (TerrainEditorObjectPtr const& object : changed)
+    {
+        if (!CanClearVegetation(object) || object->clears_vegetation == clears_vegetation)
+            continue;
+
+        objects->EnsureUniqueInstanceName(object);
+        auto command = std::make_unique<VegetationCommand>(object->instance_name, clears_vegetation);
+        command->Redo();
+        m_history.Push(std::move(command));
+        this->ClearTreesUnder(object);
+    }
+    m_history.EndGroup();
+}
+
+bool TerrainObjectPlacer::CanClearVegetation(TerrainEditorObjectPtr const& object)
+{
+    return object->special_object_type == TObjSpecialObject::NONE && object->mesh_box.isFinite();
 }
 
 void TerrainObjectPlacer::ClearTreesUnder(TerrainEditorObjectPtr const& object)
@@ -1200,7 +1250,7 @@ void TerrainObjectPlacer::Place(Placement const& p)
     if (objects->RestoreEditorObject(p.tobj_cache_id, p.odef, p.position, p.rotation, p.instance_name, p.type, p.comments, p.rendering_distance)
         && p.clears_vegetation)
     {
-        objects->SetClearsVegetation(objects->GetEditorObjects().back());
+        objects->SetClearsVegetation(objects->GetEditorObjects().back(), true);
     }
 }
 

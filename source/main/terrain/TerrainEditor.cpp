@@ -1529,6 +1529,12 @@ std::vector<TerrainEditorObjectPtr> TerrainEditor::GetSelectedObjects()
     return objects;
 }
 
+void TerrainEditor::SetSelectionClearsVegetation(bool clears_vegetation)
+{
+    this->CommitTransform();
+    m_placer->SetClearsVegetation(this->GetSelectedObjects(), clears_vegetation);
+}
+
 TerrainSelection TerrainEditor::GetSelection()
 {
     TerrainSelection selection = *m_group;

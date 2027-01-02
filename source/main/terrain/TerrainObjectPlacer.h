@@ -85,6 +85,8 @@ public:
     void RemoveLast();   //!< The piece placed last
     void DeleteNearest(Ogre::Vector3 const& position); //!< A vehicle if placing those, else a static object
     bool IsMapObject(std::string const& name); //!< The .odef comes with the terrain
+    void SetClearsVegetation(std::vector<TerrainEditorObjectPtr> const& changed, bool clears_vegetation); //!< Undoable
+    static bool CanClearVegetation(TerrainEditorObjectPtr const& object); //!< Not vehicles
     static bool IsRail(std::string const& name); //!< Has ends which other pieces snap to
     /// Folder 'editor_content' next to 'editor_projects': own .odef files with meshes, materials and textures, also in subfolders and .zip files. Created and loaded once, at startup; returns the resource group.
     static std::string EnsureContentGroup();
@@ -110,6 +112,7 @@ public:
 
 private:
     struct PlaceCommand;
+    struct VegetationCommand;
 
     struct Placement
     {
