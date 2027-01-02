@@ -537,7 +537,7 @@ Ogre::Vector3 SkyXManager::GetWaterColor()
 
 float SkyXManager::GetWaterBrightness()
 {
-	const float waterNight = std::min(1.f, std::max(0.06f, 0.15f * mNightBrightness));
+	const float waterNight = std::min(1.f, std::max(0.06f, 0.15f * App::gfx_sky_night_brightness->getFloat()));
 	return 1.f + (waterNight - 1.f) * this->GetDarkness();
 }
 
@@ -555,8 +555,7 @@ float SkyXManager::GetNightWeight(float point)
 
 float SkyXManager::GetNightScale(float point) const
 {
-	// Night brightness slider
-	return std::max(0.f, 1.f + (mNightBrightness - 1.f) * GetNightWeight(point));
+	return std::max(0.f, 1.f + (App::gfx_sky_night_brightness->getFloat() - 1.f) * GetNightWeight(point));
 }
 
 void SkyXManager::UpdateSceneLight()
@@ -719,7 +718,6 @@ void SkyXManager::ResetToMapDefaults()
 	mBasicController->setLatitude(d.latitude);
 	mBasicController->setDayOfYear(d.dayOfYear);
 	mBasicController->setAstronomical(d.astronomical);
-	mNightBrightness = 1.f;
 	mRainParticles->SetEnabled(true);
 	mRainParticles->SetSplashesEnabled(true);
 	mRainParticles->SetDensity(1.f);

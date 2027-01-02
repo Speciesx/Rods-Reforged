@@ -816,6 +816,7 @@ extern CVar* gfx_extcam_mode;
 extern CVar* gfx_sky_mode;
 extern CVar* gfx_sky_time_cycle;
 extern CVar* gfx_sky_time_speed;
+extern CVar* gfx_sky_night_brightness; //!< Light without lamps at night: 0 = pitch black, 1 = as the map (Caelum) has it, more = moonlit
 extern CVar* gfx_texture_filter;
 extern CVar* gfx_vegetation_mode;
 extern CVar* gfx_water_mode;

@@ -143,19 +143,19 @@ void SkyControlsPanel::Draw()
         {
             ImGui::TextDisabled("%s", _LC("SkySettings", "(weather only)"));
         }
-        // Night brightness: 100 % = default, 0 % = pitch black night, more = moonlit night
+        // Night brightness: 0 % = default, pitch black without lamps, 100 % = as the map has it, more = moonlit night
         BeginGreyed(skyx_mgr == nullptr);
         {
-            float night_pct = (skyx_mgr != nullptr) ? skyx_mgr->GetNightBrightness() * 100.f : 100.f;
+            float night_pct = App::gfx_sky_night_brightness->getFloat() * 100.f;
             if (ImGui::SliderFloat(_LC("SkySettings", "Night brightness:"), &night_pct, 0.f, 300.f, "%.0f %%") && skyx_mgr != nullptr)
             {
-                skyx_mgr->SetNightBrightness(night_pct / 100.f);
+                App::gfx_sky_night_brightness->setVal(std::max(0.f, night_pct / 100.f));
             }
             ImGui::SameLine();
             ImGui::PushID("night_brightness_reset");
             if (ImGui::Button(_LC("SkySettings", "Reset")) && skyx_mgr != nullptr)
             {
-                skyx_mgr->SetNightBrightness(1.f);
+                App::gfx_sky_night_brightness->setVal(0.f);
             }
             ImGui::PopID();
         }

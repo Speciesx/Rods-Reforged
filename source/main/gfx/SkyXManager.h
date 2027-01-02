@@ -90,7 +90,7 @@ public:
 	void CommitFogDefaults();
 	float GetDarkness(); //!< At this time of day: 0 as long as the sun is up, 1 at night
 	static float GetNightWeight(float point); //!< 0 by day, 1 at night; point = (sun height + 1) / 2
-	float GetNightScale(float point) const;   //!< Night brightness slider, applied at night only
+	float GetNightScale(float point) const;   //!< CVar gfx_sky_night_brightness, scales the sun and the ambient light at night only
 
 	SkyX::SkyX* GetSkyX() { return mSkyX; }
 	SkyX::BasicController* GetBasicController() { return mBasicController; }
@@ -118,11 +118,6 @@ public:
 	bool HasWaterColorOverride() const { return mHasWaterColorOverride; }
 	Ogre::Vector3 GetWaterColor(); //!< At this time of day
 	float GetWaterBrightness();    //!< Water isn't lit by the scene, so it's dimmed at night
-
-	/// Brightness of the night: 1 = default, 0 = pitch black, >1 = brighter (moonlit) night.
-	/// Scales the main light and the scene ambient light while the sun is below the horizon (smooth transition at dusk and dawn).
-	void SetNightBrightness(float value) { mNightBrightness = std::max(0.f, value); }
-	float GetNightBrightness() const { return mNightBrightness; }
 
 	/// The sky as a light source for physically based materials, created with the first one
 	Ogre::Vector3 GetWind() const; //!< Up to 1 for a storm
@@ -244,8 +239,6 @@ protected:
 		Ogre::ColourValue precipColour = Ogre::ColourValue::White;
 		float precipSpeed = 0.85f;
 	} mMapDefaults;
-
-	float mNightBrightness = 1.f;
 
 	bool mHasWaterColorOverride = false;
 	Ogre::Vector3 mWaterColorOverride = Ogre::Vector3::ZERO;
