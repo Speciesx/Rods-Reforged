@@ -16,24 +16,42 @@ It is **fully compatible with Rigs of Rods content**: vehicles, terrains and mod
 
 To create and edit vehicles, see the new vehicle editor **[NodeBeamEditor](https://github.com/Speciesx/NodeBeamEditor)**.
 
+**Contents:** [What's different](#whats-different-from-rigs-of-rods) - [Renderers](#renderers) - [Get and build it](#get-and-build-rods-reforged) - [Files and folders](#files-and-folders) - [Original README](#rigs-of-rods---open-source-soft-body-physics-sandbox)
+
 ### What's different from Rigs of Rods
 
-**Engine and renderers**
+**Engine**
 * OGRE 14.6 instead of OGRE 1.11
-* Direct3D 11, OpenGL 3+ and Vulkan
+* Direct3D 11, OpenGL 3+ and Vulkan instead of Direct3D 9 and the old OpenGL
 * Cg shaders without the Cg plugin: compiled as HLSL on Direct3D, translated to GLSL on OpenGL and Vulkan, so old content keeps working
+* SDL3 for the window, keyboard, mouse, gamepads, steering wheels and force feedback; it replaces OIS
 
 **Terrain editor**
-* Edit terrains in the game: new empty maps, or a copy of an existing one (single player only)
-* Shape the ground with brushes, paint its textures, dig river beds
-* Build roads with bends, junctions, crossings and rings; the ground is fitted to them
-* Lay rails with switches and buffer stops; where they cross a road, a level crossing is built
-* Place objects and vehicles, plant trees and bushes, with previews and undo
-* Save the map as a project, or export it as a ZIP file with everything it needs
+
+Opens from the main menu, single player only, with undo and redo.
+
+* Maps: new ones from 1 to 8 km, or a copy of an existing one. They are saved as a project, or exported as a ZIP file with everything they need
+* Ground: shape it with brushes, or generate hills, mountains, dunes and canyons with erosion, on the whole map or a part of it
+* Textures: paint with 21 physically based grounds; the textures of old maps can be replaced with them
+* Rivers and lakes: rivers flow downhill, join, branch and can end in a delta; lakes have their own water level. Colour, clarity, current and foam can be set
+* Roads: two or four lanes with markings, bends, junctions, crossings and rings; the ground is fitted to them, and bridges and ramps are built where they are needed
+* Railways: laid point by point with transition curves, turnouts which can be switched, bridges and level crossings, or from single pieces
+* Objects and vehicles: with previews and search; they dock to each other and to roads, trains snap to tracks. Several can be selected, moved and turned together
+* Vegetation: brushes for trees, bushes and ten kinds of grass, also as natural forests with clearings and groups of species
+* Own content: models, trees, buildings and grass from the folder `editor_content`, loaded without a restart
+
+**Soft ground, rivers and mud**
+* Wheels and bodies sink into mud, sand and snow; dirt, grass and gravel give way when they are soaked
+* How deep the tracks get depends on the load, the wheel, its speed and slip; blades cut channels and push the earth along
+* Rivers carry boats and vehicles with their current
+* Mud sticks to the wheels, flies off at speed and is washed off in water
+
+Deformation of the ground is for single player only. Deformation and mud can be switched off.
 
 **Sky and weather (SkyX)**
 * SkyX replaces Caelum; maps with Caelum settings are lit and fogged like they were with Caelum
 * New "Weather settings" window: time of day, clouds, fog on any map, precipitation, night brightness
+* Dark nights by default, so headlights and street lights matter
 * 3D rain with splashes and 3D snowflakes, which drift with the wind and stay out of buildings and cabs
 * Rain wets the ground, roads and buildings and fills puddles; under roofs and bridges it stays dry
 * Snow covers the ground, trees, buildings and vehicles, its height is adjustable, and wheels leave tracks in it
@@ -53,34 +71,92 @@ To create and edit vehicles, see the new vehicle editor **[NodeBeamEditor](https
 * Lighting per pixel, also for trees and grass, with up to 32 lights per surface
 * Vehicle lights with a realistic reach
 * Street lights which are only on at night (keyword `lights_at_night` in the `.odef` file)
-* Reworked shadows: stable cascades, quality presets, soft edges; leaves cast shadows, and trees and grass receive them
+* Reworked shadows: stable cascades, quality presets, soft edges; leaves and grass cast shadows, and trees and grass receive them
+* Ambient occlusion with three levels (off by default)
+* Trees sway in the wind, light shines through their leaves, and they change smoothly to simpler shapes in the distance
+* Reversed depth buffer: distant surfaces don't flicker
 * Heat haze behind jet and turboprop engines is back
-* Survey map without streaks, showing the Hydrax water
+* Survey map shows the Hydrax water and the changes made in the terrain editor
 * Level-of-detail range adjustable in the menu
 
-Physically based ground, wet surfaces and 3D snow need Direct3D 11 or OpenGL 3+.
-
 **Performance**
+* Vehicle bodies are deformed on the graphics card (Direct3D 11, OpenGL 4.3), otherwise by the processor with AVX2 where it's available
 * Soft-body beams batched into one draw call per material
 * Trees are drawn with hardware instancing, and their distant shadows are simpler (adjustable)
-* Distant shadows are only drawn in every second frame
-* Static terrain objects are batched
-* One particle system per effect pool instead of one per slot
+* Static objects, roads and railways are batched, distant ones in large blocks
+* Vegetation is prepared on another thread while the scene is rendered
+* Distant shadow cascades take turns instead of being drawn in every frame
+* Only the lights which reach an object are computed
+* The water only draws the scene again while water is seen
 * Wave heights computed on multiple cores, with SSE2
 * Mirrors and video cameras render without shadows, with less detail and on alternating frames
-* SkyX updates only once per frame
+* Separate FPS limit for the main menu
 
 **Dashboards, controls and sound**
-* New ImGui dashboards for cars/trucks, airplanes, boats and trains, with settings per vehicle
+* New ImGui dashboards for cars/trucks, airplanes, boats and trains, with settings per vehicle; minimal views for cars and airplanes
 * Odometer and trip meter; each vehicle keeps its mileage across sessions
+* Adjustable speed limit for trains
+* One set of bindings for all gamepads; controllers can be connected and disconnected during the game
 * Windows stay where they were left
 * New "Trains" spawn category
 * Cabin sounds like the turn signal are muffled outside of the vehicle
 * Engines torn off an aircraft fail, and engines drown in water
-* Script API: individual wheels and differentials, odometer, render statistics
 
-**Fixes**
-* Many crashes, memory leaks and errors in physics, graphics, menus and content loading fixed
+**For modders**
+* Script API: individual wheels and differentials, odometer, speed limit, render statistics
+* `.odef`: `lights_at_night`
+* `.soundscript`: `interior` for cabin sounds
+* `.terrn2`: `Description`, shown and searched in the map selector
+* `ground_models.cfg`: how soft the ground is and how deep wheels dig
+* Trees can have simpler meshes for the distance and normal maps, like objects
+
+Besides that, many crashes, memory leaks and errors in physics, graphics, menus and content loading were fixed.
+
+### Renderers
+
+| Renderer | Status |
+|---|---|
+| Direct3D 11 | Recommended on Windows |
+| OpenGL 3+ | Full range of features, Windows and Linux |
+| Vulkan | Beta. Without physically based ground, wet surfaces, 3D snow, soft ground and ambient occlusion |
+
+### Get and build Rods Reforged
+
+Test builds for Windows and Linux are on the **[releases page](https://github.com/Speciesx/Rods-Reforged/releases)**. The downloads and build guides further below are for the original Rigs of Rods.
+
+To build it from source you need:
+* Visual Studio 2022 on Windows, or GCC 13 on Linux (C++20)
+* CMake and Git
+* The Vulkan SDK, to build OGRE
+* The dependencies of Rods Reforged: [ror-dependencies](https://github.com/Speciesx/ror-dependencies/tree/OGRE-14.6), branch `OGRE-14.6`. Those of Rigs of Rods don't work
+
+Build the dependencies in the `Release` configuration first, then the game:
+
+```
+git clone --recursive -b reforged https://github.com/Speciesx/Rods-Reforged.git
+cd Rods-Reforged
+cmake -S . -B build_x64 -DROR_DEPENDENCY_DIR=<folder with the built dependencies>
+cmake --build build_x64 --config Release
+```
+
+With Conan, the dependencies are built automatically; see the [build workflow](.github/workflows/build-game.yml) for the commands and the packages needed on Linux.
+
+### Files and folders
+
+Rods Reforged uses the same user folder as Rigs of Rods (on Windows `Documents\My Games\Rigs of Rods`), so both share the installed mods and can be used side by side. These folders are its own:
+
+| Folder | Content |
+|---|---|
+| `config-reforged` | Settings and key bindings |
+| `cache-reforged` | Cached files |
+| `editor_projects` | Maps of the terrain editor |
+| `editor_content` | Your own models, trees and grass for the terrain editor |
+
+Settings are not taken over from Rigs of Rods; files can be copied from `config` to `config-reforged`.
+
+### Report a problem
+
+Please report problems with Rods Reforged [here](https://github.com/Speciesx/Rods-Reforged/issues), not to the Rigs of Rods team. Attach `RoR.log` from the folder `logs` and name the renderer. Reports about steering wheels and force feedback are especially welcome, since they have hardly been tested so far.
 
 The rest of this file is the original Rigs of Rods README.
 
