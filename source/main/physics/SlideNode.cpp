@@ -60,14 +60,16 @@ Ogre::Vector3 NearestPointOnLine(const Ogre::Vector3& pt1, const Ogre::Vector3& 
 }
 
 // SLIDE NODES IMPLEMENTATION //////////////////////////////////////////////////
-SlideNode::SlideNode(node_t* slidingNode, RailGroup* slidingRail):
+SlideNode::SlideNode(Actor* actor, node_t* slidingNode):
 
+    m_actor(actor),
     m_sliding_node(slidingNode),
     m_sliding_beam(NULL),
-    m_initial_railgroup(slidingRail),
-    m_cur_railgroup(m_initial_railgroup),
+    m_initial_railgroup(NULL),
+    m_cur_railgroup(NULL),
     m_cur_rail_seg(NULL),
     m_node_forces_ratio(0.0f),
+    m_correction(Ogre::Vector3::ZERO),
 
     m_initial_threshold(0.0f),
     m_cur_threshold(0.0f),
@@ -166,44 +168,50 @@ void SlideNode::UpdatePosition()
     // only do calcs if we have a beam to slide on
     if (!m_sliding_beam || m_sliding_beam->bm_broken)
     {
-        m_ideal_position = m_sliding_node->AbsPosition;
+        m_correction = Ogre::Vector3::ZERO;
         return;
     }
 
     // find which beam to use
-    m_cur_rail_seg = m_cur_rail_seg->CheckCurSlideSegment(m_sliding_node->AbsPosition);
+    const Ogre::Vector3 position = this->GetPositionNextTo(*m_cur_railgroup);
+    m_cur_rail_seg = m_cur_rail_seg->CheckCurSlideSegment(position);
     m_sliding_beam = m_cur_rail_seg->rs_beam;
 
     // Get vector for beam
-    Ogre::Vector3 b = m_sliding_beam->p2->AbsPosition - m_sliding_beam->p1->AbsPosition;
+    Ogre::Vector3 b = m_sliding_beam->p2->RelPosition - m_sliding_beam->p1->RelPosition;
 
     // pre-compute normal
     const Ogre::Real bLen = b.normalise();
 
     // Get dot product along the b beam
-    const Ogre::Real aDotBUnit = (m_sliding_node->AbsPosition - m_sliding_beam->p1->AbsPosition).dotProduct(b);
+    const Ogre::Real aDotBUnit = (position - m_sliding_beam->p1->RelPosition).dotProduct(b);
 
     // constrain Value between the two end points
     const Ogre::Real len = std::max(0.0f, std::min(aDotBUnit, bLen));
-    m_ideal_position = m_sliding_beam->p1->AbsPosition + b * len;
+    m_correction = (m_sliding_beam->p1->RelPosition - position) + b * len;
 
     // calculate(cache) the ratio between the the two end points,
     // if bLen = 0.0f it means the beam is zero length so pick an end point
     m_node_forces_ratio = (bLen > 0.0f) ? len / bLen : 0.0f;
 }
 
-const Ogre::Vector3& SlideNode::GetSlideNodePosition() const
+Ogre::Vector3 SlideNode::GetPositionNextTo(RailGroup const& rail) const
 {
-    return m_sliding_node->AbsPosition;
+    return m_sliding_node->RelPosition + rail.rg_actor->GetPhysicsOffset(*m_actor);
 }
 
 void SlideNode::ResetPositions()
 {
     if (m_cur_railgroup != nullptr)
     {
-        m_cur_rail_seg = m_cur_railgroup->FindClosestSegment(m_sliding_node->AbsPosition);
+        m_cur_rail_seg = m_cur_railgroup->FindClosestSegment(this->GetPositionNextTo(*m_cur_railgroup));
         m_sliding_beam = (m_cur_rail_seg ? m_cur_rail_seg->rs_beam : nullptr);
         this->UpdatePosition();
+    }
+    else // Detached
+    {
+        m_cur_rail_seg = nullptr;
+        m_sliding_beam = nullptr;
     }
 }
 
@@ -228,27 +236,12 @@ Ogre::Real SlideNode::getLenTo(const beam_t* beam, const Ogre::Vector3& point)
     if (!beam)
         return std::numeric_limits<Ogre::Real>::infinity();
 
-    return (NearestPointOnLine(beam->p1->AbsPosition, beam->p2->AbsPosition, point) - point).length();
-}
-
-Ogre::Real SlideNode::getLenTo(const RailGroup* group) const
-{
-    return getLenTo(group, m_sliding_node->AbsPosition);
-}
-
-Ogre::Real SlideNode::getLenTo(const RailSegment* rail) const
-{
-    return getLenTo(rail, m_sliding_node->AbsPosition);
-}
-
-Ogre::Real SlideNode::getLenTo(const beam_t* beam) const
-{
-    return getLenTo(beam, m_sliding_node->AbsPosition);
+    return (NearestPointOnLine(beam->p1->RelPosition, beam->p2->RelPosition, point) - point).length();
 }
 
 Ogre::Vector3 SlideNode::CalcCorrectiveForces()
 {
-    Ogre::Vector3 force = (m_ideal_position - m_sliding_node->AbsPosition);
+    Ogre::Vector3 force = m_correction;
     const Ogre::Real beamLen = std::max(0.0f, force.normalise() - m_cur_threshold);
     const Ogre::Real forceLen = -m_spring_rate * beamLen;
     return (force * forceLen);

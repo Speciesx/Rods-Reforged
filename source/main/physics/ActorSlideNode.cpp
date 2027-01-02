@@ -85,8 +85,9 @@ std::pair<RailGroup*, Ogre::Real> Actor::GetClosestRailOnActor(ActorPtr actor, c
         if (*itGroup == nullptr)
             continue;
 
-        curRail = (*itGroup)->FindClosestSegment(node.GetSlideNodePosition());
-        lenToCurRail = node.getLenTo(curRail);
+        const Ogre::Vector3 position = node.GetPositionNextTo(**itGroup);
+        curRail = (*itGroup)->FindClosestSegment(position);
+        lenToCurRail = SlideNode::getLenTo(curRail, position);
 
         if (lenToCurRail < node.GetAttachmentDistance() && lenToCurRail < closest.second)
         {

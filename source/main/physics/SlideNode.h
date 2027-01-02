@@ -42,6 +42,7 @@ struct RailSegment
     RailSegment(beam_t* beam): rs_prev(nullptr), rs_next(nullptr), rs_beam(beam) {}
 
     /// Check if the slidenode should skip to a neighbour rail segment
+    /// @param point See `SlideNode::GetPositionNextTo()`
     RailSegment* CheckCurSlideSegment(Ogre::Vector3 const& point );
 
     RailSegment*   rs_prev;
@@ -52,11 +53,13 @@ struct RailSegment
 /// A series of RailSegment-s for SlideNode to slide along. Can be closed in a loop.
 struct RailGroup
 {
-    RailGroup(): rg_id(-1) {}
+    RailGroup(Actor* actor): rg_actor(actor), rg_id(-1) {}
 
     /// Search for closest rail segment (the one with closest node in it) in the entire RailGroup
+    /// @param point See `SlideNode::GetPositionNextTo()`
     RailSegment* FindClosestSegment(Ogre::Vector3 const& point );
 
+    Actor*                   rg_actor;    //!< The one it belongs to
     std::vector<RailSegment> rg_segments;
     int                      rg_id; //!< Spawn context - matching separately defined rails with slidenodes.
 };
@@ -64,9 +67,9 @@ struct RailGroup
 class SlideNode
 {
 public:
+    /// @param actor the one with the node
     /// @param sliding_node valid pointer to the node acting as a slide node
-    /// @param rail initial RailGroup to slide on, or NULL.
-    SlideNode(node_t* sliding_node, RailGroup* rail);
+    SlideNode(Actor* actor, node_t* sliding_node);
 
     /// Returns the node index of the slide node
     int GetSlideNodeId();
@@ -111,13 +114,14 @@ private:
     /// Calculate forces between the ideal and actual position of the sliding node.
     Ogre::Vector3 CalcCorrectiveForces();
 
+    Actor*         m_actor;               //!< The one with the node
     node_t*        m_sliding_node;        //!< Pointer to node that is sliding
     beam_t*        m_sliding_beam;        //!< Pointer to current beam sliding on
     RailGroup*     m_initial_railgroup;   //!< Initial Rail group on spawn
     RailGroup*     m_cur_railgroup;       //!< Current Rail group, used for attachments
     RailSegment*   m_cur_rail_seg;        //!< Current rail segment we are sliding on
     float          m_node_forces_ratio;   //!< Ratio of length along the slide beam where the virtual node is "0.0f = p1, 1.0f = p2"
-    Ogre::Vector3  m_ideal_position;      //!< Where the node SHOULD be. (World, m)
+    Ogre::Vector3  m_correction;          //!< From where the node is to where it SHOULD be. (m)
     float          m_initial_threshold;   //!< Distance from beam calculating corrective forces (m)
     float          m_cur_threshold;       //!< Distance away from beam before corrective forces begin to act on the node (m)
     float          m_spring_rate;         //!< Spring rate holding node to rail (N/m)
@@ -129,9 +133,9 @@ private:
 public:
 
     /**
-     * @return The current position of the SlideNode
+     * @return The current position of the SlideNode, relative to the physics origin of the actor with the rail, like `node_t::RelPosition`
      */
-    const Ogre::Vector3& GetSlideNodePosition() const;
+    Ogre::Vector3 GetPositionNextTo(RailGroup const& rail) const;
 
     /**
      * @param toAttach Which rail to attach to, Pass NULL to detach this
@@ -141,7 +145,7 @@ public:
     {
         m_cur_railgroup = toAttach;
         this->ResetPositions();
-        m_cur_threshold = (m_sliding_beam ? getLenTo(m_sliding_beam) : m_initial_threshold);
+        m_cur_threshold = (m_sliding_beam ? getLenTo(m_sliding_beam, this->GetPositionNextTo(*m_cur_railgroup)) : m_initial_threshold);
     }
 
     /**
@@ -165,25 +169,6 @@ public:
      */
     static Ogre::Real getLenTo( const beam_t* beam, const Ogre::Vector3& point );
 
-
-    /**
-     * @param group
-     * @return value is always positive, if group is null return infinity.
-     */
-    Ogre::Real getLenTo( const RailGroup* group ) const;
-
-    /**
-     * @param rail
-     * @return value is always positive, if rail is null return infinity.
-     */
-    Ogre::Real getLenTo( const RailSegment* rail ) const;
-
-    /**
-     *
-     * @param beam
-     * @return value is always positive, if beam is null return infinity
-     */
-    Ogre::Real getLenTo( const beam_t* beam) const;
 };
 
 /// @} // addtogroup Physics

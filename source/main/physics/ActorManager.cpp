@@ -1918,7 +1918,7 @@ void ActorManager::CalcFreeForces()
                 // Calculate beam length
                 node_t* p1 = &freeforce.ffc_base_actor->ar_nodes[freeforce.ffc_base_node];
                 node_t* p2 = &freeforce.ffc_target_actor->ar_nodes[freeforce.ffc_target_node];
-                const Vector3 dis = p1->AbsPosition - p2->AbsPosition;
+                const Vector3 dis = p1->RelPosition - (p2->RelPosition + freeforce.ffc_base_actor->GetPhysicsOffset(*freeforce.ffc_target_actor.GetRef()));
 
                 Real dislen = dis.squaredLength();
                 const Real inverted_dislen = fast_invSqrt(dislen);

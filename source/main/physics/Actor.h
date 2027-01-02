@@ -396,6 +396,9 @@ public:
     void              UpdateBoundingBoxes();
     void              calculateAveragePosition();
     void              UpdatePhysicsOrigin();
+    /// Adds up with the `RelPosition` of its nodes to what this actor would call it. For forces between actors: `AbsPosition` is rounded
+    /// to 1 mm 10 km from the origin of the map, with a stiff spring that's a hammer.
+    Ogre::Vector3     GetPhysicsOffset(Actor const& other) const { return other.ar_origin - ar_origin; }
     void              SoftReset();
     float             GetHeightAboveWater(); //!< Of the lowest node, below zero in it. The waves don't count
     void              SyncReset(bool reset_position);      //!< this one should be called only synchronously (without physics running in background)

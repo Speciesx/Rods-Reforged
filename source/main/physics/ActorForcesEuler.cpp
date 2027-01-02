@@ -1539,7 +1539,10 @@ void Actor::CalcBeamsInterActor()
         if (!ar_inter_beams[i]->bm_disabled && ar_inter_beams[i]->bm_inter_actor)
         {
             // Calculate beam length
-            Vector3 dis = ar_inter_beams[i]->p1->AbsPosition - ar_inter_beams[i]->p2->AbsPosition;
+            Actor const* other = ar_inter_beams[i]->bm_locked_actor.GetRef();
+            Vector3 dis = (other != nullptr)
+                ? ar_inter_beams[i]->p1->RelPosition - (ar_inter_beams[i]->p2->RelPosition + this->GetPhysicsOffset(*other))
+                : ar_inter_beams[i]->p1->AbsPosition - ar_inter_beams[i]->p2->AbsPosition;
 
             Real dislen = dis.squaredLength();
             Real inverted_dislen = fast_invSqrt(dislen);
@@ -1919,7 +1922,10 @@ void Actor::CalcRopes()
         {
             auto locked_node = r.rp_locked_ropable->node;
             r.rp_beam->p2->AbsPosition = locked_node->AbsPosition;
-            r.rp_beam->p2->RelPosition = locked_node->AbsPosition - ar_origin;
+            Actor const* other = r.rp_beam->bm_locked_actor.GetRef();
+            r.rp_beam->p2->RelPosition = (other != nullptr)
+                ? locked_node->RelPosition + this->GetPhysicsOffset(*other)
+                : locked_node->AbsPosition - ar_origin;
             r.rp_beam->p2->Velocity    = locked_node->Velocity;
             locked_node->Forces       += r.rp_beam->p2->Forces;
             r.rp_beam->p2->Forces      = Vector3::ZERO;
