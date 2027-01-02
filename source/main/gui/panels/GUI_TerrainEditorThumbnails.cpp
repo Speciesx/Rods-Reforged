@@ -309,6 +309,32 @@ Ogre::TexturePtr TerrainEditorThumbnails::Render(std::string const& mesh_name, s
     return texture;
 }
 
+Ogre::TexturePtr TerrainEditorThumbnails::GetPixels(std::string const& name, int id, std::vector<uint8_t> const& rgb, int width, int height)
+{
+    Ogre::TexturePtr& texture = m_textures["pixels:" + name];
+    if (rgb.empty() || (texture && m_picture_ids[name] == id))
+        return texture;
+
+    const bool fits = texture && static_cast<int>(texture->getWidth()) == width && static_cast<int>(texture->getHeight()) == height;
+    try
+    {
+        if (!fits)
+        {
+            if (texture) { Ogre::TextureManager::getSingleton().remove(texture); }
+            texture = Ogre::TextureManager::getSingleton().createManual(NextTextureName(),
+                Ogre::ResourceGroupManager::INTERNAL_RESOURCE_GROUP_NAME, Ogre::TEX_TYPE_2D, width, height, 0, Ogre::PF_R8G8B8);
+        }
+        texture->getBuffer()->blitFromMemory(Ogre::PixelBox(width, height, 1, Ogre::PF_BYTE_RGB, const_cast<uint8_t*>(rgb.data())));
+        m_picture_ids[name] = id;
+    }
+    catch (...)
+    {
+        RoR::HandleGenericException(fmt::format("Picture '{}'", name));
+        texture.reset();
+    }
+    return texture;
+}
+
 void TerrainEditorThumbnails::Clear()
 {
     for (auto& pair : m_textures)

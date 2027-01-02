@@ -250,6 +250,7 @@ set(SOURCE_FILES
         terrain/RailPath.{h,cpp}
         terrain/RailTrack.{h,cpp}
         terrain/ForestPattern.{h,cpp}
+        terrain/LandscapeGenerator.{h,cpp}
         terrain/LakeShape.{h,cpp}
         terrain/RiverCourse.{h,cpp}
         terrain/RiverShape.{h,cpp}
@@ -263,6 +264,7 @@ set(SOURCE_FILES
         terrain/GroundDeformation.{h,cpp}
         terrain/TerrainSculptor.{h,cpp}
         terrain/TerrainEditorTool.{h,cpp}
+        terrain/TerrainLandscaper.{h,cpp}
         terrain/TerrainPainter.{h,cpp}
         terrain/TerrainPbrMaterial.{h,cpp}
         terrain/TerrainObjectPlacer.{h,cpp}

@@ -31,6 +31,7 @@
 #include "Terrain.h"
 #include "TerrainEditor.h"
 #include "TerrainGeometryManager.h"
+#include "TerrainLandscaper.h"
 #include "TerrainObjectManager.h"
 #include "TerrainObjectPlacer.h"
 #include "TerrainPainter.h"
@@ -243,6 +244,7 @@ void TerrainEditorPanel::Draw()
     switch (editor->GetMode())
     {
     case TerrainEditorMode::SHAPE:   this->DrawShapeWindow(); break;
+    case TerrainEditorMode::LANDSCAPE: this->DrawLandscapeWindow(); this->DrawLandscapeArea(); break;
     case TerrainEditorMode::RIVER:   this->DrawRiverWindow(); this->DrawRiverSection(); break;
     case TerrainEditorMode::LAKE:    this->DrawLakeWindow(); this->DrawLakeCut(); break;
     case TerrainEditorMode::PAINT:   this->DrawPaintWindow(); break;
@@ -352,6 +354,8 @@ void TerrainEditorPanel::DrawToolbar()
 
     if (Toggle(_LC("TerrainEditor", "Shape"), mode == TerrainEditorMode::SHAPE, size))
         editor->SetMode(TerrainEditorMode::SHAPE);
+    if (Toggle(_LC("TerrainEditor", "Landscape"), mode == TerrainEditorMode::LANDSCAPE, size))
+        editor->SetMode(TerrainEditorMode::LANDSCAPE);
     if (Toggle(_LC("TerrainEditor", "Rivers"), mode == TerrainEditorMode::RIVER, size))
     {
         editor->SetMode(TerrainEditorMode::RIVER);
@@ -435,6 +439,137 @@ void TerrainEditorPanel::DrawShapeWindow()
         if (ImGui::Checkbox(_LC("TerrainEditor", "Objects stay, don't move with the ground"), &stays)) { sculptor.move_objects = !stays; }
     }
     this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawLandscapeWindow()
+{
+    TerrainLandscaper& landscaper = GetEditor()->GetLandscaper();
+    const float em = ImGui::GetFontSize();
+    if (this->BeginToolWindow(_LC("TerrainEditor", "Generate a landscape"), 1.f, 22.f, /*from_right:*/true))
+    {
+        static const std::array<TerrainLandscaper::Picture, static_cast<int>(LandscapeKind::COUNT)> PICTURES = {
+            TerrainLandscaper::DrawKind(LandscapeKind::HILLS), TerrainLandscaper::DrawKind(LandscapeKind::MOUNTAINS),
+            TerrainLandscaper::DrawKind(LandscapeKind::DUNES), TerrainLandscaper::DrawKind(LandscapeKind::CANYON) };
+        const float card_width = ColumnWidth(4);
+        auto kind_card = [&](const char* id, std::string const& label, LandscapeKind kind)
+        {
+            TerrainLandscaper::Picture const& picture = PICTURES[static_cast<int>(kind)];
+            if (this->Card(label, label, m_thumbnails.GetPixels(id, 1, picture.pixels, picture.width, picture.height),
+                    landscaper.kind == kind, card_width, card_width))
+            {
+                landscaper.kind = kind;
+            }
+        };
+        kind_card("landscape_hills", _LC("TerrainEditor", "Hills"), LandscapeKind::HILLS);
+        ImGui::SameLine();
+        kind_card("landscape_mountains", _LC("TerrainEditor", "Mountains"), LandscapeKind::MOUNTAINS);
+        ImGui::SameLine();
+        kind_card("landscape_dunes", _LC("TerrainEditor", "Dunes"), LandscapeKind::DUNES);
+        ImGui::SameLine();
+        kind_card("landscape_canyon", _LC("TerrainEditor", "Canyon"), LandscapeKind::CANYON);
+
+        const ImVec2 half(ColumnWidth(2), 0.f);
+        if (Toggle(_LC("TerrainEditor", "Whole map"), landscaper.is_whole_map, half))
+            landscaper.is_whole_map = true;
+        ImGui::SameLine();
+        if (Toggle(_LC("TerrainEditor", "Draw an area"), !landscaper.is_whole_map, half))
+            landscaper.is_whole_map = false;
+
+        const TerrainLandscaper::Area area = landscaper.GetArea();
+        LandscapeSettings& settings = landscaper.GetSettings();
+        if (area.IsLargeEnough())
+        {
+            TerrainLandscaper::Picture const& preview = landscaper.GetPreview();
+            const float box = ImGui::GetContentRegionAvailWidth(), box_height = box * 0.62f;
+            const ImVec2 corner = ImGui::GetCursorScreenPos();
+            ImGui::Dummy(ImVec2(box, box_height));
+            ImDrawList* drawlist = ImGui::GetWindowDrawList();
+            drawlist->AddRectFilled(corner, ImVec2(corner.x + box, corner.y + box_height), IM_COL32(30, 32, 35, 255));
+            if (Ogre::TexturePtr texture = m_thumbnails.GetPixels("landscape", preview.id, preview.pixels, preview.width, preview.height))
+            {
+                const float scale = std::min(box / preview.width, box_height / preview.height);
+                const ImVec2 size(preview.width * scale, preview.height * scale);
+                const ImVec2 min(corner.x + (box - size.x) * 0.5f, corner.y + (box_height - size.y) * 0.5f);
+                drawlist->AddImage(reinterpret_cast<ImTextureID>(texture->getHandle()), min, ImVec2(min.x + size.x, min.y + size.y));
+            }
+            ImGui::TextDisabled(_LC("TerrainEditor", "%.0f x %.0f m, %.0f m from the lowest to the highest place"), area.GetSize().x, area.GetSize().y, settings.height);
+        }
+        else
+        {
+            ImGui::TextWrapped("%s", _LC("TerrainEditor", "Drag a rectangle on the map with the left mouse button, at least 60 m wide."));
+        }
+
+        if (ImGui::Button("<", ImVec2(em * 2.f, 0.f)))
+            settings.variant = (settings.variant > 1) ? settings.variant - 1 : 999;
+        ImGui::SameLine();
+        const std::string number = fmt::format("{} {}###variant", std::string(_LC("TerrainEditor", "Another landscape: No.")), settings.variant);
+        if (ImGui::Button(number.c_str(), ImVec2(ImGui::GetContentRegionAvailWidth() - em * 2.f - ImGui::GetStyle().ItemSpacing.x, 0.f)))
+            settings.variant = settings.variant % 999 + 1;
+        ImGui::SameLine();
+        if (ImGui::Button(">", ImVec2(em * 2.f, 0.f)))
+            settings.variant = settings.variant % 999 + 1;
+
+        Slider(_LC("TerrainEditor", "Height"), "##height", settings.height, LandscapeSettings::SMALLEST_HEIGHT, LandscapeSettings::LARGEST_HEIGHT, "%.0f m", 2.f);
+        Slider(_LC("TerrainEditor", "Width of the mountains"), "##width", settings.width, LandscapeSettings::SMALLEST_WIDTH, LandscapeSettings::LARGEST_WIDTH, "%.0f m", 2.f);
+        PercentSlider(_LC("TerrainEditor", "Plains and valleys"), "##plains", settings.plains, 0.f);
+        if (settings.HasRidges())
+            PercentSlider(_LC("TerrainEditor", "Sharp ridges"), "##ridges", settings.ridges, 0.f);
+        if (settings.HasErosion())
+            PercentSlider(_LC("TerrainEditor", "Erosion by water"), "##erosion", settings.erosion, 0.f);
+
+        ImGui::Checkbox(_LC("TerrainEditor", "Paint the grounds, too"), &landscaper.paints);
+        ImGui::Checkbox("##keeps_built", &landscaper.keeps_built);
+        ImGui::SameLine();
+        ImGui::TextWrapped("%s", _LC("TerrainEditor", "Leave out roads, rails, water and buildings"));
+
+        ImGui::Separator();
+        if (landscaper.IsComputing())
+        {
+            ImGui::TextColored(COLOR_UNSAVED, "%s", _LC("TerrainEditor", "The landscape is being computed..."));
+        }
+        else
+        {
+            const bool is_applied = landscaper.IsApplied();
+            ImGui::PushItemFlag(ImGuiItemFlags_Disabled, !is_applied);
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (is_applied ? 1.f : 0.5f));
+            if (ImGui::Button(_LC("TerrainEditor", "Discard"), half))
+                GetEditor()->RequestUndo();
+            ImGui::PopStyleVar();
+            ImGui::PopItemFlag();
+            ImGui::SameLine();
+            if (Toggle(_LC("TerrainEditor", "Apply"), area.IsLargeEnough(), half))
+                landscaper.Apply();
+            ImGui::TextDisabled("%s", is_applied
+                ? _LC("TerrainEditor", "Applying again replaces this landscape")
+                : _LC("TerrainEditor", "Can be undone in one step"));
+        }
+    }
+    this->EndWindow();
+}
+
+void TerrainEditorPanel::DrawLandscapeArea()
+{
+    static const int STEPS = 48; // Of each side
+
+    TerrainLandscaper& landscaper = GetEditor()->GetLandscaper();
+    if (landscaper.is_whole_map)
+        return;
+
+    const TerrainLandscaper::Area area = landscaper.GetArea();
+    const ImU32 color = area.IsLargeEnough() ? IM_COL32(255, 210, 60, 235) : IM_COL32(235, 90, 70, 235);
+    ImDrawList* drawlist = GetImDummyFullscreenWindow("RoR_TerrainLandscapeArea");
+    const Ogre::Vector2 corners[] = { area.min, { area.max.x, area.min.y }, area.max, { area.min.x, area.max.y }, area.min };
+    for (int side = 0; side < 4 && area.GetSize() != Ogre::Vector2::ZERO; side++)
+    {
+        Ogre::Vector3 previous;
+        for (int step = 0; step <= STEPS; step++)
+        {
+            const Ogre::Vector2 place = corners[side] + (corners[side + 1] - corners[side]) * (static_cast<float>(step) / STEPS);
+            const Ogre::Vector3 point(place.x, App::GetGameContext()->GetTerrain()->getHeightAt(place.x, place.y) + 0.3f, place.y);
+            if (step > 0) { DrawWorldLine(drawlist, previous, point, color, 2.5f); }
+            previous = point;
+        }
+    }
 }
 
 bool TerrainEditorPanel::DrawLayerCombo(const char* label, int& layer)
@@ -2618,6 +2753,17 @@ void TerrainEditorPanel::DrawHintBar()
         Hint("Shift", _LC("TerrainEditor", "invert"));
         Hint("Ctrl + wheel", _LC("TerrainEditor", "size"));
         break;
+    case TerrainEditorMode::LANDSCAPE:
+        if (GetEditor()->GetLandscaper().is_whole_map)
+        {
+            Hint("Ctrl + Z", _LC("TerrainEditor", "undo the landscape"), true);
+        }
+        else
+        {
+            Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "draw the area"), true);
+            Hint("Ctrl + Z", _LC("TerrainEditor", "undo the landscape"));
+        }
+        break;
     case TerrainEditorMode::RIVER:
         Hint(lmb.c_str(), _LC("TerrainEditor", "set or pick point"), true);
         Hint(_LC("TerrainEditor", "Drag"), _LC("TerrainEditor", "move point"));
@@ -2997,6 +3143,8 @@ void TerrainEditorPanel::DrawCursorOutline()
     if ((mode == TerrainEditorMode::OBJECTS && !editor->GetPlacer().object_name.empty())
         || (mode == TerrainEditorMode::VEHICLES && !editor->GetPlacer().vehicle_name.empty())
         || (mode == TerrainEditorMode::RAILS && editor->GetPlacer().IsRailInHand()))
+        return;
+    if (mode == TerrainEditorMode::LANDSCAPE && editor->GetLandscaper().is_whole_map)
         return;
     if ((mode == TerrainEditorMode::ROADS || mode == TerrainEditorMode::RAILWAY) && editor->GetRoadBuilder().IsMouseOnRoad())
         return;

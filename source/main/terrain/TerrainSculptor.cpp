@@ -201,7 +201,11 @@ void TerrainSculptor::EndStroke()
     if (!m_stroke_active)
         return;
     m_stroke_active = false;
+    this->FinishShaping();
+}
 
+void TerrainSculptor::FinishShaping()
+{
     m_history.BeginGroup();
     const std::vector<PageEdit> edits = this->FinishEdit();
     if (!edits.empty() && on_brush_finished)

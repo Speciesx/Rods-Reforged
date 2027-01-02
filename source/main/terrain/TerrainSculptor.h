@@ -83,6 +83,7 @@ public:
     /// Heights which another tool has computed. Everything until `FinishChanges()` becomes one undo step
     void ApplyChanges(std::vector<Change> const& changes);
     void FinishChanges() { this->FinishEdit(); }
+    void FinishShaping(); //!< Same, but roads go along with the ground like after a brush stroke
 
     typedef std::function<float(float x, float z)> GroundChange; //!< Meters up or down at the world position
     std::function<void(GroundChange const&)> on_brush_finished;  //!< Its undo steps are joined with the brush stroke

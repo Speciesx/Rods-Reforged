@@ -55,6 +55,8 @@ public:
 private:
     void DrawToolbar();
     void DrawShapeWindow();
+    void DrawLandscapeWindow();
+    void DrawLandscapeArea();    //!< On the ground
     void DrawRiverWindow();
     void DrawRiverSettings();
     bool DrawWaterLook(WaterColour& colour, float& clarity); //!< True if it was changed

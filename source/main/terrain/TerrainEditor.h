@@ -38,6 +38,7 @@ namespace RoR {
 // The tools aren't included: their headers declare `Ogre::Terrain`, ambiguous with `RoR::Terrain` in many files
 class TerrainEditHistory;
 class TerrainGrassPainter;
+class TerrainLandscaper;
 class TerrainObjectPlacer;
 class TerrainPainter;
 class TerrainRiverBuilder;
@@ -53,7 +54,7 @@ struct TerrainSelection;
 struct TObjTreeInstance;
 
 /// Rails: single pieces. Railway: laid like a road, with the same tool
-enum class TerrainEditorMode { SELECT, SHAPE, RIVER, LAKE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, GRASS, ROADS, RAILWAY };
+enum class TerrainEditorMode { SELECT, SHAPE, LANDSCAPE, RIVER, LAKE, PAINT, OBJECTS, VEHICLES, RAILS, TREES, GRASS, ROADS, RAILWAY };
 
 /// For `TerrainEditor::CreateFlatMap()`
 struct NewMapRequest
@@ -193,6 +194,7 @@ public:
     TerrainBrush& GetBrush() { return *m_brush; }
     TerrainEditHistory& GetHistory() { return *m_history; }
     TerrainSculptor& GetSculptor() { return *m_sculptor; }
+    TerrainLandscaper& GetLandscaper() { return *m_landscaper; }
     TerrainPainter& GetPainter() { return *m_painter; }
     TerrainObjectPlacer& GetPlacer() { return *m_placer; }
     TerrainTreePainter& GetTreePainter() { return *m_tree_painter; }
@@ -259,6 +261,7 @@ private:
     std::unique_ptr<TerrainGrassPainter> m_grass_painter;
     std::unique_ptr<TerrainRoadBuilder>  m_road_builder;
     std::unique_ptr<TerrainRiverBuilder> m_river_builder;
+    std::unique_ptr<TerrainLandscaper>   m_landscaper;
 
     TerrainEditorMode   m_mode = TerrainEditorMode::SHAPE;
     bool                m_is_select_requested = false;

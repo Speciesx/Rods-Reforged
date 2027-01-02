@@ -39,6 +39,7 @@
 #include "TerrainExporter.h"
 #include "TerrainGeometryManager.h"
 #include "TerrainHeightWriter.h"
+#include "TerrainLandscaper.h"
 #include "TerrainObjectManager.h"
 #include "TerrainObjectPlacer.h"
 #include "TerrainPainter.h"
@@ -75,6 +76,12 @@ TerrainEditor::TerrainEditor():
     m_placer = std::make_unique<TerrainObjectPlacer>(*m_history, *m_brush, *m_tree_painter);
     m_road_builder = std::make_unique<TerrainRoadBuilder>(*m_history, *m_brush, *m_sculptor, *m_tree_painter);
     m_river_builder = std::make_unique<TerrainRiverBuilder>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_tree_painter);
+    m_landscaper = std::make_unique<TerrainLandscaper>(*m_history, *m_brush, *m_sculptor, *m_painter, *m_river_builder);
+    m_landscaper->undo = [this]
+    {
+        this->RequestUndo();
+        this->HandleRequests();
+    };
     m_sculptor->on_brush_finished = [this](TerrainSculptor::GroundChange const& get_change) { m_road_builder->FollowGround(get_change); };
     m_road_builder->place_object = [this](std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation)
     {
@@ -441,6 +448,7 @@ TerrainTool* TerrainEditor::GetActiveTool() const
     switch (this->GetMode())
     {
     case TerrainEditorMode::SHAPE:   return m_sculptor.get();
+    case TerrainEditorMode::LANDSCAPE: return m_landscaper.get();
     case TerrainEditorMode::RIVER:
     case TerrainEditorMode::LAKE:    return m_river_builder.get();
     case TerrainEditorMode::PAINT:   return m_painter.get();

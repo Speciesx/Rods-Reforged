@@ -26,6 +26,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace RoR {
 namespace GUI {
@@ -41,6 +42,8 @@ public:
     Ogre::TexturePtr GetPreview(std::string const& preview_filename); //!< The preview image from the mod cache
     Ogre::TexturePtr GetSwatch(std::string const& texture_name);   //!< Small copy without alpha, for the texture layers
     Ogre::TexturePtr GetPicture(std::string const& texture_name);  //!< Small copy of an image, with the background of a card where it's transparent
+    /// Another picture takes the place of the last one with this name if it has another `id`
+    Ogre::TexturePtr GetPixels(std::string const& name, int id, std::vector<uint8_t> const& rgb, int width, int height);
     void NewFrame() { m_can_render = true; }
     void Clear();
 
@@ -52,6 +55,7 @@ private:
     Ogre::TexturePtr LoadPicture(std::string const& texture_name);
 
     std::map<std::string, Ogre::TexturePtr> m_textures;
+    std::map<std::string, int> m_picture_ids; //!< Of `GetPixels()`
     bool m_can_render = true;
 };
 
