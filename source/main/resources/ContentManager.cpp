@@ -26,6 +26,7 @@
 #include "ErrorUtils.h"
 #include "TerrainObjectPlacer.h"
 #include "SoundScriptManager.h"
+#include "DxtTexture.h"
 #include "OgreScriptCompat.h"
 #include "SkinFileFormat.h"
 #include "Language.h"
@@ -359,6 +360,14 @@ Ogre::DataStreamPtr ContentManager::resourceLoading(const Ogre::String& name, co
 
 void ContentManager::resourceStreamOpened(const Ogre::String& name, const Ogre::String& group, Ogre::Resource* resource, Ogre::DataStreamPtr& dataStream)
 {
+    // Textures only: others who read the file, such as the export of a project, get it unchanged. Credits for
+    // finding this: Zentro (ogre_14_RTSS_2026 branch).
+    if (dataStream && resource && resource->getCreator() == Ogre::TextureManager::getSingletonPtr() && Ogre::StringUtil::endsWith(name, ".dds"))
+    {
+        dataStream = CompleteDxtTexture(dataStream, static_cast<Ogre::Texture*>(resource)->getNumMipmaps());
+        return;
+    }
+
     // OGRE script files (materials, particles, overlays...) about to be parsed: repair OGRE 1.x syntax
     // that OGRE 14 no longer accepts (see OgreScriptCompat.h). Credits: Zentro (ogre_14_RTSS_2026 branch).
     if (!m_parsing_script || resource || !dataStream)

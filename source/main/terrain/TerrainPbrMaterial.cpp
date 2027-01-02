@@ -20,6 +20,7 @@
 
 #include "Application.h"
 #include "ContentManager.h"
+#include "DxtTexture.h"
 #include "GameContext.h"
 #include "GroundPatches.h"
 #include "LightReach.h"
@@ -497,13 +498,21 @@ static std::string FindGroupOfTexture(std::string const& file, std::string const
     return groups.resourceExists(terrain_group, file) ? terrain_group : groups.findGroupContainingResource(file);
 }
 
+static void LoadGroundImage(Image& image, std::string const& file, std::string const& terrain_group)
+{
+    String base_name, extension;
+    StringUtil::splitBaseFilename(file, base_name, extension);
+    const DataStreamPtr stream = ResourceGroupManager::getSingleton().openResource(file, FindGroupOfTexture(file, terrain_group));
+    image.load(CompleteDxtTexture(stream, MIP_UNLIMITED), extension);
+}
+
 Ogre::TexturePtr TerrainPbrMaterial::LoadArray(TextureKind kind, std::string const& resource_group) const
 {
     std::vector<Image> images(m_layers.size());
     for (size_t i = 0; i < m_layers.size(); i++)
     {
         std::string const& file = m_layers[i].files[kind];
-        images[i].load(file, FindGroupOfTexture(file, resource_group));
+        LoadGroundImage(images[i], file, resource_group);
 
         Image const& first = images[0];
         const bool is_compressed = PixelUtil::isCompressed(images[i].getFormat());
@@ -519,7 +528,7 @@ Ogre::TexturePtr TerrainPbrMaterial::LoadArray(TextureKind kind, std::string con
         }
     }
 
-    // Compressed textures must bring their mipmaps along
+    // Compressed textures bring their mipmaps along, see `LoadGroundImage()`
     Image const& first = images[0];
     const bool is_compressed = PixelUtil::isCompressed(first.getFormat());
     static int counter = 0;
@@ -584,7 +593,7 @@ Ogre::MaterialPtr TerrainPbrMaterial::GenerateUsualMaterial(const Ogre::Terrain*
         try
         {
             Image image;
-            image.load(file, FindGroupOfTexture(file, group));
+            LoadGroundImage(image, file, group);
             TextureManager::getSingleton().loadImage(file, group, image);
         }
         catch (std::exception const& e) // Also OGRE's

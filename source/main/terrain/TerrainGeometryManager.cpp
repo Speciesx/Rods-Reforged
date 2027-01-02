@@ -25,6 +25,7 @@
 
 #include "Actor.h"
 #include "Application.h"
+#include "DxtTexture.h"
 #include "ContentManager.h"
 #include "Language.h"
 #include "GfxScene.h"
@@ -768,6 +769,8 @@ void TerrainGeometryManager::SetupBlendMaps(OTCPage& page, Ogre::Terrain* terrai
         try
         {
             img.load(layer_def_itor->blendmap_filename, terrainManager->getTerrainFileResourceGroup());
+            Ogre::Image decompressed;
+            if (DecompressDxt(img, decompressed)) { img = decompressed; }
         }
         catch (Exception& e)
         {
