@@ -69,6 +69,8 @@ private:
     void           SendStreamData();
     void           SendStreamSetup();
     void           SetAnimState(std::string mode, float time = 0);
+    /// Decides between standing and swimming, and keeps a swimmer at the surface
+    void           UpdateSwimming(Ogre::Vector3& position, float water_height, bool is_on_ground);
 
     ActorPtr         m_actor_coupling; //!< The vehicle or machine which the character occupies
     Ogre::Radian     m_character_rotation;
@@ -80,6 +82,7 @@ private:
     int              m_stream_id;
     int              m_source_id;
     bool             m_can_jump;
+    bool             m_is_swimming = false;
     bool             m_is_remote;
     std::string      m_anim_name;
     float            m_anim_time;

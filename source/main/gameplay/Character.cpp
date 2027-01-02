@@ -87,6 +87,7 @@ void Character::setPosition(Vector3 position) // TODO: updates OGRE objects --> 
     //ASYNCSCENE OLD m_character_scenenode->setPosition(position);
     m_character_position = position;
     m_prev_position = position;
+    m_is_swimming = false;
 }
 
 Vector3 Character::getPosition()
@@ -111,6 +112,35 @@ void Character::SetAnimState(std::string mode, float time)
     else
     {
         m_anim_time += time;
+    }
+}
+
+// The swimming animations are higher above the position than the others: that's how far the feet are above it
+static const float SWIM_FEET = 0.35f;
+// From the surface to the position, the head of a swimmer is above the water then
+static const float SWIM_DEPTH = 1.8f;
+
+void Character::UpdateSwimming(Vector3& position, float water_height, bool is_on_ground)
+{
+    // From the surface to the feet. With a body height of 1.8 m the water reaches the shoulders; some room between both, or it would change all the time
+    static const float START_DEPTH = 1.5f;
+    static const float STAND_DEPTH = 1.42f; // Less than what a swimmer has
+    static const float LEAVE_DEPTH = 0.9f;  // Out of the water, more than waves do
+
+    const float depth = water_height - position.y - (m_is_swimming ? SWIM_FEET : 0.f);
+    const bool is_swimming = m_is_swimming ? (depth > LEAVE_DEPTH && !(is_on_ground && depth < STAND_DEPTH)) : (depth > START_DEPTH);
+    if (is_swimming != m_is_swimming)
+    {
+        // The feet stay where they are
+        m_is_swimming = is_swimming;
+        const float offset = is_swimming ? -SWIM_FEET : SWIM_FEET;
+        position.y += offset;
+        m_prev_position.y += offset;
+    }
+    if (m_is_swimming && position.y < water_height - SWIM_DEPTH)
+    {
+        position.y = water_height - SWIM_DEPTH;
+        m_character_v_speed = 0.0f;
     }
 }
 
@@ -144,13 +174,16 @@ void Character::update(float dt)
         m_character_v_speed += dt * -9.8f;
 
         // Trigger script events and handle mesh (ground) collision
-        Vector3 query = position;
+        const Vector3 feet(0.f, m_is_swimming ? SWIM_FEET : 0.f, 0.f);
+        bool is_on_ground = false;
+        Vector3 query = position + feet;
         App::GetGameContext()->GetTerrain()->GetCollisions()->collisionCorrect(&query);
 
         // Auto compensate minor height differences
-        float depth = calculate_collision_depth(position);
+        float depth = calculate_collision_depth(position + feet);
         if (depth > 0.0f)
         {
+            is_on_ground = true;
             m_can_jump = true;
             m_character_v_speed = std::max(0.0f, m_character_v_speed);
             position.y += std::min(depth, 2.0f * dt);
@@ -161,7 +194,7 @@ void Character::update(float dt)
             float depth = 0.0f;
             for (ActorPtr& actor : App::GetGameContext()->GetActorManager()->GetActors())
             {
-                if (actor->ar_bounding_box.contains(position))
+                if (actor->ar_bounding_box.contains(position + feet))
                 {
                     for (int i = 0; i < actor->ar_num_collcabs; i++)
                     {
@@ -169,7 +202,7 @@ void Character::update(float dt)
                         Vector3 a = actor->ar_nodes[actor->ar_cabs[tmpv + 0]].AbsPosition;
                         Vector3 b = actor->ar_nodes[actor->ar_cabs[tmpv + 1]].AbsPosition;
                         Vector3 c = actor->ar_nodes[actor->ar_cabs[tmpv + 2]].AbsPosition;
-                        auto result = Math::intersects(Ray(position, Vector3::UNIT_Y), a, b, c);
+                        auto result = Math::intersects(Ray(position + feet, Vector3::UNIT_Y), a, b, c);
                         if (result.first && result.second < 1.8f)
                         {
                             depth = std::max(depth, result.second);
@@ -179,6 +212,7 @@ void Character::update(float dt)
             }
             if (depth > 0.0f)
             {
+                is_on_ground = true;
                 m_can_jump = true;
                 m_character_v_speed = std::max(0.0f, m_character_v_speed);
                 position.y += std::min(depth, 0.05f);
@@ -190,7 +224,7 @@ void Character::update(float dt)
         {
             const int numstep = 100;
             Vector3 diff = position - m_prev_position;
-            Vector3 base = m_prev_position + Vector3::UNIT_Y * 0.25f;
+            Vector3 base = m_prev_position + feet + Vector3::UNIT_Y * 0.25f;
             for (int i = 1; i < numstep; i++)
             {
                 Vector3 query_ = base + diff * ((float)i / numstep);
@@ -209,26 +243,19 @@ void Character::update(float dt)
         // ground contact
         float pheight = App::GetGameContext()->GetTerrain()->GetHeightOfTracks(position.x, position.z);
 
-        if (position.y < pheight)
+        if (position.y + feet.y < pheight)
         {
-            position.y = pheight;
+            is_on_ground = true;
+            position.y = pheight - feet.y;
             m_character_v_speed = 0.0f;
             m_can_jump = true;
         }
 
         // water stuff
-        bool isswimming = false;
-        const float wheight = App::GetGameContext()->GetTerrain()->GetWaterHeightAt(position);
-        if (position.y < wheight - 1.8f)
+        this->UpdateSwimming(position, App::GetGameContext()->GetTerrain()->GetWaterHeightAt(position), is_on_ground);
+        const bool isswimming = m_is_swimming;
+        if (isswimming)
         {
-            position.y = wheight - 1.8f;
-            m_character_v_speed = 0.0f;
-        }
-
-        // 0.1 due to 'jumping' from waves -> not nice looking
-        if ((wheight - pheight > 1.8f) && (position.y + 0.1f <= wheight))
-        {
-            isswimming = true;
             const Vector3 current = App::GetGameContext()->GetTerrain()->GetCurrentAt(position);
             position += dt * Vector3(current.x, 0.f, current.z); // Up and down, the character follows the surface
         }
@@ -520,6 +547,7 @@ void Character::receiveStreamData(unsigned int& type, int& source, unsigned int&
 void Character::SetActorCoupling(bool enabled, ActorPtr actor)
 {
     m_actor_coupling = actor;
+    m_is_swimming = false; // Else it would go on after leaving the vehicle
 #ifdef USE_SOCKETW
     if (App::mp_state->getEnum<MpState>() == MpState::CONNECTED && !m_is_remote)
     {
