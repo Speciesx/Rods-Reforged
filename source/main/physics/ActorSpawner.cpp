@@ -105,8 +105,8 @@ const float LIGHT_RANGE_FOG       = 60.f;
 const float LIGHT_RANGE_REVERSE   = 25.f;
 const float LIGHT_RANGE_BRAKE     = 15.f;
 const float LIGHT_RANGE_BLINKER   = 15.f;
-const float LIGHT_RANGE_SIGNAL    = 5.f;  // tail lights, side lights
-const float LIGHT_RANGE_BEACON    = 30.f;
+const float LIGHT_RANGE_SIGNAL    = 8.f;  // tail lights, side lights
+const float LIGHT_RANGE_BEACON    = 40.f;
 
 // Brightness of the lights which must be seen on the road, see `SetLightRange()`
 const float LIGHT_POWER_LOW_BEAM  = 5.f;
@@ -115,6 +115,8 @@ const float LIGHT_POWER_FOG       = 4.f;
 const float LIGHT_POWER_REVERSE   = 2.f;
 const float LIGHT_POWER_BRAKE     = 4.f;
 const float LIGHT_POWER_BLINKER   = 6.f;
+const float LIGHT_POWER_SIGNAL    = 2.f;
+const float LIGHT_POWER_BEACON    = 4.f;
 
 } // namespace
 
@@ -1119,7 +1121,7 @@ void ActorSpawner::ProcessWing(RigDef::Wing & def)
                 left_flash_prop.pp_beacon_light[0]->setType(Ogre::Light::LT_POINT);
                 left_flash_prop.pp_beacon_light[0]->setDiffuseColour( Ogre::ColourValue(1.0, 1.0, 1.0));
                 left_flash_prop.pp_beacon_light[0]->setSpecularColour( Ogre::ColourValue(1.0, 1.0, 1.0));
-                SetLightRange(left_flash_prop.pp_beacon_light[0], LIGHT_RANGE_BEACON);
+                SetLightRange(left_flash_prop.pp_beacon_light[0], LIGHT_RANGE_BEACON, LIGHT_POWER_BEACON);
                 left_flash_prop.pp_beacon_light[0]->setCastShadows(false);
                 left_flash_prop.pp_beacon_light[0]->setVisible(false);
                 left_flash_prop.pp_beacon_light_snode[0]->attachObject(left_flash_prop.pp_beacon_light[0]);
@@ -1184,7 +1186,7 @@ void ActorSpawner::ProcessWing(RigDef::Wing & def)
                 right_flash_prop.pp_beacon_light[0]->setType(Ogre::Light::LT_POINT);
                 right_flash_prop.pp_beacon_light[0]->setDiffuseColour( Ogre::ColourValue(1.0, 1.0, 1.0));
                 right_flash_prop.pp_beacon_light[0]->setSpecularColour( Ogre::ColourValue(1.0, 1.0, 1.0));
-                SetLightRange(right_flash_prop.pp_beacon_light[0], LIGHT_RANGE_BEACON);
+                SetLightRange(right_flash_prop.pp_beacon_light[0], LIGHT_RANGE_BEACON, LIGHT_POWER_BEACON);
                 right_flash_prop.pp_beacon_light[0]->setCastShadows(false);
                 right_flash_prop.pp_beacon_light[0]->setVisible(false);
                 right_flash_prop.pp_beacon_light_snode[0]->attachObject(right_flash_prop.pp_beacon_light[0]);
@@ -1833,7 +1835,7 @@ void ActorSpawner::ProcessProp(RigDef::Prop & def)
             flare_beacon_light->setType(Ogre::Light::LT_SPOTLIGHT);
             flare_beacon_light->setDiffuseColour(def.special_prop_beacon.color);
             flare_beacon_light->setSpecularColour(def.special_prop_beacon.color);
-            SetLightRange(flare_beacon_light, LIGHT_RANGE_BEACON);
+            SetLightRange(flare_beacon_light, LIGHT_RANGE_BEACON, LIGHT_POWER_BEACON);
             flare_beacon_light->setSpotlightRange( Ogre::Degree(35), Ogre::Degree(45) );
             flare_beacon_light->setCastShadows(false);
             flare_beacon_light->setVisible(false);
@@ -1868,7 +1870,7 @@ void ActorSpawner::ProcessProp(RigDef::Prop & def)
             flare_beacon_light->setType(Ogre::Light::LT_POINT);
             flare_beacon_light->setDiffuseColour( Ogre::ColourValue(1.0, 0.0, 0.0));
             flare_beacon_light->setSpecularColour( Ogre::ColourValue(1.0, 0.0, 0.0));
-            SetLightRange(flare_beacon_light, LIGHT_RANGE_BEACON);
+            SetLightRange(flare_beacon_light, LIGHT_RANGE_BEACON, LIGHT_POWER_BEACON);
             flare_beacon_light->setCastShadows(false);
             flare_beacon_light->setVisible(false);
             flare_light_snode->attachObject(flare_beacon_light);
@@ -1914,7 +1916,7 @@ void ActorSpawner::ProcessProp(RigDef::Prop & def)
                     prop.pp_beacon_light[k]->setDiffuseColour( Ogre::ColourValue(0.0, 0.5, 1.0));
                     prop.pp_beacon_light[k]->setSpecularColour( Ogre::ColourValue(0.0, 0.5, 1.0));
                 }
-                SetLightRange(prop.pp_beacon_light[k], LIGHT_RANGE_BEACON);
+                SetLightRange(prop.pp_beacon_light[k], LIGHT_RANGE_BEACON, LIGHT_POWER_BEACON);
                 prop.pp_beacon_light[k]->setSpotlightRange( Ogre::Degree(35), Ogre::Degree(45) );
                 prop.pp_beacon_light[k]->setCastShadows(false);
                 prop.pp_beacon_light[k]->setVisible(false);
@@ -2452,7 +2454,7 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
             flare.light=App::GetGfxScene()->GetSceneManager()->createLight(flare_name);
             flare.light->setDiffuseColour( Ogre::ColourValue(1.0, 0, 0));
             flare.light->setSpecularColour( Ogre::ColourValue(1.0, 0, 0));
-            SetLightRange(flare.light, LIGHT_RANGE_SIGNAL);
+            SetLightRange(flare.light, LIGHT_RANGE_SIGNAL, LIGHT_POWER_SIGNAL);
         }
         else if (flare.fl_type == FlareType::REVERSE_LIGHT)
         {
@@ -2487,7 +2489,7 @@ void ActorSpawner::AddBaseFlare(RigDef::FlareBase & def)
             flare.light = App::GetGfxScene()->GetSceneManager()->createLight(flare_name);
             flare.light->setDiffuseColour(Ogre::ColourValue(1, 1, 1));
             flare.light->setSpecularColour(Ogre::ColourValue(1, 1, 1));
-            SetLightRange(flare.light, LIGHT_RANGE_SIGNAL);
+            SetLightRange(flare.light, LIGHT_RANGE_SIGNAL, LIGHT_POWER_SIGNAL);
         }
     }
 
