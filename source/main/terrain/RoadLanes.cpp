@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace RoR;
 using Ogre::Vector2;
@@ -63,18 +64,48 @@ static void AddStraightArrow(ArrowShape& arrow)
 }
 
 /// @param side 1 = right, -1 = left
-static void AddTurnArrow(ArrowShape& arrow, float side, float start)
+/// @param height Of the middle of its tip
+static void AddTurnArrow(ArrowShape& arrow, float side, float height)
 {
-    arrow.push_back({ {-0.13f, start}, {0.13f, start}, {0.13f, 3.45f}, {-0.13f, 3.45f} });
-    arrow.push_back({ {-0.13f * side, 3.45f}, {0.13f * side, 3.45f}, {0.4f * side, 3.78f}, {0.2f * side, 4.15f} });
-    arrow.push_back({ {0.2f * side, 4.15f}, {0.4f * side, 3.78f}, {0.9f * side, 3.78f}, {0.9f * side, 4.15f} });
-    arrow.push_back({ {0.85f * side, 3.25f}, {1.8f * side, 3.965f}, {0.85f * side, 4.68f} });
+    const float bend = height - 0.515f, low = height - 0.185f, high = height + 0.185f;
+    arrow.push_back({ {-0.13f, 0.f}, {0.13f, 0.f}, {0.13f, bend}, {-0.13f, bend} });
+    arrow.push_back({ {-0.13f * side, bend}, {0.13f * side, bend}, {0.4f * side, low}, {0.2f * side, high} });
+    arrow.push_back({ {0.2f * side, high}, {0.4f * side, low}, {0.9f * side, low}, {0.9f * side, high} });
+    arrow.push_back({ {0.85f * side, height - 0.715f}, {1.8f * side, height}, {0.85f * side, height + 0.715f} });
+}
+
+/// For the middle of a lane: as much room on its left as on its right
+static void Center(ArrowShape& arrow)
+{
+    float left = std::numeric_limits<float>::max(), right = std::numeric_limits<float>::lowest();
+    for (RoadLanes::Shape const& part : arrow)
+    {
+        for (Vector2 const& point : part) { left = std::min(left, point.x); right = std::max(right, point.x); }
+    }
+    for (RoadLanes::Shape& part : arrow)
+    {
+        for (Vector2& point : part) { point.x -= (left + right) * 0.5f; }
+    }
+}
+
+static ArrowShape GetTurnArrow(float side, bool also_straight)
+{
+    static const float HEIGHT = 3.965f;
+    static const float HEIGHT_BELOW_STRAIGHT = 2.2f; // Well below the other tip, from a car both are seen at a flat angle
+
+    ArrowShape arrow;
+    if (also_straight) { AddStraightArrow(arrow); }
+    AddTurnArrow(arrow, side, also_straight ? HEIGHT_BELOW_STRAIGHT : HEIGHT);
+    Center(arrow);
+    return arrow;
 }
 
 /// Into the lane on the left
 static ArrowShape GetMergeArrow()
 {
-    return { { {-0.13f, 0.f}, {0.13f, 0.f}, {-1.12f, 4.8f}, {-1.42f, 4.65f} }, { {-1.87f, 3.9f}, {-1.8f, 6.4f}, {-0.52f, 4.45f} } };
+    ArrowShape arrow = { { {-0.13f, 0.f}, {0.13f, 0.f}, {-1.12f, 4.8f}, {-1.42f, 4.65f} }, { {-1.87f, 3.9f}, {-1.8f, 6.4f}, {-0.52f, 4.45f} } };
+    Center(arrow);
+    return arrow;
 }
 
 // ------------------------------------
@@ -315,7 +346,7 @@ std::vector<std::vector<RoadLanes::Shape>> RoadLanes::ComputeMarkings(std::vecto
                 for (float place : MERGE_ARROW_PLACES)
                 {
                     if (place + ARROW_LENGTH < full_length)
-                        painter.AddArrow(GetMergeArrow(), border + inwards * (place + ARROW_LENGTH * scale), -side_in * (outer_lane + 0.3f * scale), scale, !is_start);
+                        painter.AddArrow(GetMergeArrow(), border + inwards * (place + ARROW_LENGTH * scale), -side_in * outer_lane, scale, !is_start);
                 }
                 const float outside = border - inwards * widening;
                 const Range before = make_range(std::max(road.start, std::min(road.end, outside - inwards * SOLID_BEFORE_WIDENING)), outside);
@@ -330,16 +361,8 @@ std::vector<std::vector<RoadLanes::Shape>> RoadLanes::ComputeMarkings(std::vecto
                 (is_start ? lane_line.start : lane_line.end) = solid_end + inwards * LANE_DASH;
                 if (full_length > TURN_ARROW_PLACE + 2.f)
                 {
-                    ArrowShape to_left, to_right;
-                    if (end.is_crossing)
-                    {
-                        AddStraightArrow(to_left);
-                        AddStraightArrow(to_right);
-                    }
-                    AddTurnArrow(to_left, -1.f, end.is_crossing ? 2.f : 0.f);
-                    AddTurnArrow(to_right, 1.f, end.is_crossing ? 2.f : 0.f);
-                    painter.AddArrow(to_left, border + inwards * TURN_ARROW_PLACE, -side_in * part.lane_line * 0.5f, scale, !is_start);
-                    painter.AddArrow(to_right, border + inwards * TURN_ARROW_PLACE, -side_in * outer_lane, scale, !is_start);
+                    painter.AddArrow(GetTurnArrow(-1.f, end.is_crossing), border + inwards * TURN_ARROW_PLACE, -side_in * part.lane_line * 0.5f, scale, !is_start);
+                    painter.AddArrow(GetTurnArrow(1.f, end.is_crossing), border + inwards * TURN_ARROW_PLACE, -side_in * outer_lane, scale, !is_start);
                 }
             }
         }
