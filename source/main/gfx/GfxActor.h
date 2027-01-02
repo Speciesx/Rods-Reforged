@@ -115,6 +115,8 @@ public:
     void                 UpdateProps(float dt, bool is_player_actor);
     void                 UpdatePropAnimations(float dt);
     void                 UpdateAirbrakes();
+    void                 UpdateGlass();                 //!< Tells the glass where the cabin is, see `glassReflectsOutside()` in nicemetal_mm.cg
+    void                 RegisterGlass(Ogre::MaterialPtr const& material); //!< Ignores materials without a reflection for glass
     void                 UpdateCParticles();
     void                 UpdateExhausts();
     void                 UpdateAeroEngines();
@@ -185,6 +187,7 @@ private:
         Ogre::AxisAlignedBox rb_aabb;           //!< Bounds of this frame's beams (working data of `UpdateRods()`)
     };
     std::vector<RodBatch>       m_rod_batches;
+    std::vector<Ogre::MaterialPtr> m_glass_materials;
 
     // Game state
     VideoCamState               m_vidcam_state = VideoCamState::VCSTATE_ENABLED_ONLINE;

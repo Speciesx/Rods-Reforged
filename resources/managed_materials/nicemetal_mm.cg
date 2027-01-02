@@ -186,6 +186,16 @@ void reflect_nicemetal_vp(
    oViewDirection = mul((float3x3)world, position.xyz - camPosition);
 } 
 
+// Glass is a thin pane: seen from the cabin it mirrors the cabin, not the world outside, which is all the cube map shows.
+// Camera and driver on the same side of the pane = seen from the inside. Works whichever way the normals of the mesh point.
+// cabinPosition.w is 0 if the vehicle has no cabin. Returns 0 (inside) or 1 (outside)
+float glassReflectsOutside(float3 N, float3 viewDirection, float4 cabinPosition, float3 cameraPosition)
+{
+   float cameraSide = -dot(N, viewDirection);
+   float cabinSide = dot(N, cabinPosition.xyz - cameraPosition - viewDirection);
+   return 1.0 - cabinPosition.w * step(0.0, cameraSide * cabinSide);
+}
+
 void reflect_nicemetal_fp(
        float2 uv       : TEXCOORD0,
        float3   viewDirection   : TEXCOORD1,
@@ -227,7 +237,54 @@ void reflect_nicemetal_nocolor_fp(
 
    oColor = reflectedColor*emissiveColor;
    oColor.a=1;
+}
+
+void reflect_nicemetal_glass_fp(
+       float2 uv       : TEXCOORD0,
+       float3   viewDirection   : TEXCOORD1,
+       float3   normal      : TEXCOORD2,
+       float4 incol    : COLOR,
+
+   out      float4   oColor      : COLOR,
+
+   uniform   float4   cabinPosition,
+   uniform   float3   cameraPosition,
+   uniform sampler2D Specular_Map: register(s0),
+   uniform   samplerCUBE   cubeMap: register(s1))
+{
+   float3 N = normalize(normal);
+   float3 R = reflect(viewDirection, N);
+   R.z = -R.z;   // <-- should not have to do this?
+
+   float4 reflectedColor = texCUBE(cubeMap, R);
+   float4 emissiveColor = tex2D(Specular_Map, uv)+incol.b/3-incol.a/2;
+
+   oColor = reflectedColor*emissiveColor*glassReflectsOutside(N, viewDirection, cabinPosition, cameraPosition);
+   oColor.a=1;
 } 
+
+void reflect_nicemetal_glass_nocolor_fp(
+       float2 uv       : TEXCOORD0,
+       float3   viewDirection   : TEXCOORD1,
+       float3   normal      : TEXCOORD2,
+
+   out      float4   oColor      : COLOR,
+
+   uniform   float4   cabinPosition,
+   uniform   float3   cameraPosition,
+   uniform sampler2D Specular_Map: register(s0),
+   uniform   samplerCUBE   cubeMap: register(s1))
+{
+   float3 N = normalize(normal);
+   float3 R = reflect(viewDirection, N);
+   R.z = -R.z;   // <-- should not have to do this?
+
+   float4 reflectedColor = texCUBE(cubeMap, R);
+   float4 emissiveColor = tex2D(Specular_Map, uv);
+
+   oColor = reflectedColor*emissiveColor*glassReflectsOutside(N, viewDirection, cabinPosition, cameraPosition);
+   oColor.a=1;
+}
 
 
 void main_simplemetal_fp(

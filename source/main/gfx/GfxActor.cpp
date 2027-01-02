@@ -3738,6 +3738,38 @@ void RoR::GfxActor::UpdateFlares(float dt, bool is_player)
     }
 }
 
+static const char* const GLASS_PASS = "Specular";
+static const char* const GLASS_PARAM_CABIN = "cabinPosition";
+
+void RoR::GfxActor::RegisterGlass(Ogre::MaterialPtr const& material)
+{
+    if (m_actor->ar_num_cinecams == 0) // No driver position known: reflections on both sides
+    {
+        return;
+    }
+
+    Ogre::Pass* pass = material->getTechnique(0)->getPass(GLASS_PASS);
+    if (pass != nullptr && pass->hasFragmentProgram()
+        && pass->getFragmentProgramParameters()->_findNamedConstantDefinition(GLASS_PARAM_CABIN) != nullptr)
+    {
+        m_glass_materials.push_back(material);
+    }
+}
+
+void RoR::GfxActor::UpdateGlass()
+{
+    if (m_glass_materials.empty())
+    {
+        return;
+    }
+
+    const Ogre::Vector4 cabin(m_simbuf.simbuf_nodes[m_actor->ar_cinecam_node[0]].AbsPosition, 1.f);
+    for (Ogre::MaterialPtr& material: m_glass_materials)
+    {
+        material->getTechnique(0)->getPass(GLASS_PASS)->getFragmentProgramParameters()->setNamedConstant(GLASS_PARAM_CABIN, cabin);
+    }
+}
+
 void RoR::GfxActor::SetCastShadows(bool value)
 {
     // Cab mesh

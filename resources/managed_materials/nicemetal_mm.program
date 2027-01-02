@@ -103,6 +103,32 @@ fragment_program NiceMetal_Reflect_nocolor_PS_mm cg
     }
 }
 
+// For glass: what is seen from the inside doesn't mirror the world outside. 'cabinPosition' comes from GfxActor::UpdateGlass()
+fragment_program NiceMetal_Reflect_glass_PS_mm cg
+{
+    source nicemetal_mm.cg
+    entry_point reflect_nicemetal_glass_fp
+    profiles ps_2_0 arbfp1
+    default_params
+    {
+        param_named cabinPosition float4 0 0 0 0
+        param_named_auto cameraPosition camera_position
+    }
+}
+
+// For glass: what is seen from the inside doesn't mirror the world outside. 'cabinPosition' comes from GfxActor::UpdateGlass()
+fragment_program NiceMetal_Reflect_glass_nocolor_PS_mm cg
+{
+    source nicemetal_mm.cg
+    entry_point reflect_nicemetal_glass_nocolor_fp
+    profiles ps_2_0 arbfp1
+    default_params
+    {
+        param_named cabinPosition float4 0 0 0 0
+        param_named_auto cameraPosition camera_position
+    }
+}
+
 fragment_program SimpleMetal_PS_mm cg
 {
     source nicemetal_mm.cg

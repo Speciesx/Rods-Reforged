@@ -42,7 +42,7 @@ material managed/flexmesh_transparent/specularonly_nicemetal
             {
             }
             // Make this pass use the pixel shader
-             fragment_program_ref NiceMetal_Reflect_PS_mm
+             fragment_program_ref NiceMetal_Reflect_glass_PS_mm
               {
               }
               texture_unit Specular_Map
@@ -109,7 +109,7 @@ material managed/flexmesh_transparent/speculardamage_nicemetal
             {
             }
             // Make this pass use the pixel shader
-             fragment_program_ref NiceMetal_Reflect_PS_mm
+             fragment_program_ref NiceMetal_Reflect_glass_PS_mm
               {
               }
               texture_unit Specular_Map
@@ -167,7 +167,7 @@ material managed/mesh_transparent/specular_nicemetal
             {
             }
             // Make this pass use the pixel shader
-            fragment_program_ref NiceMetal_Reflect_nocolor_PS_mm
+            fragment_program_ref NiceMetal_Reflect_glass_nocolor_PS_mm
             {
             }
             texture_unit Specular_Map

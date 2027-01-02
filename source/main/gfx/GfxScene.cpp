@@ -618,6 +618,7 @@ void GfxScene::UpdateScene(float dt)
         gfx_actor->UpdateProps(dt_actor, (gfx_actor == player_gfx_actor));
         // Blinkers (turn signals) must always be updated
         gfx_actor->UpdateFlares(dt_actor, (gfx_actor == player_gfx_actor));
+        gfx_actor->UpdateGlass();
     }
     PerfAdd(PERF_SCENE_ACTORS, perf_actors);
     if (player_gfx_actor != nullptr)

@@ -7129,6 +7129,10 @@ void ActorSpawner::FinalizeGfxSetup()
     }
 
     m_actor->ar_managed_materials = m_managed_materials;
+    for (auto& managed_material: m_managed_materials)
+    {
+        m_actor->m_gfx_actor->RegisterGlass(managed_material.second);
+    }
 }
 
 void ActorSpawner::ValidateRotator(int id, int axis1, int axis2, NodeNum_t *nodes1, NodeNum_t *nodes2)
