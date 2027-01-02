@@ -19,6 +19,7 @@
 #include "TerrainObjectPlacer.h"
 
 #include "Application.h"
+#include "Collisions.h"
 #include "ContentManager.h"
 #include "GameContext.h"
 #include "GfxScene.h"
@@ -304,6 +305,37 @@ static bool IsTrainSpawner(std::string const& name)
     std::string lowercase = name; // Some open the menu for all vehicles
     Ogre::StringUtil::toLowerCase(lowercase);
     return has_event("spawnzone") && (has_event("shoptrain") || lowercase.find("train") != std::string::npos);
+}
+
+/// Where the mouse points at the ground or at the top of a bridge, roof...
+static Vector3 FindSurface(TerrainEditorInput const& input)
+{
+    static const float RANGE = 300.f;
+    static const float STEP = 0.5f; // Seen from above
+    static const int   REFINEMENTS = 12;
+
+    const Vector3 start = input.ray.getOrigin(), path = input.cursor - start;
+    const float flat_length = Ogre::Vector2(path.x, path.z).length();
+    const int steps = static_cast<int>(flat_length / STEP) + 1;
+    const int last = std::min(steps, static_cast<int>(RANGE / STEP));
+    Collisions* collisions = App::GetGameContext()->GetTerrain()->GetCollisions();
+    for (int i = 1; i <= last; i++)
+    {
+        float above = static_cast<float>(i - 1) / steps, below = static_cast<float>(i) / steps;
+        const float top = start.y + path.y * above + STEP; // The surface may rise
+        auto get_surface = [&](float part) { return collisions->getSurfaceHeightBelow(start.x + path.x * part, start.z + path.z * part, top); };
+        if (get_surface(below) < start.y + path.y * below)
+            continue;
+
+        for (int k = 0; k < REFINEMENTS; k++)
+        {
+            const float middle = (above + below) * 0.5f;
+            (get_surface(middle) < start.y + path.y * middle ? above : below) = middle;
+        }
+        const Vector3 place = start + path * below;
+        return Vector3(place.x, std::max(place.y, get_surface(below)), place.z);
+    }
+    return input.cursor;
 }
 
 bool TerrainObjectPlacer::SnapToTrack(TerrainEditorInput const& input, Placement& placement) const
@@ -997,10 +1029,11 @@ void TerrainObjectPlacer::Update(TerrainEditorInput const& input, float dt)
     }
     else if (vehicles)
     {
-        // The spawner puts it on the ground or on the water, now and whenever the terrain loads
+        // The spawner puts it on the surface or on the water, now and whenever the terrain loads
         placement.odef = name;
         placement.special_type = vehicle_type;
-        placement.position = input.cursor;
+        placement.is_on_surface = vehicle_type != TObjSpecialObject::BOAT;
+        placement.position = placement.is_on_surface ? FindSurface(input) : input.cursor;
         placement.rotation = Vector3(0.f, yaw, 0.f);
         m_is_vehicle_on_track = snap_to_tracks && vehicle_type != TObjSpecialObject::BOAT && this->SnapToTrack(input, placement);
         m_vehicle_position = placement.position;
@@ -1145,6 +1178,7 @@ void TerrainObjectPlacer::DeleteAlone(TerrainEditorObjectID_t id)
     placement.clears_vegetation = object->clears_vegetation;
     placement.tobj_cache_id = object->tobj_cache_id;
     placement.special_type = object->special_object_type;
+    placement.is_on_surface = object->is_on_surface;
 
     objects->destroyObject(placement.instance_name);
     m_history.Push(std::make_unique<PlaceCommand>(*this, placement, /*is_removal:*/true));
@@ -1159,6 +1193,7 @@ void TerrainObjectPlacer::Place(Placement const& p)
         TerrainEditorObjectPtr vehicle = objects->GetEditorObjects().back();
         vehicle->instance_name = p.instance_name;
         vehicle->tobj_comments = p.comments;
+        vehicle->is_on_surface = p.is_on_surface;
         objects->SpawnSinglePredefinedActor(vehicle);
         return;
     }

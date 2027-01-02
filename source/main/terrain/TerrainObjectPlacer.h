@@ -123,6 +123,7 @@ private:
         int           tobj_cache_id = -1;
         bool          clears_vegetation = false;
         bool          is_snapped = false; //!< Rails: to the end of a track
+        bool          is_on_surface = false; //!< Vehicles, see `TObjVehicle`
         TObjSpecialObject special_type = TObjSpecialObject::NONE; //!< Else a preloaded vehicle
     };
 

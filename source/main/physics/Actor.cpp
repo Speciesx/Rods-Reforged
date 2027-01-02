@@ -1574,7 +1574,7 @@ void Actor::placeOnTrack(Ogre::Vector3 const& spawnpos, Ogre::Quaternion const& 
     this->resetPosition(place.x, place.z, true, has_wheels ? this->getMinHeight() - height / up.y : spawnpos.y);
 }
 
-void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot, bool on_track)
+void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot, SpawnGround ground)
 {
     // Perform a hard reset (detach any linked actors etc...)
     this->SyncReset(/*reset_position:*/ false);
@@ -1596,13 +1596,13 @@ void Actor::softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot, bool 
         ar_nodes[i].AbsPosition = spawnpos + spawnrot * (ar_nodes[i].AbsPosition - spawnpos);
         ar_nodes[i].RelPosition = ar_nodes[i].AbsPosition - ar_origin;
     };
-    if (on_track && !m_has_fixed_nodes)
+    if (ground == SpawnGround::TRACK && !m_has_fixed_nodes)
     {
         this->placeOnTrack(spawnpos, spawnrot);
     }
     else
     {
-        this->placeAtSpawnPosition(spawnpos, m_preloaded_with_terrain ? 0.f : spawnpos.y);
+        this->placeAtSpawnPosition(spawnpos, (ground == SpawnGround::TERRAIN) ? 0.f : spawnpos.y);
     }
     m_spawn_rotation = this->getRotation();
 

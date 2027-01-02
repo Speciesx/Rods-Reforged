@@ -80,6 +80,10 @@ TerrainEditor::TerrainEditor():
     {
         m_placer->PlaceObject(odef_name, position, rotation);
     };
+    m_road_builder->move_trains = [this](std::vector<RailTrack> const& old_tracks, std::function<Vector3(Vector3 const&)> const& follow)
+    {
+        this->MoveTrains(old_tracks, follow);
+    };
     m_road_builder->delete_object = [this](TerrainEditorObjectPtr const& object)
     {
         TerrainEditorObjectPtrVec const& objects = App::GetGameContext()->GetTerrain()->getObjectManager()->GetEditorObjects();
@@ -194,6 +198,50 @@ void TerrainEditor::CommitTransform()
     this->TrackTransform();
 }
 
+void TerrainEditor::PushTransform(TerrainEditorObjectPtr const& object, Vector3 const& old_position, Vector3 const& old_rotation)
+{
+    App::GetGameContext()->GetTerrain()->getObjectManager()->EnsureUniqueInstanceName(object);
+    auto command = std::make_unique<TransformCommand>();
+    command->instance_name = object->instance_name;
+    command->old_position = old_position;
+    command->old_rotation = old_rotation;
+    command->new_position = object->position;
+    command->new_rotation = object->rotation;
+    m_history->Push(std::move(command));
+}
+
+void TerrainEditor::MoveTrains(std::vector<RailTrack> const& old_tracks, std::function<Vector3(Vector3 const&)> const& follow)
+{
+    static const float RANGE = 20.f; // From where it would be to the track
+
+    TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
+    const std::vector<RailTrack> tracks = objects->CollectRailTracks();
+    for (TerrainEditorObjectPtr const& object : objects->GetEditorObjects())
+    {
+        const bool is_train = (object->special_object_type == TObjSpecialObject::TRUCK || object->special_object_type == TObjSpecialObject::LOAD) && !IsSwitch(object->name);
+        const bool is_moved_itself = std::any_of(m_group->objects.begin(), m_group->objects.end(),
+            [&object](TerrainSelection::Object const& member) { return member.object == object; });
+        if (!is_train || is_moved_itself)
+            continue;
+
+        const Vector3 x_axis = TerrainObjectManager::CalcVehicleOrientation(object) * Vector3::UNIT_X;
+        TrackPlace place;
+        if (!FindTrackUnder(old_tracks, object->position, x_axis, place) || FindTrackUnder(tracks, object->position, x_axis, place))
+            continue;
+
+        const Vector3 target = follow(object->position);
+        Vector3 new_axis = follow(object->position + x_axis) - target;
+        if (new_axis.isZeroLength()) { new_axis = x_axis; } // At the end of the track
+        if (!FindStraightTrack(tracks, [&target](float) { return target; }, RANGE, place))
+            continue; // No track any more, `UpdateActorPlaces()` puts it onto the ground
+
+        const Vector3 old_position = object->position, old_rotation = object->rotation;
+        object->setPosition(place.position);
+        object->setRotation(GetTrackRotation(place.direction.dotProduct(new_axis) < 0.f ? -place.direction : place.direction));
+        this->PushTransform(object, old_position, old_rotation);
+    }
+}
+
 void TerrainEditor::CommitObject(TerrainEditorObjectPtr const& object, Vector3 const& start_position, Vector3 const& start_rotation)
 {
     static const float SAME_PLACE = 0.05f;
@@ -202,19 +250,8 @@ void TerrainEditor::CommitObject(TerrainEditorObjectPtr const& object, Vector3 c
         return;
 
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
-    auto push_command = [&](TerrainEditorObjectPtr const& moved, Vector3 const& old_position, Vector3 const& old_rotation)
-    {
-        objects->EnsureUniqueInstanceName(moved);
-        auto command = std::make_unique<TransformCommand>();
-        command->instance_name = moved->instance_name;
-        command->old_position = old_position;
-        command->old_rotation = old_rotation;
-        command->new_position = moved->position;
-        command->new_rotation = moved->rotation;
-        m_history->Push(std::move(command));
-    };
     m_history->BeginGroup();
-    push_command(object, start_position, start_rotation);
+    this->PushTransform(object, start_position, start_rotation);
     const std::string switch_name = GetSwitchName(object->name); // A turnout takes its switch along
     for (TerrainEditorObjectPtr const& other : objects->GetEditorObjects())
     {
@@ -223,9 +260,16 @@ void TerrainEditor::CommitObject(TerrainEditorObjectPtr const& object, Vector3 c
             const Vector3 old_position = other->position, old_rotation = other->rotation;
             other->setPosition(object->position);
             other->setRotation(object->rotation);
-            push_command(other, old_position, old_rotation);
+            this->PushTransform(other, old_position, old_rotation);
             break;
         }
+    }
+    if (object->special_object_type == TObjSpecialObject::NONE && GetRailPieces().count(object->name) != 0)
+    {
+        const Ogre::Quaternion old_orientation = TerrainObjectManager::CalcObjectOrientation(start_rotation, /*mode_standard:*/true);
+        const Ogre::Quaternion turn = TerrainObjectManager::CalcObjectOrientation(object->rotation, /*mode_standard:*/true) * old_orientation.Inverse();
+        this->MoveTrains(MakeRailTracks(object->name, start_position, old_orientation),
+            [&](Vector3 const& place) { return object->position + turn * (place - start_position); });
     }
     m_placer->ClearTreesUnder(object);
     m_history->EndGroup();
@@ -264,7 +308,7 @@ void TerrainEditor::TrackTransform()
     const TObjSpecialObject type = this->FetchSelectedObject()->special_object_type;
     m_is_on_rails = (type == TObjSpecialObject::TRUCK || type == TObjSpecialObject::LOAD)
         && (Ogre::StringUtil::endsWith(this->FetchSelectedObject()->name, ".train")
-            || App::GetGameContext()->GetTerrain()->getObjectManager()->GetActorPlace(this->FetchSelectedObject()).is_on_track);
+            || App::GetGameContext()->GetTerrain()->getObjectManager()->GetActorPlace(this->FetchSelectedObject()).ground == SpawnGround::TRACK);
 }
 
 void TerrainEditor::OnObjectRemoved(TerrainEditorObjectID_t id)
@@ -348,6 +392,8 @@ void TerrainEditor::Leave()
     TerrainObjectManager* objects = App::GetGameContext()->GetTerrain()->getObjectManager();
     objects->ReloadVegetation(m_sculptor->TakeChangedAreas());
     objects->RefreshMovedObjects();
+    objects->UpdateActorPlaces(); // The collisions of moved objects are up to date now
+    m_actor_places_state = m_history->GetStateId();
 
     if (m_history->GetStateId() != m_survey_map_state)
     {
@@ -646,6 +692,11 @@ void TerrainEditor::UpdateInputEvents(float dt)
     // Rebuilding the vegetation is too slow to do while the ground is being shaped
     if (!m_is_stroke_held)
     {
+        if (m_history->GetStateId() != m_actor_places_state)
+        {
+            m_actor_places_state = m_history->GetStateId();
+            App::GetGameContext()->GetTerrain()->getObjectManager()->UpdateActorPlaces();
+        }
         const std::vector<RoadFootprint::Area> changed_areas = m_sculptor->TakeChangedAreas();
         if (!changed_areas.empty())
         {
@@ -1259,6 +1310,7 @@ bool TerrainEditor::WriteEditsToTobjFiles(std::string const& resource_group)
                     dst.position = src->position;
                     dst.tobj_rotation = src->rotation;
                     dst.type = src->special_object_type;
+                    dst.is_on_surface = src->is_on_surface;
                     dst.comments = src->tobj_comments;
 
                     tobj->vehicles.push_back(dst);
@@ -1741,13 +1793,13 @@ void TerrainEditorObjectRefreshActorVisual(TerrainEditorObjectPtr obj)
     ROR_ASSERT(actor != ActorManager::ACTORPTR_NULL);
     if (actor != ActorManager::ACTORPTR_NULL)
     {
-        const TerrainObjectManager::ActorPlace place = App::GetGameContext()->GetTerrain()->getObjectManager()->GetActorPlace(obj);
+        const ActorPlace place = obj->actor_place = App::GetGameContext()->GetTerrain()->getObjectManager()->GetActorPlace(obj);
         ActorModifyRequest* req = new ActorModifyRequest();
         req->amr_type = ActorModifyRequest::Type::SOFT_RESPAWN;
         req->amr_actor = actor->ar_instance_id;
         req->amr_softrespawn_position = place.position;
         req->amr_softrespawn_rotation = place.orientation;
-        req->amr_softrespawn_on_track = place.is_on_track;
+        req->amr_softrespawn_ground = place.ground;
         App::GetGameContext()->PushMessage(Message(MSG_SIM_MODIFY_ACTOR_REQUESTED, (void*)req));
         req = nullptr;
     }

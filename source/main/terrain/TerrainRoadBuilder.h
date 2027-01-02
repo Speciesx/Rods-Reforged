@@ -129,6 +129,7 @@ public:
     bool PlaceTurnout(bool to_left, bool is_reversed);
     std::function<void(std::string const& odef_name, Ogre::Vector3 const& position, Ogre::Vector3 const& rotation)> place_object; //!< Undoable
     std::function<void(TerrainEditorObjectPtr const& object)> delete_object; //!< Undoable
+    std::function<void(std::vector<RailTrack> const& old_tracks, std::function<Ogre::Vector3(Ogre::Vector3 const&)> const& follow)> move_trains; //!< Undoable
 
     /// Left click on an end: build on from there; on the terrain: next point; on the road: select the piece between two points,
     /// then on the terrain: a new road or track which begins in the side of that piece, with a junction or turnout.

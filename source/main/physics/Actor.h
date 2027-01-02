@@ -142,7 +142,7 @@ public:
     /// @param spawnpos On the top of the rails; the nodes are around it, already rotated
     /// @param spawnrot The X axis runs along the track, as in the definition file
     void              placeOnTrack(Ogre::Vector3 const& spawnpos, Ogre::Quaternion const& spawnrot);
-    void              softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot, bool on_track); //!< Use `MSG_SIM_MODIFY_ACTOR_REQUESTED` with type `SOFT_RESPAWN`; Resets the actor to given position as if spawned there (pivot point is `spawnpos`).
+    void              softRespawn(Ogre::Vector3 spawnpos, Ogre::Quaternion spawnrot, SpawnGround ground); //!< Use `MSG_SIM_MODIFY_ACTOR_REQUESTED` with type `SOFT_RESPAWN`; Resets the actor to given position as if spawned there (pivot point is `spawnpos`).
     void              requestRotation(float rotation, Ogre::Vector3 center) { m_rotation_request += rotation; m_rotation_request_center = center; };
     void              requestAngleSnap(int division) { m_anglesnap_request = division; };
     void              requestTranslation(Ogre::Vector3 translation) { m_translation_request += translation; };

@@ -1249,7 +1249,7 @@ void TerrainEditorPanel::DrawVehicleOutline()
     TerrainObjectPlacer const& placer = editor->GetPlacer();
     const bool is_on_track = placer.IsVehicleOnTrack();
     const float half_length = is_on_track ? 10.f : 4.f, half_width = is_on_track ? 1.5f : 1.3f;
-    if (is_on_track) { center = placer.GetVehiclePosition(); }
+    center = placer.GetVehiclePosition();
     const Ogre::Quaternion rotation = is_on_track ? TerrainObjectManager::CalcObjectOrientation(placer.GetVehicleRotation(), /*mode_standard:*/true)
         : Ogre::Quaternion(Ogre::Degree(placer.yaw), Ogre::Vector3::UNIT_Y);
     Ogre::TerrainGroup* terrain_group = App::GetGameContext()->GetTerrain()->getGeometryManager()->getTerrainGroup();

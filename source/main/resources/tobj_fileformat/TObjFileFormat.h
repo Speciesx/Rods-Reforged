@@ -102,6 +102,7 @@ struct TObjVehicle
     Ogre::Vector3       tobj_rotation; //!< Original rotation specified in .TOBJ file.
     char                name[TObj::STR_LEN];
     TObjSpecialObject type;
+    bool                is_on_surface = false; //!< Opt-in: stands on a bridge or roof if there is one at this height, else always on the ground
     std::string         comments; //!< Comment line(s) preceding the vehicle-line in the .TOBJ file.
 };
 
@@ -194,6 +195,7 @@ private:
     const char*                m_cur_line_trimmed;
     float                      m_default_rendering_distance;
     bool                       m_clears_vegetation;
+    bool                       m_is_on_surface;
     std::string                m_preceding_line_comments;
 
     // Procedural roads

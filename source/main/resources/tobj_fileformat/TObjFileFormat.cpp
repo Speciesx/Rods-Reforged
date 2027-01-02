@@ -65,6 +65,7 @@ void TObjParser::Prepare()
     m_road2_num_blocks   = 0;
     m_default_rendering_distance = 0.f;
     m_clears_vegetation  = false;
+    m_is_on_surface      = false;
     m_rot_yxz            = false;
     
     m_def = TObjDocumentPtr(new TObjDocument());
@@ -151,6 +152,16 @@ bool TObjParser::ProcessCurrentLine()
             LOG(fmt::format("too few parameters on line: '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
         }
         m_clears_vegetation = value != 0;
+        return true;
+    }
+    if (strncmp(m_cur_line, "set_on_surface", 14) == 0) // For the vehicles below
+    {
+        int value = 0;
+        if (sscanf(m_cur_line, "set_on_surface %d", &value) != 1)
+        {
+            LOG(fmt::format("too few parameters on line: '{}' ({}, line {})", m_cur_line, m_filename, m_line_number));
+        }
+        m_is_on_surface = value != 0;
         return true;
     }
     if (strncmp(m_cur_line, "rot_yxz", 7) == 0)
@@ -471,6 +482,7 @@ void TObjParser::ProcessActorObject(const TObjEntry& object)
     v.tobj_rotation = object.rotation;
     v.rotation = this->CalcRotation(object.rotation, m_rot_yxz);
     v.type = object.special;
+    v.is_on_surface = m_is_on_surface;
     v.comments = object.comments;
     strcpy(v.name, object.type);
 
@@ -681,8 +693,16 @@ void TObj::WriteToStream(TObjDocumentPtr doc, Ogre::DataStreamPtr stream)
 
     // vehicles ('truck', 'truck2', 'boat', 'load', 'machine')
     WriteTObjDelimiter(stream, "vehicles/loads/machines", doc->vehicles.size());
+    bool is_on_surface = false;
     for (TObjVehicle& vehicle : doc->vehicles)
     {
+        if (vehicle.is_on_surface != is_on_surface)
+        {
+            is_on_surface = vehicle.is_on_surface;
+            const std::string line = fmt::format("set_on_surface {}\n", is_on_surface ? 1 : 0);
+            stream->write(line.c_str(), line.length());
+        }
+
         // Handle preceding comments
         if (vehicle.comments != "")
         {

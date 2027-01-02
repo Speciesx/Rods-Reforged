@@ -288,6 +288,7 @@ void TerrainObjectManager::LoadTObjFile(Ogre::String tobj_name)
         int tobj_cache_id = (int)m_tobj_cache.size() - 1;
         this->ProcessPredefinedActor(tobj_cache_id, veh.name, veh.position, veh.tobj_rotation, veh.type);
         m_editor_objects.back()->tobj_comments = veh.comments;
+        m_editor_objects.back()->is_on_surface = veh.is_on_surface;
     }
 
     // Entries
@@ -1399,8 +1400,10 @@ std::vector<RailTrack> TerrainObjectManager::CollectRailTracks() const
     return tracks;
 }
 
-TerrainObjectManager::ActorPlace TerrainObjectManager::GetActorPlace(TerrainEditorObjectPtr const& object)
+ActorPlace TerrainObjectManager::GetActorPlace(TerrainEditorObjectPtr const& object, std::vector<RailTrack> const& tracks)
 {
+    static const float STEP = 0.5f; // The surface may be a bit higher than it was
+
     ActorPlace place;
     place.position = object->position;
     place.orientation = CalcVehicleOrientation(object);
@@ -1410,13 +1413,39 @@ TerrainObjectManager::ActorPlace TerrainObjectManager::GetActorPlace(TerrainEdit
 
     TrackPlace track;
     const Vector3 x_axis = place.orientation * Vector3::UNIT_X;
-    if (FindTrackUnder(this->CollectRailTracks(), place.position, x_axis, track))
+    if (FindTrackUnder(tracks, place.position, x_axis, track))
     {
-        place.is_on_track = true;
+        place.ground = SpawnGround::TRACK;
         place.position = track.position;
         place.orientation = CalcObjectOrientation(GetTrackRotation(track.direction.dotProduct(x_axis) < 0.f ? -track.direction : track.direction), /*mode_standard:*/true);
     }
+    else if (object->is_on_surface)
+    {
+        place.ground = SpawnGround::SURFACE;
+        place.position.y = terrainManager->GetCollisions()->getSurfaceHeightBelow(place.position.x, place.position.z, place.position.y + STEP);
+    }
     return place;
+}
+
+void TerrainObjectManager::UpdateActorPlaces()
+{
+    static const float TOLERANCE = 0.001f;
+    static const Ogre::Radian MAX_TURN(0.001f);
+
+    const std::vector<RailTrack> tracks = this->CollectRailTracks();
+    for (TerrainEditorObjectPtr const& object : m_editor_objects)
+    {
+        if (object->special_object_type == TObjSpecialObject::NONE
+            || App::GetGameContext()->GetActorManager()->GetActorById(object->actor_instance_id) == ActorManager::ACTORPTR_NULL)
+            continue;
+
+        const ActorPlace place = this->GetActorPlace(object, tracks);
+        if (place.ground != object->actor_place.ground || !place.position.positionEquals(object->actor_place.position, TOLERANCE)
+            || !place.orientation.equals(object->actor_place.orientation, MAX_TURN))
+        {
+            object->setPosition(object->position);
+        }
+    }
 }
 
 void TerrainObjectManager::SpawnSinglePredefinedActor(TerrainEditorObjectPtr const& object)
@@ -1444,12 +1473,12 @@ void TerrainObjectManager::SpawnSinglePredefinedActor(TerrainEditorObjectPtr con
 
     ActorSpawnRequest* rq = new ActorSpawnRequest;
     rq->asr_instance_id = object->actor_instance_id;
-    const ActorPlace place = this->GetActorPlace(object);
+    const ActorPlace place = object->actor_place = this->GetActorPlace(object);
     rq->asr_position = place.position;
     rq->asr_filename = object->name;
     rq->asr_cache_entry = App::GetCacheSystem()->FindEntryInBundle(terrainManager->getCacheEntry()->resource_bundle_path, object->name); // Maps may use the same names
     rq->asr_rotation = place.orientation;
-    rq->asr_on_track = place.is_on_track;
+    rq->asr_ground = place.ground;
     rq->asr_origin = ActorSpawnRequest::Origin::TERRN_DEF;
     rq->asr_free_position = (object->special_object_type == TObjSpecialObject::TRUCK2);
     rq->asr_terrn_machine = (object->special_object_type == TObjSpecialObject::MACHINE);

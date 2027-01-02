@@ -28,6 +28,7 @@
 #include "MeshObject.h"
 #include "ProceduralManager.h"
 #include "RoadFootprint.h"
+#include "SimData.h"
 #include "SurveyMapEntity.h"
 #include "TerrainGrass.h"
 
@@ -114,14 +115,8 @@ public:
     void           SpawnSinglePredefinedActor(TerrainEditorObjectPtr const& object);
     bool           GetEditorObjectFlagRotYXZ(TerrainEditorObjectPtr const& object);
     static Ogre::Quaternion CalcVehicleOrientation(TerrainEditorObjectPtr const& object); //!< Of a preloaded actor
-    /// For spawning a preloaded actor
-    struct ActorPlace
-    {
-        Ogre::Vector3    position;
-        Ogre::Quaternion orientation;
-        bool             is_on_track = false; //!< On rails, its wheels have to be exactly there
-    };
-    ActorPlace     GetActorPlace(TerrainEditorObjectPtr const& object);
+    ActorPlace GetActorPlace(TerrainEditorObjectPtr const& object) { return this->GetActorPlace(object, this->CollectRailTracks()); }
+    void           UpdateActorPlaces(); //!< After tracks, roads, objects or the ground were changed: moves those which stood on that
     std::vector<RailTrack> CollectRailTracks() const; //!< All tracks on the terrain: rail pieces and railways
     void           LoadPredefinedActors();
     bool           HasPredefinedActors() { return m_has_predefined_actors; };
@@ -146,6 +141,7 @@ public:
     Forests::PagedGeometry* CreateGrass(TObjGrass const& grass, Ogre::SceneNode* grouping_node, std::function<float(float x, float z)> density = nullptr);
     void           DestroyGrass(Forests::PagedGeometry* grass);
 
+    ActorPlace GetActorPlace(TerrainEditorObjectPtr const& object, std::vector<RailTrack> const& tracks);
     void ProcessPredefinedActor(int tobj_cache_id, const std::string& name, const Ogre::Vector3 position, const Ogre::Vector3 rotation, const TObjSpecialObject type);
 
     LocalizerVec& GetLocalizers() { return m_localizers; }

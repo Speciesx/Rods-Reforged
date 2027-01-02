@@ -133,7 +133,7 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
     actor->m_has_fixed_nodes = spawner.GetMemoryRequirements().num_fixes != 0;
     actor->m_has_free_position = rq.asr_free_position;
     float miny = 0.0f;
-    if (!actor->m_preloaded_with_terrain)
+    if (rq.asr_ground != SpawnGround::TERRAIN)
     {
         miny = rq.asr_position.y;
     }
@@ -143,7 +143,7 @@ ActorPtr ActorManager::CreateNewActor(ActorSpawnRequest rq, RigDef::DocumentPtr 
     }
     Ogre::Vector3 vehicle_position;
     const bool is_on_track = !actor->m_has_fixed_nodes
-        && (rq.asr_on_track || (rq.asr_spawnbox != nullptr && Ogre::StringUtil::endsWith(rq.asr_filename, ".train")));
+        && (rq.asr_ground == SpawnGround::TRACK || (rq.asr_spawnbox != nullptr && Ogre::StringUtil::endsWith(rq.asr_filename, ".train")));
     if (is_on_track)
     {
         const float track_height = (rq.asr_spawnbox != nullptr) ? miny : rq.asr_position.y;

@@ -480,7 +480,7 @@ void GameContext::ModifyActor(ActorModifyRequest& rq)
     }
     else if (rq.amr_type == ActorModifyRequest::Type::SOFT_RESPAWN)
     {
-        actor->softRespawn(rq.amr_softrespawn_position, rq.amr_softrespawn_rotation, rq.amr_softrespawn_on_track);
+        actor->softRespawn(rq.amr_softrespawn_position, rq.amr_softrespawn_rotation, rq.amr_softrespawn_ground);
     }
 }
 

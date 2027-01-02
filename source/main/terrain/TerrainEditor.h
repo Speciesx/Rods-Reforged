@@ -23,7 +23,9 @@
 
 #include "Application.h"
 #include "RefCountingObject.h"
+#include "SimData.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -97,6 +99,8 @@ public:
     // ~ only for preloaded actors:
     TObjSpecialObject special_object_type = TObjSpecialObject::NONE;
     ActorInstanceID_t actor_instance_id = ACTORINSTANCEID_INVALID;
+    bool is_on_surface = false;    //!< See `TObjVehicle`
+    ActorPlace actor_place;  //!< When it was spawned or moved the last time
 
     // Functions are exported to AngelScript
     Ogre::Vector3 const& getPosition();
@@ -267,6 +271,12 @@ private:
     bool                m_is_camera_switched = false; //!< Back when leaving
     bool                m_is_finish_road_requested = false;
     Water               m_requested_water;
+    void PushTransform(TerrainEditorObjectPtr const& object, Ogre::Vector3 const& old_position, Ogre::Vector3 const& old_rotation); //!< Undo step, the object is already there
+    /// Trains go along with the track they stand on. Joins the undo step of the track
+    /// @param old_tracks Of what was changed
+    /// @param follow Where a place on the old track is now
+    void MoveTrains(std::vector<std::vector<Ogre::Vector3>> const& old_tracks, std::function<Ogre::Vector3(Ogre::Vector3 const&)> const& follow);
+
     bool                m_is_water_requested = false;
     bool                m_is_water_finished = false;
     bool                m_is_water_changing = false;
@@ -284,6 +294,7 @@ private:
     TerrainEditorObjectID_t m_selected_object_id = TERRAINEDITOROBJECTID_INVALID;
     Ogre::Vector3       m_tracked_position = Ogre::Vector3::ZERO; //!< Of the selected object, as the undo history knows it
     Ogre::Vector3       m_tracked_rotation = Ogre::Vector3::ZERO;
+    int                 m_actor_places_state = 0; //!< Of the undo history, see `TerrainObjectManager::UpdateActorPlaces()`
     bool                m_is_on_rails = false; //!< The selected object is a locomotive or wagon, it snaps to tracks when it's moved
     int                 m_selected_tree_id = -1;    //!< Painted tree; never together with an object
     std::unique_ptr<TObjTreeInstance> m_tracked_tree; //!< Same as `m_tracked_position`, for the tree

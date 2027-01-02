@@ -2239,6 +2239,11 @@ void TerrainRoadBuilder::Commit(ProceduralObjectPtr road, RoadState const& befor
     this->MoveJoinedRoads({{road, before}}, parts, old_segments);
     this->PushBridges(road, get_range(new_count));
     this->PrepareGround(parts, old_segments, keeps_steep_ground);
+    if (is_changed && old_count > 1 && ProceduralManager::IsRailway(road) && move_trains)
+    {
+        const ProceduralObjectPtr old_road = MakeRoad(before);
+        move_trains({ ProceduralManager::GetRailTrack(old_road) }, [&](Vector3 const& place) { return FollowRoad(old_road, road, place); });
+    }
     m_history.EndGroup();
     RefreshAll(parts); // Last, because their shape depends on the ground
 }
