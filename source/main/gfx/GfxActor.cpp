@@ -528,14 +528,15 @@ void RoR::GfxActor::UpdateVideoCameras(float dt)
             vidcam.vcam_render_window->update();
 
         // get the normal of the camera plane now
-        const Ogre::Vector3 abs_pos_center = m_simbuf.simbuf_nodes[vidcam.vcam_node_center].AbsPosition;
-        const Ogre::Vector3 abs_pos_z = m_simbuf.simbuf_nodes[vidcam.vcam_node_dir_z].AbsPosition;
-        const Ogre::Vector3 abs_pos_y = m_simbuf.simbuf_nodes[vidcam.vcam_node_dir_y].AbsPosition;
+        NodeSB* nodes = this->GetLocalNodeBuffer();
+        const Ogre::Vector3 abs_pos_center = nodes[vidcam.vcam_node_center].AbsPosition;
+        const Ogre::Vector3 abs_pos_z = nodes[vidcam.vcam_node_dir_z].AbsPosition;
+        const Ogre::Vector3 abs_pos_y = nodes[vidcam.vcam_node_dir_y].AbsPosition;
         Ogre::Vector3 normal = (-(abs_pos_center - abs_pos_z)).crossProduct(-(abs_pos_center - abs_pos_y));
         normal.normalise();
 
         // add user set offset
-        Ogre::Vector3 pos = m_simbuf.simbuf_nodes[vidcam.vcam_node_alt_pos].AbsPosition +
+        Ogre::Vector3 pos = nodes[vidcam.vcam_node_alt_pos].AbsPosition +
             (vidcam.vcam_pos_offset.x * normal) +
             (vidcam.vcam_pos_offset.y * (abs_pos_center - abs_pos_y)) +
             (vidcam.vcam_pos_offset.z * (abs_pos_center - abs_pos_z));
@@ -552,7 +553,8 @@ void RoR::GfxActor::UpdateVideoCameras(float dt)
             //rotate the normal of the mirror by user rotation setting so it reflects correct
             normal = vidcam.vcam_rotation * normal;
             // merge camera direction and reflect it on our plane
-            vidcam.vcam_ogre_camera->getParentSceneNode()->setDirection((pos - App::GetCameraManager()->GetCameraNode()->getPosition()).reflect(normal));
+            const Ogre::Vector3 eye = App::GetCameraManager()->GetCameraNode()->getPosition() - m_simbuf.simbuf_origin;
+            vidcam.vcam_ogre_camera->getParentSceneNode()->setDirection((pos - eye).reflect(normal));
         }
         else if (vidcam.vcam_role == VCAM_ROLE_VIDEOCAM)
         {
@@ -567,7 +569,7 @@ void RoR::GfxActor::UpdateVideoCameras(float dt)
         else if (vidcam.vcam_role == VCAM_ROLE_TRACKING_VIDEOCAM 
             || vidcam.vcam_role == VCAM_ROLE_TRACKING_MIRROR || vidcam.vcam_role == VCAM_ROLE_TRACKING_MIRROR_NOFLIP)
         {
-            normal = m_simbuf.simbuf_nodes[vidcam.vcam_node_lookat].AbsPosition - pos;
+            normal = nodes[vidcam.vcam_node_lookat].AbsPosition - pos;
             normal.normalise();
             Ogre::Vector3 refx = abs_pos_z - abs_pos_center;
             refx.normalise();
@@ -579,14 +581,15 @@ void RoR::GfxActor::UpdateVideoCameras(float dt)
             vidcam.vcam_ogre_camera->getParentSceneNode()->setOrientation(rot * vidcam.vcam_rotation); // rotate the camera orientation towards the calculated cam direction plus user rotation
         }
 
+        const Ogre::Vector3 world_pos = this->LocalToWorld(pos);
         if (vidcam.vcam_debug_node != nullptr)
         {
-            vidcam.vcam_debug_node->setPosition(pos);
+            vidcam.vcam_debug_node->setPosition(world_pos);
             vidcam.vcam_debug_node->setOrientation(vidcam.vcam_ogre_camera->getParentSceneNode()->getOrientation());
         }
 
         // set the new position
-        vidcam.vcam_ogre_camera->getParentSceneNode()->setPosition(pos);
+        vidcam.vcam_ogre_camera->getParentSceneNode()->setPosition(world_pos);
     }
 }
 
@@ -2506,7 +2509,7 @@ void RoR::GfxActor::CalculateDriverPos(Ogre::Vector3& out_pos, Ogre::Quaternion&
     ROR_ASSERT(m_driverseat_prop_index != -1);
     Prop* driverseat_prop = &m_props[m_driverseat_prop_index];
 
-    NodeSB* nodes = this->GetSimNodeBuffer();
+    NodeSB* nodes = this->GetLocalNodeBuffer();
 
     const Ogre::Vector3 x_pos = nodes[driverseat_prop->pp_node_x].AbsPosition;
     const Ogre::Vector3 y_pos = nodes[driverseat_prop->pp_node_y].AbsPosition;
@@ -2521,7 +2524,7 @@ void RoR::GfxActor::CalculateDriverPos(Ogre::Vector3& out_pos, Ogre::Quaternion&
     pos += (driverseat_prop->pp_offset.x * x_vec);
     pos += (driverseat_prop->pp_offset.y * y_vec);
     pos += (driverseat_prop->pp_offset.z * normal);
-    out_pos = pos;
+    out_pos = this->LocalToWorld(pos);
 
     // Output orientation
     const Ogre::Vector3 x_vec_norm = x_vec.normalisedCopy();
