@@ -185,8 +185,9 @@ int FlexObj::ComputeVertexPos(int tidx, int v, std::vector<CabSubmesh>& submeshe
 
 Vector3 FlexObj::UpdateMesh()
 {
-    RoR::NodeSB* all_nodes = m_gfx_actor->GetSimNodeBuffer();
+    RoR::NodeSB* all_nodes = m_gfx_actor->GetLocalNodeBuffer();
     Ogre::Vector3 center=(all_nodes[m_vertex_nodes[0]].AbsPosition+all_nodes[m_vertex_nodes[1]].AbsPosition)/2.0;
+    const Ogre::Vector3 world_center = m_gfx_actor->LocalToWorld(center);
     for (size_t i=0; i<m_vertex_count; i++)
     {
         //set position
@@ -224,7 +225,7 @@ Vector3 FlexObj::UpdateMesh()
         m_vertices[i].normal = approx_normalise(m_vertices[i].normal);
     }
 
-    return center;
+    return world_center;
 }
 
 void FlexObj::ComputeFlexObj()

@@ -618,7 +618,7 @@ void FlexBody::computeFlexbody(bool on_gpu)
 {
     if (m_has_texture_blend) updateBlend();
 
-    RoR::NodeSB* nodes = m_gfx_actor->GetSimNodeBuffer();
+    RoR::NodeSB* nodes = m_gfx_actor->GetLocalNodeBuffer();
 
     // compute the local center
     if (m_node_center >= 0)
@@ -634,6 +634,7 @@ void FlexBody::computeFlexbody(bool on_gpu)
     {
         m_flexit_center = nodes[0].AbsPosition;
     }
+    m_world_center = m_gfx_actor->LocalToWorld(m_flexit_center);
 
     if (on_gpu)
     {
@@ -784,7 +785,7 @@ void FlexBody::updateFlexbodyVertexBuffers(FlexbodyGpu* gpu)
 
     // The cube from the constructor fits any rotation, but is so large that shadow maps and water draw what they can't show
     m_scene_entity->getMesh()->_setBounds(m_dst_bounds, true);
-    m_scene_node->setPosition(m_flexit_center);
+    m_scene_node->setPosition(m_world_center);
 }
 
 void FlexBody::reset()

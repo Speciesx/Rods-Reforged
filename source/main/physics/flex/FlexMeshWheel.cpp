@@ -187,10 +187,12 @@ FlexMeshWheel::~FlexMeshWheel()
 
 Vector3 FlexMeshWheel::updateVertices()
 {
-    RoR::NodeSB* all_nodes = m_gfx_actor->GetSimNodeBuffer();
+    RoR::NodeSB* all_nodes = m_gfx_actor->GetLocalNodeBuffer();
     const SimdVector3 axis_start(all_nodes[m_axis_node0_idx]);
     const SimdVector3 axis_end(all_nodes[m_axis_node1_idx]);
-    const SimdVector3 center = (axis_start + axis_end) * 0.5f;
+    Vector3 local_center = ((axis_start + axis_end) * 0.5f).ToOgre();
+    const Vector3 world_center = m_gfx_actor->LocalToWorld(local_center);
+    const SimdVector3 center(local_center);
     const SimdVector3 axis = Normalise(axis_start - axis_end);
     const float norm_factor = 1.f / m_norm_y;
 
@@ -242,7 +244,7 @@ Vector3 FlexMeshWheel::updateVertices()
     }
 
     m_bounds = bounds.ToOgre();
-    return center.ToOgre();
+    return world_center;
 }
 
 void FlexMeshWheel::setVisible(bool visible)
@@ -252,9 +254,9 @@ void FlexMeshWheel::setVisible(bool visible)
 
 bool FlexMeshWheel::flexitPrepare()
 {
-    RoR::NodeSB* all_nodes = m_gfx_actor->GetSimNodeBuffer();
+    RoR::NodeSB* all_nodes = m_gfx_actor->GetLocalNodeBuffer();
     Vector3 center = (all_nodes[m_axis_node0_idx].AbsPosition + all_nodes[m_axis_node1_idx].AbsPosition) / 2.0;
-    m_rim_scene_node->setPosition(center);
+    m_rim_scene_node->setPosition(m_gfx_actor->LocalToWorld(center));
 
     Vector3 axis = all_nodes[m_axis_node0_idx].AbsPosition - all_nodes[m_axis_node1_idx].AbsPosition;
     axis.normalise();

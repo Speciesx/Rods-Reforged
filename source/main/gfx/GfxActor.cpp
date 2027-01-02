@@ -1843,7 +1843,9 @@ void RoR::GfxActor::UpdateRods()
 
     const RodTemplate& tpl = GetRodTemplate();
     const size_t num_verts = tpl.pos.size();
-    NodeSB* nodes1 = this->GetSimNodeBuffer();
+    NodeSB* nodes1 = this->GetLocalNodeBuffer();
+    Ogre::Vector3 center = nodes1[0].AbsPosition;
+    m_gfx_beams_parent_scenenode->setPosition(this->LocalToWorld(center));
 
     // Pass 1: count the visible beams of each batch
     for (RodBatch& batch: m_rod_batches)
@@ -1888,9 +1890,10 @@ void RoR::GfxActor::UpdateRods()
             continue;
         }
 
-        const Ogre::Vector3 pos1 = nodes1[rod.rod_node1].AbsPosition;
-        NodeSB* nodes2 = rod.rod_target_actor->GetGfxActor()->GetSimNodeBuffer();
-        const Ogre::Vector3 pos2 = nodes2[rod.rod_node2].AbsPosition;
+        const Ogre::Vector3 pos1 = nodes1[rod.rod_node1].AbsPosition - center;
+        GfxActor* target = rod.rod_target_actor->GetGfxActor();
+        const Ogre::Vector3 pos2 = target->GetLocalNodeBuffer()[rod.rod_node2].AbsPosition
+            + (target->m_simbuf.simbuf_origin - m_simbuf.simbuf_origin) - center;
 
         // Same transform as a per-beam SceneNode: scale (diameter, length, diameter), rotate Y onto the beam, move to its middle
         const float diameter = rod.rod_diameter;
@@ -1934,6 +1937,25 @@ void RoR::GfxActor::UpdateRods()
         batch.rb_object->setBoundingBox(batch.rb_aabb); // the update doesn't shrink the old box
         batch.rb_object->setVisible(batch.rb_base > 0);
     }
+}
+
+Ogre::Vector3 RoR::GfxActor::GetCameraRounding() const
+{
+    // The camera of the cabin is at the rounded world position of its node. The vehicle has to move by the same fraction of a
+    // millimeter, or the cabin jumps around the camera.
+    const int cinecam = m_actor->ar_current_cinecam;
+    if (cinecam < 0 || cinecam >= m_actor->ar_num_cinecams)
+        return Ogre::Vector3::ZERO;
+
+    node_t const& node = m_actor->ar_nodes[m_actor->ar_cinecam_node[cinecam]];
+    return (node.AbsPosition - m_actor->ar_origin) - node.RelPosition;
+}
+
+Ogre::Vector3 RoR::GfxActor::LocalToWorld(Ogre::Vector3& local) const
+{
+    const Ogre::Vector3 world = m_simbuf.simbuf_origin + local;
+    local = world - m_simbuf.simbuf_origin;
+    return world;
 }
 
 void RoR::GfxActor::ScaleActor(Ogre::Vector3 relpos, float ratio)
@@ -2028,16 +2050,22 @@ void RoR::GfxActor::UpdateSimDataBuffer()
 
     // Elements: nodes
     m_simbuf.simbuf_nodes.resize(m_actor->ar_num_nodes);
+    m_simbuf.simbuf_local_nodes.resize(m_actor->ar_num_nodes);
+    m_simbuf.simbuf_origin = m_actor->ar_origin;
+    const Ogre::Vector3 camera_rounding = this->GetCameraRounding();
     for (int i = 0; i < m_actor->ar_num_nodes; ++i)
     {
-        auto node = m_actor->ar_nodes[i];
+        node_t const& node = m_actor->ar_nodes[i];
         m_simbuf.simbuf_nodes[i].AbsPosition = node.AbsPosition;
         m_simbuf.simbuf_nodes[i].nd_has_contact = node.nd_has_ground_contact || node.nd_has_mesh_contact;
+        m_simbuf.simbuf_local_nodes[i].AbsPosition = node.RelPosition + camera_rounding;
+        m_simbuf.simbuf_local_nodes[i].nd_has_contact = m_simbuf.simbuf_nodes[i].nd_has_contact;
     }
 
     for (NodeGfx& nx: m_gfx_nodes)
     {
         m_simbuf.simbuf_nodes[nx.nx_node_idx].nd_is_wet = (nx.nx_wet_time_sec != -1.f);
+        m_simbuf.simbuf_local_nodes[nx.nx_node_idx].nd_is_wet = (nx.nx_wet_time_sec != -1.f);
     }
 
     // Elements: beams
@@ -2677,7 +2705,7 @@ void RoR::GfxActor::UpdateProps(float dt, bool is_player_actor)
 {
     using namespace Ogre;
 
-    NodeSB* nodes = this->GetSimNodeBuffer();
+    NodeSB* nodes = this->GetLocalNodeBuffer();
 
     // Update prop meshes
     for (Prop& prop: m_props)
@@ -2713,7 +2741,8 @@ void RoR::GfxActor::UpdateProps(float dt, bool is_player_actor)
         Vector3 normal = (diffY.crossProduct(diffX)).normalisedCopy();
 
         Vector3 mposition = nodes[prop.pp_node_ref].AbsPosition + prop.pp_offset.x * diffX + prop.pp_offset.y * diffY;
-        prop.pp_scene_node->setPosition(mposition + normal * prop.pp_offset.z);
+        mposition += normal * prop.pp_offset.z;
+        prop.pp_scene_node->setPosition(this->LocalToWorld(mposition));
 
         Vector3 refx = diffX.normalisedCopy();
         Vector3 refy = refx.crossProduct(normal);
@@ -2724,7 +2753,8 @@ void RoR::GfxActor::UpdateProps(float dt, bool is_player_actor)
         {
             Quaternion brot = Quaternion(Degree(-59.0), Vector3::UNIT_X);
             brot = brot * Quaternion(Degree(m_simbuf.simbuf_hydro_dir_state * prop.pp_wheel_rot_degree), Vector3::UNIT_Y);
-            prop.pp_wheel_scene_node->setPosition(mposition + normal * prop.pp_offset.z + orientation * prop.pp_wheel_pos);
+            Vector3 wheel_position = mposition + orientation * prop.pp_wheel_pos;
+            prop.pp_wheel_scene_node->setPosition(this->LocalToWorld(wheel_position));
             prop.pp_wheel_scene_node->setOrientation(orientation * brot);
         }
     }
@@ -3631,7 +3661,7 @@ void RoR::GfxActor::FinishFlexbodyTasks()
 
     if (m_flexbody_gpu != nullptr)
     {
-        m_flexbody_gpu->SetNodes(m_simbuf.simbuf_nodes.data(), m_simbuf.simbuf_nodes.size());
+        m_flexbody_gpu->SetNodes(m_simbuf.simbuf_local_nodes.data(), m_simbuf.simbuf_local_nodes.size());
         for (FlexBody* fb: m_flexbodies)
         {
             if (fb->isVisible())

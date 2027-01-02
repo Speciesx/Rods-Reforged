@@ -119,7 +119,8 @@ private:
 
     RoR::GfxActor*    m_gfx_actor = nullptr;
     size_t            m_vertex_count = 0;
-    Ogre::Vector3     m_flexit_center = Ogre::Vector3::ZERO; //!< Updated per frame
+    Ogre::Vector3     m_flexit_center = Ogre::Vector3::ZERO; //!< Updated per frame. See `GfxActor::GetLocalNodeBuffer()`
+    Ogre::Vector3     m_world_center = Ogre::Vector3::ZERO;  //!< Updated per frame. Position of the scene node
     FlexbodyID_t      m_id = FLEXBODYID_INVALID; // Filled by FlexFactory
     PlaceholderType   m_placeholder_type = PlaceholderType::NOT_A_PLACEHOLDER;
 

@@ -135,6 +135,10 @@ public:
     void                 UpdateSimDataBuffer(); //!< Copies sim. data from `Actor` to `GfxActor` for later update
     ActorSB&             GetSimDataBuffer() { return m_simbuf; }
     NodeSB*              GetSimNodeBuffer() { return m_simbuf.simbuf_nodes.data(); }
+    /// For shapes and directions. World positions are rounded, 10 km from the origin of the map to 1 mm: a cabin made of them trembles.
+    /// These here are small numbers. Use `LocalToWorld()` to get the position of the scene node.
+    NodeSB*              GetLocalNodeBuffer() { return m_simbuf.simbuf_local_nodes.data(); }
+    Ogre::Vector3        LocalToWorld(Ogre::Vector3& local) const; //!< Changes `local` to what the rounded world position stands for
 
     // Internal updates
 
@@ -165,6 +169,8 @@ public:
 private:
 
     float UpdateSmoothShift(PropAnim& anim, float dt, float new_target_cstate); // Helper for `CalcPropAnimation()`
+
+    Ogre::Vector3 GetCameraRounding() const; // Helper for `UpdateSimDataBuffer()`
 
     std::vector<Ogre::Vector3> GetVisibleTyre(size_t wheel_index); // Helper for `WheelMud`
 

@@ -242,10 +242,12 @@ FlexMesh::~FlexMesh()
 
 Vector3 FlexMesh::updateVertices()
 {
-    RoR::NodeSB* all_nodes = m_gfx_actor->GetSimNodeBuffer();
+    RoR::NodeSB* all_nodes = m_gfx_actor->GetLocalNodeBuffer();
     const SimdVector3 axis_start(all_nodes[m_vertex_nodes[0]]);
     const SimdVector3 axis_end(all_nodes[m_vertex_nodes[1]]);
-    const SimdVector3 center = (axis_start + axis_end) * 0.5f;
+    Vector3 local_center = ((axis_start + axis_end) * 0.5f).ToOgre();
+    const Vector3 world_center = m_gfx_actor->LocalToWorld(local_center);
+    const SimdVector3 center(local_center);
     const SimdVector3 axis = Normalise(axis_start - axis_end);
     SimdBounds bounds(axis_start - center);
 
@@ -283,7 +285,7 @@ Vector3 FlexMesh::updateVertices()
     }
 
     m_bounds = bounds.ToOgre();
-    return center.ToOgre();
+    return world_center;
 }
 
 void FlexMesh::flexitCompute()

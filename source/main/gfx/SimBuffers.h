@@ -135,6 +135,8 @@ struct ActorSB
 
     // Elements
     std::vector<NodeSB>       simbuf_nodes;
+    std::vector<NodeSB>       simbuf_local_nodes;             //!< The same, but `AbsPosition` is relative to `simbuf_origin`. See `GfxActor::GetLocalNodeBuffer()`
+    Ogre::Vector3             simbuf_origin                   = Ogre::Vector3::ZERO; //!< The one of the physics, `Actor::ar_origin`
     std::vector<ScrewpropSB>  simbuf_screwprops;
     std::array<CommandKeySB, MAX_COMMANDS+1> simbuf_commandkey; //!< BEWARE: commandkeys are indexed 1-MAX_COMMANDS!
     std::vector<PropAnimKeySB> simbuf_prop_anim_keys;
