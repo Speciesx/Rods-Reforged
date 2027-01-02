@@ -116,9 +116,9 @@ Besides that, many crashes, memory leaks and errors in physics, graphics, menus 
 
 | Renderer | Status |
 |---|---|
-| Direct3D 11 | Recommended on Windows |
-| OpenGL 3+ | Full range of features, Windows and Linux |
-| Vulkan | Beta. Without ambient occlusion, and the bodies of vehicles are deformed on the CPU |
+| Direct3D 11 | Windows, recommended there |
+| OpenGL 3+ | Windows and Linux, all features |
+| Vulkan | Windows, beta. Nearly all features, including physically based ground, wet and snowy surfaces, 3D snowflakes, tracks in soft ground and instanced trees. Ambient occlusion is missing, and the bodies of vehicles are deformed on the CPU |
 
 ### Get and build Rods Reforged
 
@@ -139,7 +139,7 @@ cmake -S . -B build_x64 -DROR_DEPENDENCY_DIR=<folder with the built dependencies
 cmake --build build_x64 --config Release
 ```
 
-With Conan, the dependencies are built automatically; see the [build workflow](.github/workflows/build-game.yml) for the commands and the packages needed on Linux.
+See **[BUILDING.md](BUILDING.md)** for all steps on Windows and Linux, the dependencies and the CMake options.
 
 ### Files and folders
 
