@@ -29,6 +29,7 @@
 #include "ContentManager.h"
 #include "Language.h"
 #include "GfxScene.h"
+#include "GroundDepth.h"
 #include "GroundPatches.h"
 #include "LightReach.h"
 #include "LightSelection.h"

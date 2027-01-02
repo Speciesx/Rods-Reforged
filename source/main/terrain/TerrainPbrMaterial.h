@@ -39,11 +39,6 @@ namespace RoR {
 /// @addtogroup Terrain
 /// @{
 
-/// Keeps the ground behind everything which lies flat on it, like roads, pavements or zebra crossings: they are just a few cm above it,
-/// or even below it where the distant ground is drawn with less detail. Those things don't need a depth bias of their own then. With one,
-/// they would be in front of each other, too, and not only in front of the ground.
-void KeepGroundBehindObjects(Ogre::Material& material);
-
 /// OGRE's terrain material needs 2 textures per layer and there are only 16 for one material. Here each kind of texture is an
 /// array with one slice per layer, so 3 are enough for all of them, and there is room for a third one with occlusion,
 /// roughness and metal. The distant terrain uses the same material, so there is no composite map (nor a light map).

@@ -25,6 +25,7 @@
 #include "AppContext.h"
 #include "CameraManager.h"
 #include "GfxScene.h"
+#include "GroundDepth.h"
 #include "PlatformUtils.h" // PathCombine
 #include "Terrain.h"
 
@@ -272,6 +273,7 @@ void GfxWater::PrepareWater()
         m_waterplane_entity->setMaterialName("tracks/basicwater");
     }
 
+    KeepGroundBehindObjects(*m_waterplane_entity->getSubEntity(0)->getMaterial());
     m_waterplane_entity->setCastShadows(false);
     m_reflect_listener.waterplane_entity = m_waterplane_entity;
     m_refract_listener.waterplane_entity = m_waterplane_entity;

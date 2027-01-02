@@ -19,6 +19,7 @@
 #include "RiverWater.h"
 
 #include "Application.h"
+#include "GroundDepth.h"
 
 #include <OgreSimpleRenderable.h>
 
@@ -446,6 +447,7 @@ void RiverWater::Update(Scene const& scene)
 
     MaterialPtr material = MaterialManager::getSingleton().getByName(scene.sky ? "RoR/River" : "RoR/RiverWithoutSky");
     material->load();
+    KeepGroundBehindObjects(*material);
     Pass* pass = material->getTechnique(0)->getPass(0);
     if (scene.sky && pass->getTextureUnitState(1)->_getTexturePtr() != scene.sky)
     {

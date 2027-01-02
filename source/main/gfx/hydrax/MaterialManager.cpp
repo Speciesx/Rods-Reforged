@@ -36,6 +36,7 @@ Contributors:
 #include <Hydrax.h>
 #include "../D3D11ShaderFix.h"
 #include "../CgToGlsl.h"
+#include "../GroundDepth.h"
 #include "../SceneFog.h"
 
 #define _def_Water_Material_Name  "_Hydrax_Water_Material"
@@ -1203,6 +1204,7 @@ namespace Hydrax
 
 		WM_Technique0_Pass0->setCullingMode(Ogre::CULL_NONE);
 		WM_Technique0_Pass0->setDepthWriteEnabled(true);
+		RoR::KeepGroundBehindObjects(*WaterMaterial);
 
 		Ogre::String GpuProgramsData[2] = {VertexProgramData, FragmentProgramData};
 		Ogre::String GpuProgramNames[2] = {_def_Water_Shader_VP_Name, _def_Water_Shader_FP_Name};

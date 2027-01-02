@@ -46,6 +46,7 @@ set(SOURCE_FILES
         gfx/HeightMap.{h,cpp}
         gfx/HydraxPreset.h
         gfx/HydraxWater.{h,cpp}
+        gfx/GroundDepth.h
         gfx/IGfxWater.h
         gfx/LightReach.{h,cpp}
         gfx/LightSelection.h

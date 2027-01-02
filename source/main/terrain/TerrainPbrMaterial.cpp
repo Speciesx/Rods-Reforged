@@ -22,6 +22,7 @@
 #include "ContentManager.h"
 #include "DxtTexture.h"
 #include "GameContext.h"
+#include "GroundDepth.h"
 #include "GroundPatches.h"
 #include "LightReach.h"
 #include "RainShelter.h"
@@ -709,17 +710,6 @@ void TerrainPbrMaterial::requestOptions(Ogre::Terrain* terrain)
 
     terrain->_setCompositeMapRequired(false);
     terrain->_setLightMapRequired(false);
-}
-
-void RoR::KeepGroundBehindObjects(Ogre::Material& material)
-{
-    for (Technique* technique : material.getTechniques())
-    {
-        for (Pass* pass : technique->getPasses())
-        {
-            pass->setDepthBias(pass->getDepthBiasConstant() - 1.f, pass->getDepthBiasSlopeScale() - 2.f);
-        }
-    }
 }
 
 Ogre::MaterialPtr TerrainPbrMaterial::generateForCompositeMap(const Ogre::Terrain* terrain)
